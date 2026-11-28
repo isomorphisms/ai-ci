@@ -1,0 +1,39 @@
+name: Build the FastChat offline release verifier
+on:
+  push:
+    branches:
+      - work/fastchat-release-verifier
+permissions:
+  contents: read
+jobs:
+  verifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Qualify the declared native ICK compiler
+        id: ick
+        uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+      - name: Build the existing release verifier and run its registry cases
+        shell: sh
+        env:
+          ICK_COMPILER: ${{ steps.ick.outputs.compiler }}
+          ICK_LINK_FLAGS: ${{ steps.ick.outputs.link_flags }}
+        run: |
+          set -eu
+          mkdir release-verifier
+          "$ICK_COMPILER" $ICK_LINK_FLAGS -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
+            src/aici_android_signing.c -o release-verifier/aici-android-signing
+          release-verifier/aici-android-signing self-test android-signing/tests/cases.tsv android-signing/identities.tsv
+          sha256sum src/aici_android_signing.c android-signing/check-delivery.grease release-verifier/aici-android-signing \
+            > release-verifier/sha256sums
+      - name: Retain the verified kernel for offline signing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fastchat-offline-release-verifier-${{ github.sha }}
+          path: release-verifier
+          if-no-files-found: error
+          retention-days: 7
