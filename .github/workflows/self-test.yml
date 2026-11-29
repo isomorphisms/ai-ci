@@ -41,9 +41,29 @@ jobs:
           "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-stage-verdict stage-verdict/src/aici_stage_verdict.c
           "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-action-suite-test tests/action_suite_test.c
           cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-host-context src/aici_host_context.c
+      - name: Read expected core cases and coverage from checkout
+        shell: sh
+        run: |
+          evidence="$RUNNER_TEMP/ike-execution"
+          mkdir "$evidence"
+          cp tests/cases.tsv "$evidence/cases.tsv"
+          find contracts -name .git -prune -o -name '*.contract.tsv' -exec sh -ec '
+            for contract do
+              if test -f "$contract" && test ! -L "$contract"; then
+                jq -nce --arg contract "$contract" --rawfile source "$contract" -f ike/coverage.jq
+              else
+                echo "expected a regular contract file: $contract" >&2
+                exit 1
+              fi
+            done' sh {} + > "$evidence/coverage.jsonl"
+          test -s "$evidence/coverage.jsonl"
       - name: Prove bad fixtures are rejected
         shell: sh
-        run: /tmp/aici self-test tests/cases.tsv
+        run: |
+          evidence="$RUNNER_TEMP/ike-execution"
+          /tmp/aici self-test tests/cases.tsv > "$evidence/direct.stdout"
+          jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
+            -f ike/cases.jq "$evidence/direct.stdout"
       - name: Prove actual core-action observations preserve failure and missing cases
         shell: sh
         run: /tmp/aici-action-suite-test /tmp/aici /tmp/aici-stage-verdict /tmp/aici-action-suite-test "$RUNNER_TEMP/action-suite-controls"
@@ -90,7 +110,6 @@ jobs:
           ikefile_identity="sha256:$ikefile_digest"
           receipt="$RUNNER_TEMP/ike-build-v1.tsv"
           evidence="$RUNNER_TEMP/ike-execution"
-          mkdir "$evidence"
           test ! -e "$receipt"
           (
             cd ike
@@ -100,16 +119,22 @@ jobs:
           ) > "$evidence/fresh.stdout"
           /tmp/aici-ike-receipt verify "$receipt" "$ikefile_identity"
           cmp /tmp/aici /tmp/aici-ike
-          jq -Rne --rawfile manifest tests/cases.tsv -f ike/cases.jq "$evidence/fresh.stdout"
+          jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
+            -f ike/cases.jq "$evidence/fresh.stdout"
       - name: Reject missing, duplicated and misreported case results
         shell: sh
         run: |
           evidence="$RUNNER_TEMP/ike-execution"
-          controls=0
+          jq -Rnr --arg mutation list -f ike/tests/case-mutation.jq </dev/null > "$evidence/defined.txt"
+          test -s "$evidence/defined.txt"
+          LC_ALL=C sort "$evidence/defined.txt" > "$evidence/required-controls.txt"
+          uniq -d "$evidence/required-controls.txt" > "$evidence/duplicate-controls.txt"
+          test ! -s "$evidence/duplicate-controls.txt"
+          : > "$evidence/executed.txt"
           while IFS="$(printf '\t')" read -r mutation reason; do
             jq -Rnr --arg mutation "$mutation" -f ike/tests/case-mutation.jq \
               "$evidence/fresh.stdout" > "$evidence/$mutation.stdout"
-            if jq -Rne --rawfile manifest tests/cases.tsv -f ike/cases.jq \
+            if jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" -f ike/cases.jq \
                 "$evidence/$mutation.stdout" 2>"$evidence/$mutation.stderr"; then
               echo "accepted damaged case output: $mutation" >&2
               exit 1
@@ -118,9 +143,33 @@ jobs:
             fi
             grep -Fx "aici-ike-cases: $reason" "$evidence/$mutation.stderr"
             printf 'rejected %s\n' "$mutation"
-            controls=$((controls+1))
+            printf '%s\n' "$mutation" >> "$evidence/executed.txt"
           done < ike/tests/fixtures/case-mutations.tsv
-          test "$controls" -gt 0
+          LC_ALL=C sort "$evidence/executed.txt" > "$evidence/rejected-controls.txt"
+          diff -u "$evidence/required-controls.txt" "$evidence/rejected-controls.txt"
+      - name: Keep a contract diagnostic required when both case and observation disappear
+        shell: sh
+        run: |
+          evidence="$RUNNER_TEMP/ike-execution"
+          contract=contracts/narrative-sync-v0.contract.tsv
+          code=NARRATIVE-SCRIPT-EMPTY
+          awk -F '\t' -v contract="$contract" -v code="$code" \
+            '!($2 == contract && $4 == code)' "$evidence/cases.tsv" > "$evidence/omitted.cases.tsv"
+          jq -Rnc --arg contract "$contract" --arg code "$code" '
+            [inputs | select(test("^\\s*\\{")) | fromjson |
+             select(.contract != $contract or (.code != $code and .observedCode != $code))] |
+            .[-1].cases = (map(select(.kind == "self-test")) | length) | .[]
+          ' "$evidence/fresh.stdout" > "$evidence/omitted.stdout"
+          if jq -Rne --rawfile manifest "$evidence/omitted.cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
+              -f ike/cases.jq "$evidence/omitted.stdout" 2>"$evidence/omitted.stderr"; then
+            echo "accepted missing contract diagnostic: $code" >&2
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          grep -Fx 'aici-ike-cases: contract and fixture coverage disagree' "$evidence/omitted.stderr"
+          tail -n 1 "$evidence/omitted.stderr" | jq -e --arg contract "$contract" --arg code "$code" \
+            '. == {without_case: [[$contract, $code, "targeted bad fixture"]], without_contract: []}'
       - name: Reject a real successful Ike run that skipped all recipes
         shell: sh
         run: |
@@ -156,6 +205,8 @@ jobs:
             ${{ runner.temp }}/ike-execution/*.stdout
             ${{ runner.temp }}/ike-execution/*.stderr
             ${{ runner.temp }}/ike-execution/*.tsv
+            ${{ runner.temp }}/ike-execution/*.jsonl
+            ${{ runner.temp }}/ike-execution/*.txt
           if-no-files-found: error
       - name: Prove source preflight gates heavyweight mutation
         shell: sh

@@ -8,8 +8,17 @@ uses this literal `Ikefile` to build and self-test the same AICI core through
 Ike, compares the resulting binary with the direct build, and independently
 checks Ike's `ike-build-v1` receipt. The push and pull-request self-test also
 matches the observed result of each case to `tests/cases.tsv`, including the
-expected diagnostic. It tests the checker with damaged copies of the current
-run and retains its stdout alongside the receipt.
+expected diagnostic. Before either self-test runs, the job snapshots the case
+manifest and reads every registered `contracts/**/*.contract.tsv` (including
+files directly under `contracts/`). Each contract requires one positive
+observation and one targeted observation per declared diagnostic. Both direct
+and Ike output must match that inventory, including the contract and fixture
+role, and each obligation must have a matching executed case. Coverage order
+may vary. Case order still follows the manifest.
+
+The job damages copies of the fresh output, checks each rejection diagnostic,
+and compares the names actually rejected with the controls defined by the
+mutator. The artifact includes the inputs, transcripts, and rejection details.
 
 The receipt verifier does not trust Ike's PASS result. It requires the selected
 target, caller-anchored Ikefile identity, POSIX recipe-runner identity, exact
