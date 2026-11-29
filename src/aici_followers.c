@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,7 +11,6 @@
 
 #define PATH_MAXIMUM 4096
 #define VALUE_MAXIMUM 4096
-#define JOB_MAXIMUM 512
 #define FIELD_MAXIMUM 32
 
 typedef struct {
@@ -63,8 +63,9 @@ typedef struct {
 } Receipt;
 
 typedef struct {
-    Job jobs[JOB_MAXIMUM];
-    int count;
+    Job *jobs;
+    size_t count;
+    size_t capacity;
 } Ledger;
 
 static int copy_value(char *destination, size_t size, const char *source) {
@@ -395,6 +396,18 @@ static int compare_jobs(const void *left, const void *right) {
     return strcmp(a->job_id, b->job_id);
 }
 
+static int grow_ledger(Ledger *ledger) {
+    size_t maximum = SIZE_MAX / sizeof(*ledger->jobs);
+    if (ledger->capacity == maximum) return 0;
+    size_t capacity = ledger->capacity > maximum / 2 ? maximum : ledger->capacity * 2;
+    if (capacity == 0) capacity = maximum < 16 ? maximum : 16;
+    Job *jobs = realloc(ledger->jobs, capacity * sizeof(*jobs));
+    if (jobs == NULL) return 0;
+    ledger->jobs = jobs;
+    ledger->capacity = capacity;
+    return 1;
+}
+
 static int load_ledger(const char *jobs_dir, Ledger *ledger) {
     DIR *directory = opendir(jobs_dir);
     struct dirent *entry;
@@ -402,16 +415,24 @@ static int load_ledger(const char *jobs_dir, Ledger *ledger) {
         fprintf(stderr, "%s: %s\n", jobs_dir, strerror(errno));
         return 0;
     }
-    memset(ledger, 0, sizeof(*ledger));
-    while ((entry = readdir(directory)) != NULL) {
+    for (;;) {
         Job *job;
+        errno = 0;
+        entry = readdir(directory);
+        if (entry == NULL) {
+            if (errno == 0) break;
+            fprintf(stderr, "%s: cannot read follower jobs: %s\n", jobs_dir, strerror(errno));
+            closedir(directory);
+            return 0;
+        }
         if (entry->d_name[0] == '.' || !has_tsv_suffix(entry->d_name)) continue;
-        if (ledger->count >= JOB_MAXIMUM) {
-            fprintf(stderr, "%s: too many follower jobs\n", jobs_dir);
+        if (ledger->count == ledger->capacity && !grow_ledger(ledger)) {
+            fprintf(stderr, "%s: cannot allocate space for follower jobs\n", jobs_dir);
             closedir(directory);
             return 0;
         }
         job = &ledger->jobs[ledger->count];
+        memset(job, 0, sizeof(*job));
         if (snprintf(job->path, sizeof(job->path), "%s/%s", jobs_dir, entry->d_name) >=
             (int)sizeof(job->path)) {
             fprintf(stderr, "%s/%s: path too long\n", jobs_dir, entry->d_name);
@@ -425,20 +446,22 @@ static int load_ledger(const char *jobs_dir, Ledger *ledger) {
         ++ledger->count;
     }
     closedir(directory);
-    qsort(ledger->jobs, (size_t)ledger->count, sizeof(ledger->jobs[0]), compare_jobs);
+    if (ledger->count > 1) {
+        qsort(ledger->jobs, ledger->count, sizeof(ledger->jobs[0]), compare_jobs);
+    }
     return 1;
 }
 
-static int find_job(const Ledger *ledger, const char *job_id) {
-    int index;
+static const Job *find_job(const Ledger *ledger, const char *job_id) {
+    size_t index;
     for (index = 0; index < ledger->count; ++index) {
-        if (strcmp(ledger->jobs[index].job_id, job_id) == 0) return index;
+        if (strcmp(ledger->jobs[index].job_id, job_id) == 0) return &ledger->jobs[index];
     }
-    return -1;
+    return NULL;
 }
 
 static int validate_links(const Ledger *ledger) {
-    int index;
+    size_t index;
     for (index = 0; index < ledger->count; ++index) {
         const Job *job = &ledger->jobs[index];
         char dependencies[VALUE_MAXIMUM];
@@ -448,12 +471,12 @@ static int validate_links(const Ledger *ledger) {
             fprintf(stderr, "%s: duplicate job_id %s\n", job->path, job->job_id);
             return 0;
         }
-        if (!dash(job->superseded_by) && find_job(ledger, job->superseded_by) < 0) {
-            fprintf(stderr, "%s: missing superseded_by job %s\n", job->path, job->superseded_by);
-            return 0;
-        }
         if (!dash(job->superseded_by)) {
-            const Job *successor = &ledger->jobs[find_job(ledger, job->superseded_by)];
+            const Job *successor = find_job(ledger, job->superseded_by);
+            if (successor == NULL) {
+                fprintf(stderr, "%s: missing superseded_by job %s\n", job->path, job->superseded_by);
+                return 0;
+            }
             if (strcmp(job->repository, successor->repository) != 0 ||
                 strcmp(job->follower_platform, successor->follower_platform) != 0 ||
                 strcmp(job->follower_arch, successor->follower_arch) != 0 ||
@@ -468,7 +491,7 @@ static int validate_links(const Ledger *ledger) {
         if (!copy_value(dependencies, sizeof(dependencies), job->depends_on)) return 0;
         token = strtok_r(dependencies, ",", &save);
         while (token != NULL) {
-            if (strcmp(token, job->job_id) == 0 || find_job(ledger, token) < 0) {
+            if (strcmp(token, job->job_id) == 0 || find_job(ledger, token) == NULL) {
                 fprintf(stderr, "%s: invalid dependency %s\n", job->path, token);
                 return 0;
             }
@@ -478,14 +501,14 @@ static int validate_links(const Ledger *ledger) {
     /* Every chain must end. Existence alone permits self-links and cycles that
        make all involved obligations disappear from the pending view. */
     for (index = 0; index < ledger->count; ++index) {
-        int current = index;
-        int traversed = 0;
-        while (!dash(ledger->jobs[current].superseded_by)) {
+        const Job *current = &ledger->jobs[index];
+        size_t traversed = 0;
+        while (!dash(current->superseded_by)) {
             if (++traversed >= ledger->count) {
                 fprintf(stderr, "%s: supersession cycle\n", ledger->jobs[index].path);
                 return 0;
             }
-            current = find_job(ledger, ledger->jobs[current].superseded_by);
+            current = find_job(ledger, current->superseded_by);
         }
     }
     return 1;
@@ -523,7 +546,7 @@ static int receipt_matches_job(const Job *job, const Receipt *receipt, const cha
 }
 
 static int verify_ledger(const Ledger *ledger, const char *receipts_dir) {
-    int index;
+    size_t index;
     if (!validate_links(ledger)) return 0;
     for (index = 0; index < ledger->count; ++index) {
         const Job *job = &ledger->jobs[index];
@@ -554,17 +577,17 @@ static int unresolved(const Job *job) {
 }
 
 static int command_verify(const Ledger *ledger, const char *receipts_dir) {
-    int index;
-    int accepted = 0;
-    int pending = 0;
-    int other = 0;
+    size_t index;
+    size_t accepted = 0;
+    size_t pending = 0;
+    size_t other = 0;
     if (!verify_ledger(ledger, receipts_dir)) return 1;
     for (index = 0; index < ledger->count; ++index) {
         if (strcmp(ledger->jobs[index].state, "accepted") == 0) ++accepted;
         else if (unresolved(&ledger->jobs[index])) ++pending;
         else ++other;
     }
-    printf("verified %d follower jobs: %d accepted, %d unresolved, %d not-required/superseded\n",
+    printf("verified %zu follower jobs: %zu accepted, %zu unresolved, %zu not-required/superseded\n",
            ledger->count, accepted, pending, other);
     return 0;
 }
@@ -574,7 +597,7 @@ static int trigger_selected(const Job *job, const char *trigger) {
 }
 
 static int command_pending(const Ledger *ledger, const char *receipts_dir, const char *trigger) {
-    int index;
+    size_t index;
     if (!verify_ledger(ledger, receipts_dir)) return 1;
     puts("job_id\trepository\ttrigger_commit\tfollower_platform\tfollower_arch\tacceptance_kind\tstate\taction\tblocker");
     for (index = 0; index < ledger->count; ++index) {
@@ -589,7 +612,7 @@ static int command_pending(const Ledger *ledger, const char *receipts_dir, const
 }
 
 static int command_matrix(const Ledger *ledger, const char *receipts_dir, const char *trigger) {
-    int index;
+    size_t index;
     if (!verify_ledger(ledger, receipts_dir)) return 1;
     puts("job_id\ttrigger_commit\tleader_platform\tleader_arch\tfollower_platform\tfollower_arch\trequired\tacceptance_kind\tstate\tevidence\treason");
     for (index = 0; index < ledger->count; ++index) {
@@ -612,37 +635,32 @@ static void usage(const char *program) {
 }
 
 int main(int argc, char **argv) {
-    Ledger *ledger;
+    Ledger ledger = {0};
     const char *trigger = NULL;
     int result;
     if (argc < 4 || argc > 5) {
         usage(argv[0]);
         return 2;
     }
-    ledger = calloc(1, sizeof(*ledger));
-    if (ledger == NULL) {
-        fprintf(stderr, "out of memory\n");
-        return 1;
-    }
-    if (!load_ledger(argv[2], ledger)) {
-        free(ledger);
+    if (!load_ledger(argv[2], &ledger)) {
+        free(ledger.jobs);
         return 1;
     }
     if (argc == 5) {
         trigger = argv[4];
         if (!valid_commit(trigger)) {
             fprintf(stderr, "invalid trigger commit filter\n");
-            free(ledger);
+            free(ledger.jobs);
             return 2;
         }
     }
-    if (strcmp(argv[1], "verify") == 0 && argc == 4) result = command_verify(ledger, argv[3]);
-    else if (strcmp(argv[1], "pending") == 0) result = command_pending(ledger, argv[3], trigger);
-    else if (strcmp(argv[1], "matrix") == 0) result = command_matrix(ledger, argv[3], trigger);
+    if (strcmp(argv[1], "verify") == 0 && argc == 4) result = command_verify(&ledger, argv[3]);
+    else if (strcmp(argv[1], "pending") == 0) result = command_pending(&ledger, argv[3], trigger);
+    else if (strcmp(argv[1], "matrix") == 0) result = command_matrix(&ledger, argv[3], trigger);
     else {
         usage(argv[0]);
         result = 2;
     }
-    free(ledger);
+    free(ledger.jobs);
     return result;
 }
