@@ -59,12 +59,12 @@ def create_sqlite(path ∈ str, version ∈ int, rows ∈ dict[str, list[dict[st
     connection ∈ object ← sqlite3.connect(path)
     try:
         connection.execute("PRAGMA user_version=" + str(version))
+        present_by_table ∈ dict[str, list[str]] ← {}
         for table in COLUMNS:
             if (table == "readera_positions" and version < 3) or (table == "bookmarks" and version < 2):
                 continue
             present ∈ list[str] ← []
             definitions ∈ list[str] ← []
-            placeholders ∈ list[str] ← []
             for column in COLUMNS[table]:
                 if table == "books" and ((version < 2 and column in ["char_offset", "content_length"])
                                          or (version < 3 and column in ["source_uri", "source_sha1"])):
@@ -76,8 +76,13 @@ def create_sqlite(path ∈ str, version ∈ int, rows ∈ dict[str, list[dict[st
                 elif column in STRING_COLUMNS:
                     sql_type ← "TEXT"
                 definitions.append(column + " " + sql_type)
-                placeholders.append("?")
             connection.execute("CREATE TABLE " + table + " (" + str(",".join(definitions)) + ")")
+            present_by_table[table] ← present
+        for table in present_by_table:
+            present ∈ list[str] ← present_by_table[table]
+            placeholders ∈ list[str] ← []
+            for column in present:
+                placeholders.append("?")
             insert ∈ str ← ("INSERT INTO " + table + " (" + str(",".join(present)) + ") VALUES ("
                               + str(",".join(placeholders)) + ")")
             for row in rows[table]:

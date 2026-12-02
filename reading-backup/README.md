@@ -19,7 +19,9 @@ ithon reading-backup/self-test.pi
 The controls cover traversal, duplicate ZIP members, unknown versions,
 truncation, orphan rows, bad digests and missing data. The migration controls
 also check that valid replacement ZIP hashes cannot conceal source changes.
-They exercise all three database versions with the historical defaults.
+They exercise all three database versions with the historical defaults. The
+Flexible Pipes host replay runs `ithon reading-backup/seed_legacy.pi` with its
+fresh evidence directory to generate the synthetic v3 input for the real converter.
 
 This verifies supplied archive bytes. Physical export and restore require
 independent observations of the installed app and its private data. APK update
