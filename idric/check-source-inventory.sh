@@ -4,6 +4,9 @@ set -eu
 inventory=${1:-idric/source-inventory-v1.tsv}
 discovered=${2:-idric/discovered-sources.tsv}
 receipt=${3:-idric/source-inventory.receipt.tsv}
+snapshot=${4:-}
+classified=${5:-}
+script_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 
 die() {
   printf '%s\n' "$*" >&2
@@ -12,6 +15,11 @@ die() {
 
 [ -f "$inventory" ] || die "Idriç source inventory not found: $inventory"
 [ -f "$discovered" ] || die "discovered Idriç source list not found: $discovered"
+[ "$#" -le 5 ] || die 'usage: check-source-inventory.sh [INVENTORY [DISCOVERED [RECEIPT [SNAPSHOT CLASSIFIED_SOURCES]]]]'
+if [ -n "$snapshot" ] || [ -n "$classified" ]; then
+  [ -f "$snapshot" ] && [ -n "$classified" ] || die 'source snapshot and classified output must both be provided'
+  case "$classified" in "$inventory"|"$discovered"|"$receipt"|"$snapshot") die 'classified output must be distinct' ;; esac
+fi
 
 inventory_header=$(sed -n '1p' "$inventory")
 expected_inventory_header=$(printf 'repository\tref\tpath\tpolicy\trole\tnote')
@@ -84,7 +92,10 @@ if ! awk -F '\t' '
   exit 1
 fi
 
-LC_ALL=C sort -u "$discovered_raw" > "$discovered_keys"
+LC_ALL=C sort "$discovered_raw" > "$discovered_keys"
+duplicates=$(uniq -d "$discovered_keys")
+[ -z "$duplicates" ] || die "duplicate repository/ref/path entries in discovered Idriç sources:
+$duplicates"
 
 comm -23 "$discovered_keys" "$inventory_keys" > "$untracked"
 comm -13 "$discovered_keys" "$inventory_keys" > "$stale"
@@ -97,6 +108,35 @@ stale_count=$(wc -l < "$stale" | tr -d ' ')
 status=PASS
 if [ "$untracked_count" -ne 0 ] || [ "$stale_count" -ne 0 ]; then
   status=FAIL
+fi
+
+if [ "$status" = PASS ] && [ -n "$snapshot" ]; then
+  LC_ALL=C awk -f "$script_dir/source-snapshot.awk" "$snapshot" > "$tmp_dir/snapshot-rows"
+  tab=$(printf '\t')
+  while IFS="$tab" read -r repository ref commit tree observed_at expected_count expected_digest; do
+    awk -F '\t' -v repository="$repository" -v ref="$ref" \
+      '$1 == repository && $2 == ref {print $3}' "$discovered_keys" > "$tmp_dir/snapshot-paths"
+    count=$(wc -l < "$tmp_dir/snapshot-paths" | tr -d ' ')
+    digest=$(sha256sum "$tmp_dir/snapshot-paths")
+    digest=${digest%% *}
+    [ "$count" = "$expected_count" ] && [ "$digest" = "$expected_digest" ] ||
+      die "discovery differs from pinned snapshot for $repository@$ref"
+  done < "$tmp_dir/snapshot-rows"
+
+  LC_ALL=C awk -F '\t' '
+    BEGIN {OFS="\t"; print "repository", "ref", "path", "policy", "role", "commit", "tree", "observed_at"}
+    FILENAME == ARGV[1] {pins[$1, $2] = $3 OFS $4 OFS $5; next}
+    FNR == 1 {next}
+    !(($1, $2) in pins) {
+      print "missing snapshot repository/ref for " $1 "@" $2 > "/dev/stderr"; bad=1; next
+    }
+    {print $1, $2, $3, $4, $5, pins[$1, $2]}
+    END {exit bad}
+  ' "$tmp_dir/snapshot-rows" "$inventory" > "$tmp_dir/classified-unsorted"
+  {
+    sed -n '1p' "$tmp_dir/classified-unsorted"
+    sed '1d' "$tmp_dir/classified-unsorted" | LC_ALL=C sort
+  } > "$classified"
 fi
 
 {
