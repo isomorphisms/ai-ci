@@ -17,6 +17,7 @@ export IDRIS2_PREFIX="$idris_prefix" LD_LIBRARY_PATH
 receipt=${SMS_CURRENT_HEAD_RECEIPT:-"$aici/sms/build/current-head-receipt.tsv"}
 log=${SMS_CURRENT_HEAD_LOG:-"$aici/sms/build/current-head.log"}
 current_stage=repository_checkouts
+stage_log_start=1
 passed=
 dependencies=
 
@@ -63,9 +64,13 @@ write_receipt() {
 fail_receipt() {
   status=$?
   trap - ERR
-  diagnostic=$(grep -E '(^FAIL|^Error:|^usage:|^sms-source:|unsupported|rejected|not found|No such file)' "$log" | tail -n 1 | tr '\t\r\n' '   ' || true)
-  [[ -n $diagnostic ]] || diagnostic=$(tail -n 1 "$log" | tr '\t\r\n' '   ')
-  write_receipt FAIL "${diagnostic:-exit_$status}"
+  diagnostic=$(tail -c "+$stage_log_start" "$log" | awk '
+    /^FAIL([[:space:]]|$)|^Error:|^usage:|^sms-source:|^make(\[[0-9]+\])?: \*\*\*/ { fatal = $0 }
+    /unsupported|rejected|not found|No such file/ { detail = $0 }
+    NF { last = $0 }
+    END { if (fatal != "") print fatal; else if (detail != "") print detail; else if (last != "") print last }
+  ' | tr '\t\r' '  ' || true)
+  write_receipt FAIL "${diagnostic:+$diagnostic }(exit status $status)"
   cat "$receipt" >&2
   exit "$status"
 }
@@ -73,6 +78,11 @@ trap fail_receipt ERR
 
 run_logged() {
   "$@" 2>&1 | tee -a "$log"
+}
+
+start_stage() {
+  current_stage=$1
+  stage_log_start=$(($(wc -c < "$log") + 1))
 }
 
 if [[ -z ${SMS_SOURCE_SELECTION:-} ]]; then
@@ -87,7 +97,7 @@ dependencies=$(awk -F '\t' 'BEGIN { OFS = "\t" }
 ' "$selection")
 passed=repository_checkouts
 
-current_stage=compiler_build
+start_stage compiler_build
 if [[ ! -x "$compiler" ]]; then
   run_logged "$idric/_/edric" bootstrap
 fi
@@ -96,22 +106,22 @@ export PATH
 run_logged "$compiler" --version
 passed="$passed compiler_build"
 
-current_stage=parser_build
+start_stage parser_build
 run_logged make -C "$idric_net" clean sms-request IDRIC="$compiler"
 parser="$idric_net/build/exec/idric-sms-request"
 service="$az/bin/idric_sms_service"
 [ -x "$parser" ] || { printf 'compiled parser is missing: %s\n' "$parser" | tee -a "$log" >&2; false; }
 passed="$passed parser_build"
 
-current_stage=command_line_service_tests
+start_stage command_line_service_tests
 run_logged env IDRIC_SMS_REQUEST="$parser" make -C "$az" test-sms
 passed="$passed command_line_service_tests"
 
-current_stage=cross_repository_probe
+start_stage cross_repository_probe
 run_logged env SMS_SERVICE="$service" IDRIC_SMS_REQUEST="$parser" bash "$here/probe.sh"
 passed="$passed cross_repository_probe"
 
-current_stage=hostile_self_tests
+start_stage hostile_self_tests
 hostile_service="$here/fixtures/hostile-service.sh"
 for fixture in \
   missing_authorization:authorization_provenance \

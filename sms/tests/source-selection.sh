@@ -115,4 +115,24 @@ if grep -E '^(dependency|receipt_owner)' "$receipt"; then
     printf '%s\n' 'runner emitted unverified dependency identities' >&2
     exit 1
 fi
+
+mkdir "$work/idric/_"
+cat > "$work/idric/_/edric" <<'EOF'
+#!/bin/sh
+printf '%s\n' 'lscpu: failed to enumerate CPUs: No such file or directory' \
+    'Killed' 'make: *** [Makefile:256: bootstrap] Error 137' 'make: Leaving directory' >&2
+exit 2
+EOF
+chmod +x "$work/idric/_/edric"
+idric_failed_sha=$(commit_checkout idric)
+awk -F '\t' -v OFS="$tab" -v sha="$idric_failed_sha" '$1 == "compiler" { $4 = sha } { print }' \
+    "$selection" > "$work/killed-bootstrap.tsv"
+status=0
+AICI_REF="$event_ref" AICI_SHA="$aici_sha" SMS_SOURCE_SELECTION="$work/killed-bootstrap.tsv" \
+    SMS_CURRENT_HEAD_RECEIPT="$receipt" SMS_CURRENT_HEAD_LOG="$work/candidate.log" \
+    bash "$work/aici/sms/run-cross-repository.sh" "$work/idric_net" "$work/az" "$work/idric" \
+    > "$work/candidate.stdout" 2> "$work/candidate.stderr" || status=$?
+[ "$status" -eq 2 ]
+grep -Fx "first_failure${tab}compiler_build${tab}make: *** [Makefile:256: bootstrap] Error 137 (exit status 2)" "$receipt" >/dev/null
+
 printf '%s\n' 'SMS source selection controls passed'
