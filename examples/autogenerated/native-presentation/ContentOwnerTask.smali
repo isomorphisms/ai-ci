@@ -4,6 +4,7 @@
 .field private owner:Landroid/app/Activity;
 .field public attached:Z
 .field public settings:Z
+.field public settingsPalette:Z
 .field public mutation:I
 .field public failure:Ljava/lang/String;
 .field private count:I
@@ -49,6 +50,8 @@
     iget v2, v2, Landroid/view/WindowManager$LayoutParams;->flags:I
     and-int/lit16 v2, v2, 0x2000
     if-eqz v2, :done
+    iget-boolean v2, p0, Lacceptance/presentation/ContentOwnerTask;->settingsPalette:Z
+    if-eqz v2, :attached
     const v2, 0x01020002
     invoke-virtual {v0, v2}, Landroid/app/Activity;->findViewById(I)Landroid/view/View;
     move-result-object v3

@@ -27,7 +27,7 @@ for mode in no yes {
   cp "$output/$mode.system-mode/night.txt" "$output/$mode.night.txt"
   "$adb" -s "$serial" shell am force-stop org.isomorphisms.fastchat.diskstreaming.arena
   "$adb" -s "$serial" logcat -c
-  timeout 120 "$adb" -s "$serial" shell am instrument -w -r -e settings required org.isomorphisms.fastchat.observer/acceptance.presentation.FastChatUi > "$output/$mode.positive.txt" 2>&1
+  timeout 120 "$adb" -s "$serial" shell am instrument -w -r -e settings required -e settings_palette required org.isomorphisms.fastchat.observer/acceptance.presentation.FastChatUi > "$output/$mode.positive.txt" 2>&1
   cat "$output/$mode.positive.txt"
   rg -x -F 'INSTRUMENTATION_CODE: -1' "$output/$mode.positive.txt"
   rg -x -F 'INSTRUMENTATION_RESULT: stream=PASS actual Activity-owned secure provider settings and return to composer; no provider request' "$output/$mode.positive.txt"
@@ -35,7 +35,7 @@ for mode in no yes {
   rg -F NativeSettingsPaletteAcceptance "$output/$mode.positive.logcat.txt" | rg -F 'PASS actual secure settings root bars icons text hints selection six enabled inputs password semantics; no credential values captured'
   for bad in 1 2 3 4 5 {
     "$adb" -s "$serial" shell am force-stop org.isomorphisms.fastchat.diskstreaming.arena
-    timeout 120 "$adb" -s "$serial" shell am instrument -w -r -e settings required -e palette_bad "$bad" org.isomorphisms.fastchat.observer/acceptance.presentation.FastChatUi > "$output/$mode.negative-$bad.txt" 2>&1
+    timeout 120 "$adb" -s "$serial" shell am instrument -w -r -e settings required -e settings_palette required -e palette_bad "$bad" org.isomorphisms.fastchat.observer/acceptance.presentation.FastChatUi > "$output/$mode.negative-$bad.txt" 2>&1
     cat "$output/$mode.negative-$bad.txt"
     rg -x -F 'INSTRUMENTATION_CODE: 0' "$output/$mode.negative-$bad.txt"
     var role = 'window'
