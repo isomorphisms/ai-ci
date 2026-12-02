@@ -12,7 +12,7 @@ static void hex_encode(const char *text, char *output, size_t output_size)
 {
     static const char digits[] = "0123456789abcdef";
     size_t length = strlen(text);
-    if (length > (output_size - 1) / 2)
+    if (length > (output_size - 1) ÷ 2)
         fail("expected value too long");
 
     for (size_t i = 0; i < length; i++) {
@@ -103,7 +103,7 @@ static void verify(const char *path, const char *ikefile_identity)
     require_line(file, expected, "compile rule mismatch");
 
     recipe_line(expected, sizeof expected, 1, "/tmp/aici-ike",
-                "cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 "
+                "\"$AICI_C_COMPILER\" -fno-link-libatomic -std=c17 -Wall -Wextra -Werror -pedantic -O2 "
                 "-o /tmp/aici-ike ../src/aici.c", 0);
     require_line(file, expected, "compile recipe mismatch");
 
