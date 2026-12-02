@@ -58,12 +58,17 @@ jobs:
             done' sh {} + > "$evidence/coverage.jsonl"
           test -s "$evidence/coverage.jsonl"
       - name: Prove bad fixtures are rejected
+        id: direct_core
         shell: sh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          evidence="$RUNNER_TEMP/ike-execution"
-          /tmp/aici self-test tests/cases.tsv > "$evidence/direct.stdout"
-          jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
-            -f ike/cases.jq "$evidence/direct.stdout"
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD" "$RUNNER_TEMP/core-source-direct" -- sh -ec '
+            evidence="$RUNNER_TEMP/ike-execution"
+            /tmp/aici self-test tests/cases.tsv > "$evidence/direct.stdout"
+            jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
+              -f ike/cases.jq "$evidence/direct.stdout"
+          '
       - name: Prove actual core-action observations preserve failure and missing cases
         shell: sh
         run: /tmp/aici-action-suite-test /tmp/aici /tmp/aici-stage-verdict /tmp/aici-action-suite-test "$RUNNER_TEMP/action-suite-controls"
@@ -102,25 +107,29 @@ jobs:
         shell: sh
         run: sh ike/tests.sh /tmp/aici-ike-receipt
       - name: Build through Ike and verify each executed core case
+        id: ike_core
         shell: sh
         env:
           AICI_C_COMPILER: ${{ steps.ick.outputs.compiler }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          ikefile_digest=$(sha256sum ike/Ikefile | cut -d ' ' -f 1)
-          ikefile_identity="sha256:$ikefile_digest"
-          receipt="$RUNNER_TEMP/ike-build-v1.tsv"
-          evidence="$RUNNER_TEMP/ike-execution"
-          test ! -e "$receipt"
-          (
-            cd ike
-            IKE_RECEIPT="$receipt" \
-            IKE_IKEFILE_IDENTITY="$ikefile_identity" \
-              /tmp/ike aici-self-test
-          ) > "$evidence/fresh.stdout"
-          /tmp/aici-ike-receipt verify "$receipt" "$ikefile_identity"
-          cmp /tmp/aici /tmp/aici-ike
-          jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
-            -f ike/cases.jq "$evidence/fresh.stdout"
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD" "$RUNNER_TEMP/core-source-ike" -- sh -ec '
+            ikefile_digest=$(sha256sum ike/Ikefile)
+            ikefile_identity="sha256:${ikefile_digest%% *}"
+            receipt="$RUNNER_TEMP/ike-build-v1.tsv"
+            evidence="$RUNNER_TEMP/ike-execution"
+            test ! -e "$receipt"
+            (
+              cd ike
+              IKE_RECEIPT="$receipt" \
+              IKE_IKEFILE_IDENTITY="$ikefile_identity" \
+                /tmp/ike aici-self-test
+            ) > "$evidence/fresh.stdout"
+            /tmp/aici-ike-receipt verify "$receipt" "$ikefile_identity"
+            cmp /tmp/aici /tmp/aici-ike
+            jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
+              -f ike/cases.jq "$evidence/fresh.stdout"
+          '
       - name: Reject missing, duplicated and misreported case results
         shell: sh
         run: |
@@ -207,6 +216,15 @@ jobs:
             ${{ runner.temp }}/ike-execution/*.tsv
             ${{ runner.temp }}/ike-execution/*.jsonl
             ${{ runner.temp }}/ike-execution/*.txt
+          if-no-files-found: error
+      - name: Retain direct and Ike tracked-source observations
+        if: always() && (steps.direct_core.outcome == 'success' || steps.direct_core.outcome == 'failure' || steps.ike_core.outcome == 'success' || steps.ike_core.outcome == 'failure')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aici-core-source-${{ github.event_name }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/core-source-direct/*.tsv
+            ${{ runner.temp }}/core-source-ike/*.tsv
           if-no-files-found: error
       - name: Prove source preflight gates heavyweight mutation
         shell: sh
