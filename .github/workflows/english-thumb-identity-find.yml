@@ -1,5 +1,15 @@
 name: Check Task 12 list operations under independent ARM callers
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'english-major-c/identity-find/**'
+      - 'english-major-c/identity-destroy/**'
+      - 'english-major-c/identity-create/**'
+      - 'english-major-c/verify-task12.mjs'
+      - 'ci/build-toolchain.tsv'
+      - '.github/workflows/english-thumb-identity-find.yml'
   pull_request:
     paths:
       - 'english-major-c/identity-find/**'
