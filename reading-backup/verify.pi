@@ -1,0 +1,225 @@
+"""Independent bounded integrity oracle for complete reading library ZIPs."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+import zipfile
+from builtins import OSError, ValueError, UnicodeError, KeyError, TypeError, isinstance, open, list, dict, globals
+
+MAGIC ∈ str ← "org.isomorphisms.remindmetoread.backup"
+MAX_ARCHIVE ∈ int ← 1024 ** 3
+MAX_BOOK ∈ int ← 100 * 1024 ** 2
+MAX_DB ∈ int ← 16 * 1024 ** 2
+MAX_MANIFEST ∈ int ← 1024 ** 2
+COLUMNS ∈ dict[str, list[str]] ← {
+    "books": ["id", "title", "author", "kind", "epub_path", "source_uri", "source_sha1",
+              "chapter", "scroll_y", "char_offset", "content_length", "current_page",
+              "total_pages", "added_ms", "last_read_ms", "total_seconds", "reading_since_ms"],
+    "bookmarks": ["id", "book_id", "chapter", "char_offset", "page", "label", "saved_ms"],
+    "sessions": ["id", "book_id", "started_ms", "ended_ms", "seconds"],
+    "readera_positions": ["sha1", "title", "filename", "ratio", "last_read_ms", "raw_position", "imported_ms"],
+}
+BOOK_NAME ∈ object ← re.compile(r"books/[1-9][0-9]{0,17}\.(txt|epub)\Z")
+DIGEST ∈ object ← re.compile(r"[0-9a-f]{64}\Z")
+
+
+def fail(message ∈ str) → None:
+    raise ValueError(message)
+
+
+def bad_number(value ∈ str) → None:
+    fail("invalid number " + value)
+
+
+def bounded_json(member ∈ object, archive ∈ object, max_bytes ∈ int) → object:
+    with archive.open(member) as source:
+        payload ∈ bytes ← source.read(max_bytes + 1)
+    if len(payload) > max_bytes:
+        fail("oversized metadata " + str(member.filename))
+    return json.loads(payload.decode("utf-8"), parse_constant=bad_number)
+
+
+def file_hash(path ∈ str) → str:
+    with open(path, "rb") as source:
+        return str(hashlib.file_digest(source, "sha256").hexdigest())
+
+
+def check_entry(entry ∈ object) → str:
+    name ∈ str ← entry.filename
+    if name != "manifest.json" and name != "database.json" and not BOOK_NAME.fullmatch(name):
+        fail("unexpected or traversal ZIP member: " + name)
+    attributes ∈ int ← entry.external_attr
+    flags ∈ int ← entry.flag_bits
+    mode ∈ int ← stat.S_IFMT(attributes >> 16)
+    regular ∈ int ← stat.S_IFREG
+    if entry.is_dir() or flags & 1 or (mode != 0 and mode != regular):
+        fail("directory, symlink, special or encrypted ZIP member")
+    return name
+
+
+def check_payload(archive ∈ object, name ∈ str, expected ∈ str, length ∈ int) → None:
+    sha ∈ object ← hashlib.sha256()
+    count ∈ int ← 0
+    with archive.open(name) as source:
+        while True:
+            block ∈ bytes ← source.read(16384)
+            if not block:
+                break
+            count ← count + len(block)
+            if count > length:
+                fail("oversized member")
+            sha.update(block)
+    if count != length or str(sha.hexdigest()) != expected:
+        fail("digest or length mismatch: " + name)
+
+
+def check_manifest(archive ∈ object, names ∈ dict[str, bool]) → dict[str, bool]:
+    raw ∈ object ← bounded_json(archive.getinfo("manifest.json"), archive, MAX_MANIFEST)
+    if not isinstance(raw, dict) or set(raw) != set(["format", "version", "files"]):
+        fail("unknown manifest schema")
+    manifest ∈ dict[str, object] ← dict(raw)
+    if manifest["format"] != MAGIC or type(manifest["version"]) != int or manifest["version"] != 1:
+        fail("unknown format/version")
+    if not isinstance(manifest["files"], list) or len(manifest["files"]) != len(names) - 1:
+        fail("incomplete manifest")
+    files ∈ list[object] ← list(manifest["files"])
+    seen ∈ dict[str, bool] ← {}
+    uncompressed ∈ int ← 0
+    for raw_record in files:
+        if not isinstance(raw_record, dict) or set(raw_record) != set(["name", "sha256", "bytes"]):
+            fail("invalid manifest record")
+        record ∈ dict[str, object] ← dict(raw_record)
+        if not isinstance(record["name"], str):
+            fail("missing, extra or duplicated declared member")
+        name ∈ str ← str(record["name"])
+        if name == "manifest.json" or not (name in names) or name in seen:
+            fail("missing, extra or duplicated declared member")
+        if not isinstance(record["sha256"], str) or not DIGEST.fullmatch(record["sha256"]):
+            fail("invalid sha256")
+        if type(record["bytes"]) != int:
+            fail("invalid size")
+        length ∈ int ← int(record["bytes"])
+        if length < 0:
+            fail("invalid size")
+        if length > (MAX_DB if name == "database.json" else MAX_BOOK):
+            fail("declared entry exceeds limit")
+        uncompressed ← uncompressed + length
+        if uncompressed > MAX_ARCHIVE:
+            fail("uncompressed archive oversized")
+        seen[name] ← True
+        check_payload(archive, name, str(record["sha256"]), length)
+    for name in names:
+        if name != "manifest.json" and not (name in seen):
+            fail("unlisted payload")
+    return seen
+
+
+def check_tables(database ∈ dict[str, object], seen ∈ dict[str, bool]) → int:
+    book_ids ∈ dict[int, bool] ← {}
+    expected_members ∈ dict[str, bool] ← {}
+    for table in database:
+        if not isinstance(database[table], list) or len(database[table]) > (10000 if table == "books" else 100000):
+            fail("unbounded or invalid row collection")
+        rows ∈ list[object] ← list(database[table])
+        ids ∈ dict[int, bool] ← {}
+        for raw_row in rows:
+            if not isinstance(raw_row, dict) or set(raw_row) != set(COLUMNS[table]):
+                fail("invalid " + table + " record shape")
+            row ∈ dict[str, object] ← dict(raw_row)
+            identity ∈ int ← 0
+            if table != "readera_positions":
+                if type(row["id"]) != int:
+                    fail("invalid/duplicate sqlite row id")
+                identity ← int(row["id"])
+                if identity <= 0 or identity in ids:
+                    fail("invalid/duplicate sqlite row id")
+                ids[identity] ← True
+            if table == "books":
+                book_ids[identity] ← True
+                if type(row["kind"]) != int:
+                    fail("invalid book kind")
+                kind ∈ int ← int(row["kind"])
+                if not (kind in [0, 1, 2]):
+                    fail("invalid book kind")
+                if kind == 1:
+                    if row["epub_path"] != None:
+                        fail("paper book carries file path")
+                else:
+                    member ∈ str ← "books/" + str(identity) + (".txt" if kind == 2 else ".epub")
+                    if row["epub_path"] != member:
+                        fail("digital book path not portable")
+                    expected_members[member] ← True
+            if table == "sessions":
+                if type(row["seconds"]) != int or int(row["seconds"]) <= 0:
+                    fail("invalid session duration")
+            if table == "readera_positions":
+                ratio ∈ object ← row["ratio"]
+                if isinstance(ratio, int):
+                    if not (0 <= int(ratio) <= 1):
+                        fail("invalid ReadEra ratio")
+                elif not isinstance(ratio, float) or not (0.0 <= float(ratio) <= 1.0):
+                    fail("invalid ReadEra ratio")
+    for dependent_table in ["sessions", "bookmarks"]:
+        dependents ∈ list[object] ← list(database[dependent_table])
+        for dependent in dependents:
+            relation ∈ dict[str, object] ← dict(dependent)
+            if type(relation["book_id"]) != int or not (int(relation["book_id"]) in book_ids):
+                fail("orphan bookmark/session")
+    if len(expected_members) != len(seen) - 1:
+        fail("missing/extra imported book bytes")
+    for payload_name in seen:
+        if payload_name != "database.json" and not (payload_name in expected_members):
+            fail("missing/extra imported book bytes")
+    return len(expected_members)
+
+
+def verify(archive_path ∈ str) → dict[str, object]:
+    compressed_size ∈ int ← os.path.getsize(archive_path)
+    if compressed_size > MAX_ARCHIVE:
+        fail("compressed archive oversized")
+    with zipfile.ZipFile(archive_path) as archive:
+        entries ∈ list[object] ← archive.infolist()
+        if len(entries) > 10002:
+            fail("too many ZIP entries")
+        names ∈ dict[str, bool] ← {}
+        for entry in entries:
+            name ∈ str ← check_entry(entry)
+            if name in names:
+                fail("duplicate ZIP entry")
+            names[name] ← True
+        if not ("manifest.json" in names) or not ("database.json" in names):
+            fail("missing backup manifest or database")
+        seen ∈ dict[str, bool] ← check_manifest(archive, names)
+        raw ∈ object ← bounded_json(archive.getinfo("database.json"), archive, MAX_DB)
+        if not isinstance(raw, dict) or set(raw) != set(COLUMNS):
+            fail("unknown reading database table set")
+        database ∈ dict[str, object] ← dict(raw)
+        book_files ∈ int ← check_tables(database, seen)
+        return {
+            "books": len(database["books"]),
+            "bookmarks": len(database["bookmarks"]),
+            "sessions": len(database["sessions"]),
+            "readera_positions": len(database["readera_positions"]),
+            "book_files": book_files,
+            "zip_sha256": file_hash(archive_path),
+        }
+
+
+def main() → None:
+    parser ∈ object ← argparse.ArgumentParser()
+    parser.add_argument("zip_path")
+    args ∈ object ← parser.parse_args()
+    try:
+        proof ∈ dict[str, object] ← verify(str(args.zip_path))
+        print("PASS complete-local-library integrity: " + str(json.dumps(proof, sort_keys=True)))
+    except (OSError, ValueError, zipfile.BadZipFile, UnicodeError, KeyError, TypeError) as error:
+        print("FAIL " + str(error), file=sys.stderr)
+        sys.exit(1)
+
+
+module_scope ∈ dict[str, object] ← globals()
+if module_scope["__name__"] == "__main__":
+    main()

@@ -1,0 +1,8 @@
+"""Exercise the exact archive and installed-source controls."""
+import test_verify
+import test_compare_legacy
+
+archive_cases ∈ int ← test_verify.self_test()
+legacy_cases ∈ int ← test_compare_legacy.self_test()
+assert archive_cases == 11 and legacy_cases == 9, "reading-backup case inventory changed"
+print("PASS reading-backup controls: 11 archive, 9 legacy")

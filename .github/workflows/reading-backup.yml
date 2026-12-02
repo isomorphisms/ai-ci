@@ -22,5 +22,20 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Exercise positive and intentionally broken ZIP exports
-        run: python3 -m unittest discover -s reading-backup -p 'test_*.py' -v
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: _ithon
+          persist-credentials: false
+      - name: Exercise the complete archive and installed-source controls
+        env:
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/reading-backup-checked.jsonl
+        run: _ithon/ithon reading-backup/self-test.pi
+      - name: Retain checked input identities
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reading-backup-checked-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/reading-backup-checked.jsonl
+          if-no-files-found: error
