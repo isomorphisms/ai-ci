@@ -16,26 +16,21 @@ LD_LIBRARY_PATH="$idris_prefix/idris2-0.8.0/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_P
 export IDRIS2_PREFIX="$idris_prefix" LD_LIBRARY_PATH
 receipt=${SMS_CURRENT_HEAD_RECEIPT:-"$aici/sms/build/current-head-receipt.tsv"}
 log=${SMS_CURRENT_HEAD_LOG:-"$aici/sms/build/current-head.log"}
-current_stage=compiler_build
-passed='repository_checkouts'
+current_stage=repository_checkouts
+passed=
+dependencies=
 
 repo_sha() { git -C "$1" rev-parse HEAD; }
 repo_ref() {
   git -C "$1" symbolic-ref --quiet --short HEAD || printf detached
 }
-repo_dirty() {
-  if git -C "$1" status --porcelain | grep -q .; then printf dirty; else printf clean; fi
-}
-
 aici_ref=${AICI_REF:-$(repo_ref "$aici")}
 aici_sha=${AICI_SHA:-$(repo_sha "$aici")}
-idric_sha=$(repo_sha "$idric")
-idric_net_sha=$(repo_sha "$idric_net")
-az_sha=$(repo_sha "$az")
-aici_dirty=$(repo_dirty "$aici")
-idric_dirty=$(repo_dirty "$idric")
-idric_net_dirty=$(repo_dirty "$idric_net")
-az_dirty=$(repo_dirty "$az")
+manifest="$aici/idric/current-heads-v1.tsv"
+source_work=$(mktemp -d)
+trap 'rm -rf -- "$source_work"' EXIT
+selection=${SMS_SOURCE_SELECTION:-"$source_work/selection.tsv"}
+source_evidence=${SMS_SOURCE_EVIDENCE:-"$source_work/evidence"}
 
 mkdir -p "$(dirname -- "$receipt")"
 : > "$log"
@@ -44,11 +39,10 @@ write_receipt() {
   outcome=$1
   diagnostic=${2:-none}
   {
-    printf 'CURRENT_HEAD_COMPATIBILITY\t1\n'
-    printf 'dependency\tisomorphisms/ai-ci\t%s\t%s\t%s\n' "$aici_ref" "$aici_sha" "$aici_dirty"
-    printf 'dependency\tisomorphisms/Idric\t%s\t%s\t%s\n' "${IDRIC_REF:-Idriç}" "$idric_sha" "$idric_dirty"
-    printf 'dependency\tisomorphisms/Idric-Net\t%s\t%s\t%s\n' "${IDRIC_NET_REF:-sms-server-foundation}" "$idric_net_sha" "$idric_net_dirty"
-    printf 'dependency\tisomorphisms/az\t%s\t%s\t%s\n' "${AZ_REF:-main}" "$az_sha" "$az_dirty"
+    printf 'CURRENT_HEAD_COMPATIBILITY\t2\n'
+    if [[ -n $dependencies ]]; then
+      printf '%s\n' "$dependencies"
+    fi
     for stage in repository_checkouts compiler_build parser_build command_line_service_tests cross_repository_probe hostile_self_tests; do
       if [[ " $passed " == *" $stage "* ]]; then
         printf 'stage\t%s\tPASS\n' "$stage"
@@ -69,7 +63,7 @@ write_receipt() {
 fail_receipt() {
   status=$?
   trap - ERR
-  diagnostic=$(grep -E '(^FAIL|^Error:|^usage:|unsupported|rejected|not found|No such file)' "$log" | tail -n 1 || true)
+  diagnostic=$(grep -E '(^FAIL|^Error:|^usage:|^sms-source:|unsupported|rejected|not found|No such file)' "$log" | tail -n 1 | tr '\t\r\n' '   ' || true)
   [[ -n $diagnostic ]] || diagnostic=$(tail -n 1 "$log" | tr '\t\r\n' '   ')
   write_receipt FAIL "${diagnostic:-exit_$status}"
   cat "$receipt" >&2
@@ -80,6 +74,18 @@ trap fail_receipt ERR
 run_logged() {
   "$@" 2>&1 | tee -a "$log"
 }
+
+if [[ -z ${SMS_SOURCE_SELECTION:-} ]]; then
+  sh "$here/sources.sh" select "$manifest" "$aici_ref" "$aici_sha" > "$selection" 2> "$log"
+fi
+mkdir -- "$source_evidence"
+run_logged sh "$here/sources.sh" verify "$manifest" "$aici_ref" "$aici_sha" "$selection" \
+  "$aici" "$idric" "$idric_net" "$az" "$source_evidence"
+dependencies=$(awk -F '\t' 'BEGIN { OFS = "\t" }
+  NR > 1 { if ($1 == "acceptance") print "receipt_owner", $5
+           print "dependency", $2, $3, $4, "tracked-clean" }
+' "$selection")
+passed=repository_checkouts
 
 current_stage=compiler_build
 if [[ ! -x "$compiler" ]]; then
