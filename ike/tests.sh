@@ -34,3 +34,45 @@ check_bad bad-recipe.tsv 'compile recipe mismatch'
 check_bad bad-recipe-status.tsv 'compile recipe mismatch'
 check_bad bad-final.tsv 'final result mismatch'
 check_bad bad-truncated.tsv 'compile rule mismatch'
+
+"$verifier" verify-plan "$fixtures/good.tsv" "$identity" "$root/core-plan.tsv"
+"$verifier" verify-plan "$fixtures/leaf-receipt.tsv" "$identity" "$fixtures/leaf-plan.tsv"
+
+check_plan_bad()
+{
+    receipt=$1
+    plan=$2
+    diagnostic=$3
+    if "$verifier" verify-plan "$receipt" "$identity" "$plan" \
+        >"$tmp/plan.out" 2>"$tmp/plan.err"; then
+        echo "expected caller-plan verification to fail: $diagnostic" >&2
+        exit 1
+    fi
+    grep -Fqx "aici-ike-receipt: $diagnostic" "$tmp/plan.err"
+}
+
+core_plan="$root/core-plan.tsv"
+leaf_plan="$fixtures/leaf-plan.tsv"
+leaf_receipt="$fixtures/leaf-receipt.tsv"
+
+check_plan_bad "$fixtures/bad-target.tsv" "$core_plan" 'selected target mismatch'
+check_plan_bad "$fixtures/bad-identity.tsv" "$core_plan" 'Ikefile identity mismatch'
+check_plan_bad "$fixtures/bad-runner.tsv" "$core_plan" 'recipe runner identity mismatch'
+check_plan_bad "$fixtures/bad-recipe.tsv" "$core_plan" 'planned event mismatch'
+check_plan_bad "$fixtures/bad-recipe-status.tsv" "$core_plan" 'planned event mismatch'
+check_plan_bad "$fixtures/bad-final.tsv" "$core_plan" 'final result mismatch'
+
+{ head -n 5 "$leaf_receipt"; tail -n 1 "$leaf_receipt"; } >"$tmp/no-op.tsv"
+check_plan_bad "$tmp/no-op.tsv" "$leaf_plan" 'missing required recipe in fresh build'
+
+head -n 4 "$leaf_plan" >"$tmp/empty-plan.tsv"
+check_plan_bad "$tmp/no-op.tsv" "$tmp/empty-plan.tsv" 'plan requires at least one recipe'
+
+sed '6s/^recipe.1/recipe\t2/' "$leaf_plan" >"$tmp/wrong-index.tsv"
+check_plan_bad "$leaf_receipt" "$tmp/wrong-index.tsv" 'invalid plan event index or kind'
+
+{ head -n 4 "$leaf_receipt"; printf 'recipe_runner_identity_hex\t%s\000extra\n' '2f6f70742f61646d69747465642f6c6561662d72756e6e6572'; tail -n 3 "$leaf_receipt"; } >"$tmp/nul.tsv"
+check_plan_bad "$tmp/nul.tsv" "$leaf_plan" 'recipe runner identity mismatch'
+
+{ cat "$leaf_receipt"; tail -n 1 "$leaf_receipt"; } >"$tmp/trailing.tsv"
+check_plan_bad "$tmp/trailing.tsv" "$leaf_plan" 'unexpected trailing data'
