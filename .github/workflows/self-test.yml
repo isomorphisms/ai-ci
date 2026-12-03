@@ -11,6 +11,8 @@ jobs:
   self-test:
     name: ${{ github.event_name == 'pull_request' && 'self-test' || format('self-test-{0}', github.event_name) }}
     runs-on: ubuntu-24.04
+    env:
+      IKE_SOURCE: 3f513e58ed2b83946fca8e9be6a952a582bafb85
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -94,18 +96,40 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: dilapidated-shed/ike
-          ref: 3f513e58ed2b83946fca8e9be6a952a582bafb85
+          ref: ${{ env.IKE_SOURCE }}
           path: _ike
           persist-credentials: false
       - name: Bootstrap pinned Ike and independent receipt verifier
         shell: sh
         run: |
-          cc -std=c11 -Wall -Wextra -Wpedantic -O2 _ike/ike.c -o /tmp/ike
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE/_ike" dilapidated-shed/ike "$IKE_SOURCE" \
+            "$RUNNER_TEMP/ike-bootstrap-source" -- cc -std=c11 -Wall -Wextra -Wpedantic -O2 ike.c -o /tmp/ike
           "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
             ike/verify_receipt.c -o /tmp/aici-ike-receipt
       - name: Verify Ike caller plans and reject malformed receipts
         shell: sh
         run: sh ike/tests.sh /tmp/aici-ike-receipt /tmp/ike
+      - name: Record admitted Ike execution inputs
+        id: ike_inputs
+        shell: sh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          evidence="$RUNNER_TEMP/ike-execution"
+          attempt="$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$GITHUB_JOB:$GITHUB_EVENT_NAME"
+          ike=$(sha256sum </tmp/ike)
+          ikefile=$(sha256sum <ike/Ikefile)
+          plan=$(sha256sum <ike/core-plan.tsv)
+          cp ike/core-plan.tsv "$evidence/core-plan.tsv"
+          cp "$RUNNER_TEMP/ike-bootstrap-source/before.tsv" "$evidence/bootstrap-before.tsv"
+          cp "$RUNNER_TEMP/ike-bootstrap-source/command.tsv" "$evidence/bootstrap-command.tsv"
+          cp "$RUNNER_TEMP/ike-bootstrap-source/after.tsv" "$evidence/bootstrap-after.tsv"
+          printf '%s\t%s\n' schema aici-ike-execution-inputs-v1 attempt "$attempt" \
+            repository "$GITHUB_REPOSITORY" source "$EXPECTED_HEAD" \
+            ike_source "$IKE_SOURCE" ike_sha256 "${ike%% *}" \
+            ikefile_sha256 "${ikefile%% *}" plan_sha256 "${plan%% *}" > "$evidence/execution-inputs.tsv"
+          inputs=$(sha256sum <"$evidence/execution-inputs.tsv")
+          printf 'sha256=%s\n' "${inputs%% *}" >> "$GITHUB_OUTPUT"
       - name: Build through Ike and verify each executed core case
         id: ike_core
         shell: sh
@@ -126,12 +150,61 @@ jobs:
                 /tmp/ike aici-self-test
             ) > "$evidence/fresh.stdout"
             /tmp/aici-ike-receipt verify "$receipt" "$ikefile_identity"
-            cp ike/core-plan.tsv "$evidence/core-plan.tsv"
             /tmp/aici-ike-receipt verify-plan "$receipt" "$ikefile_identity" "$evidence/core-plan.tsv"
             cmp /tmp/aici /tmp/aici-ike
             jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
               -f ike/cases.jq "$evidence/fresh.stdout"
           '
+      - name: Bind the accepted receipt to the guarded build
+        shell: sh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          ADMITTED_INPUTS: ${{ steps.ike_inputs.outputs.sha256 }}
+        run: |
+          evidence="$RUNNER_TEMP/ike-execution"
+          source="$RUNNER_TEMP/core-source-ike"
+          attempt="$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$GITHUB_JOB:$GITHUB_EVENT_NAME"
+          tree=$(git rev-parse "$EXPECTED_HEAD^{tree}")
+          ike=$(sha256sum </tmp/ike)
+          ikefile=$(sha256sum <ike/Ikefile)
+          plan=$(sha256sum <"$evidence/core-plan.tsv")
+          receipt=$(sha256sum <"$RUNNER_TEMP/ike-build-v1.tsv")
+          inputs=$(sha256sum <"$evidence/execution-inputs.tsv")
+          direct_output=$(sha256sum </tmp/aici)
+          ike_output=$(sha256sum </tmp/aici-ike)
+          before=$(sha256sum <"$source/before.tsv")
+          after=$(sha256sum <"$source/after.tsv")
+          command=$(sha256sum <"$source/command.tsv")
+          verify_execution() {
+            jq -ner --rawfile inputs "$evidence/execution-inputs.tsv" \
+              --rawfile before "$source/before.tsv" --rawfile after "$1" \
+              --rawfile command "$source/command.tsv" --arg attempt "$2" \
+              --arg repository "$GITHUB_REPOSITORY" --arg head "$EXPECTED_HEAD" --arg tree "$tree" \
+              --arg ike_source "$IKE_SOURCE" \
+              --arg ike "$3" --arg ikefile "${ikefile%% *}" --arg plan "${plan%% *}" \
+              --arg receipt "${receipt%% *}" --arg before_hash "${before%% *}" \
+              --arg after_hash "${after%% *}" --arg command_hash "${command%% *}" \
+              --arg admitted_hash "$ADMITTED_INPUTS" --arg inputs_hash "${inputs%% *}" \
+              --arg direct_output "${direct_output%% *}" --arg ike_output "$4" \
+              -f ike/execution.jq
+          }
+          expect_refusal() {
+            diagnostic=$1
+            shift
+            if verify_execution "$@" >"$evidence/refusal.stdout" 2>"$evidence/refusal.stderr"; then
+              echo "unexpected execution evidence acceptance: $diagnostic" >&2
+              exit 1
+            fi
+            grep -F "$diagnostic" "$evidence/refusal.stderr"
+            printf '%s\n' "$diagnostic" >>"$evidence/execution-refusals.txt"
+          }
+          verify_execution "$source/after.tsv" "$attempt" "${ike%% *}" "${ike_output%% *}" > "$evidence/execution.tsv"
+          wrong=$(printf 'wrong executable and output' | sha256sum)
+          sed 's/^worktree[[:space:]]clean$/worktree\tdirty/' "$source/after.tsv" >"$evidence/dirty-source.tsv"
+          expect_refusal 'execution inputs differ' "$source/after.tsv" "previous:$attempt" "${ike%% *}" "${ike_output%% *}"
+          expect_refusal 'execution inputs differ' "$source/after.tsv" "$attempt" "${wrong%% *}" "${ike_output%% *}"
+          expect_refusal 'source guard does not bind' "$evidence/dirty-source.tsv" "$attempt" "${ike%% *}" "${ike_output%% *}"
+          expect_refusal 'Ike output differs' "$source/after.tsv" "$attempt" "${ike%% *}" "${wrong%% *}"
       - name: Reject missing, duplicated and misreported case results
         shell: sh
         run: |
