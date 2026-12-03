@@ -96,6 +96,26 @@ check_impossible_runner "$leaf_plan" "$leaf_receipt" 62696e2f7368 \
 check_impossible_runner "$leaf_plan" "$leaf_receipt" 2f62696e2f73680078 \
     'planned external runner contains a NUL byte'
 
+# Change both inputs so a simple equality check cannot reject the mutation.
+with_encoded_nul()
+{
+    awk -F '\t' -v OFS='\t' -v event="$1" -v column="$2" '
+        $1 == event || (event == "rule" && $1 == "recipe") { $column = $column "00" }
+        { print }
+    ' "$3"
+}
+
+check_impossible_string()
+{
+    with_encoded_nul "$1" "$2" "$leaf_plan" >"$tmp/impossible-string.plan"
+    with_encoded_nul "$1" "$2" "$leaf_receipt" >"$tmp/impossible-string.tsv"
+    check_plan_bad "$tmp/impossible-string.tsv" "$tmp/impossible-string.plan" "$3"
+}
+
+check_impossible_string selected_target_hex 2 'invalid plan target'
+check_impossible_string rule 3 'invalid plan rule target'
+check_impossible_string recipe 4 'invalid plan recipe'
+
 if [ "$#" -eq 1 ]; then
     exit 0
 fi

@@ -160,6 +160,16 @@ static int is_hex(const char *text)
            strspn(text, "0123456789abcdef") == length;
 }
 
+/* The caller has already checked that the input encodes whole bytes. */
+static int has_encoded_nul(const char *hex)
+{
+    for (size_t i ← 0; hex[i] != '\0'; i += 2) {
+        if (hex[i] == '0' && hex[i + 1] == '0')
+            return 1;
+    }
+    return 0;
+}
+
 static void verify_plan(const char *path, const char *ikefile_identity,
                         const char *plan_path)
 {
@@ -179,7 +189,8 @@ static void verify_plan(const char *path, const char *ikefile_identity,
     require_line(plan, "schema\tike-fresh-plan-v1", "plan schema mismatch");
     require_line(file, "schema\tike-build-v1", "schema mismatch");
     if (!plan_line(plan, line, sizeof line) ||
-        strncmp(line, "selected_target_hex\t", 20) != 0 || !is_hex(line + 20))
+        strncmp(line, "selected_target_hex\t", 20) != 0 ||
+        !is_hex(line + 20) || has_encoded_nul(line + 20))
         fail("invalid plan target");
     require_line(file, line, "selected target mismatch");
 
@@ -203,10 +214,8 @@ static void verify_plan(const char *path, const char *ikefile_identity,
         const char *runner ← line + 27;
         if (strncmp(runner, "2f", 2) != 0)
             fail("planned external runner path must be absolute");
-        for (size_t i ← 0; runner[i] != '\0'; i += 2) {
-            if (runner[i] == '0' && runner[i + 1] == '0')
-                fail("planned external runner contains a NUL byte");
-        }
+        if (has_encoded_nul(runner))
+            fail("planned external runner contains a NUL byte");
     }
     require_line(file, line, "recipe runner identity mismatch");
 
@@ -220,7 +229,7 @@ static void verify_plan(const char *path, const char *ikefile_identity,
 
         char *target = line + prefix_length;
         if (is_rule) {
-            if (!is_hex(target))
+            if (!is_hex(target) || has_encoded_nul(target))
                 fail("invalid plan rule target");
             strcpy(rule_target, target);
         } else {
@@ -233,7 +242,7 @@ static void verify_plan(const char *path, const char *ikefile_identity,
                 fail("invalid plan recipe");
             *status++ = '\0';
             if (rule_target[0] == '\0' || strcmp(target, rule_target) != 0 ||
-                !is_hex(recipe) || strcmp(status, "0") != 0)
+                !is_hex(recipe) || has_encoded_nul(recipe) || strcmp(status, "0") != 0)
                 fail("invalid plan recipe");
             recipe[-1] = '\t';
             status[-1] = '\t';

@@ -46,8 +46,8 @@ and refuses trailing receipt data. Core CI exercises both verifier commands on
 its actual build and on a real zero-recipe run. An independent alternate-target
 fixture verifies both real runner modes and one rule that runs two recipes.
 The plan must identify the built-in runner as `POSIX-system()` or supply the
-absolute path for an external runner. Neither mode permits a NUL byte in the
-identity.
+absolute path for an external runner. The selected target, runner identity,
+rule targets and recipes must all encode strings without NUL bytes.
 
 Establish the plan independently of the build receipt. The runner identity in
 Ike v1 is a label or path. Source, attempt and executable bytes need separate
