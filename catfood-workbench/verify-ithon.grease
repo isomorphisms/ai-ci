@@ -1,0 +1,96 @@
+# Run one admitted native Ithon command through checked and native CLI inputs.
+set -eu -o pipefail
+
+proc reject(code, detail) {
+  printf 'FAIL\tWORKBENCH-ITHON-%s\t%s\n' "$code" "$detail" >&2
+  exit 1
+}
+
+if (len(ARGV) !== 3) {
+  write -- 'usage: grease verify-ithon.grease ABSOLUTE_COMMAND EXPECTED_SHA256 ABSOLUTE_NEW_EVIDENCE_DIR' >&2
+  exit 2
+}
+var command_path = ARGV[0]
+var expected_digest = ARGV[1]
+var evidence = ARGV[2]
+case "$command_path" in
+  /*) ;;
+  *) reject COMMAND 'expected an absolute executable path' ;;
+esac
+case "$evidence" in
+  /*) ;;
+  *) reject EVIDENCE 'expected an absolute evidence directory' ;;
+esac
+if ! test -f "$command_path" || ! test -x "$command_path" {
+  reject COMMAND 'admitted executable is missing or cannot be executed'
+}
+
+proc require_identity() {
+  var actual = $(sha256sum < "$command_path" | cut -d ' ' -f 1)
+  if (actual !== expected_digest) {
+    reject IDENTITY 'executable bytes differ from the admitted SHA-256'
+  }
+}
+
+proc verify_case(name, program, expected_stdout, expected_stderr, expected_status) {
+  var case_dir = "$evidence/$name"
+  mkdir "$case_dir"
+  cd "$case_dir"
+  printf '%s' "$program" > input.pi
+
+  try {
+    /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C "$command_path" -I -B \
+      -c 'from ithon_frontend import check_file; check_file("input.pi")' > check.stdout 2> check.stderr
+  }
+  var check_status = _error.code
+  printf '%d\n' "$check_status" > check.exit
+  if ! test "$check_status" -eq 0 || test -s check.stdout || test -s check.stderr {
+    reject CHECK "$name did not pass the Ithon source checker silently"
+  }
+  try { printf '%s' "$program" | cmp -s - input.pi }
+  if (_error.code !== 0) {
+    reject INPUT "$name input bytes changed during source checking"
+  }
+
+  try {
+    /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C "$command_path" -I -B input.pi > stdout 2> stderr
+  }
+  var status = _error.code
+  printf '%d\n' "$status" > exit
+  try { printf '%s' "$program" | cmp -s - input.pi }
+  if (_error.code !== 0) {
+    reject INPUT "$name input bytes changed during native execution"
+  }
+  if ! test "$status" -eq "$expected_status" {
+    reject EXIT "$name returned $status, expected $expected_status"
+  }
+  try { printf '%s' "$expected_stdout" | cmp -s - stdout }
+  if (_error.code !== 0) {
+    reject STDOUT "$name returned different stdout bytes"
+  }
+  try { printf '%s' "$expected_stderr" | cmp -s - stderr }
+  if (_error.code !== 0) {
+    reject STDERR "$name returned different stderr bytes"
+  }
+  for name_path in expected.stdout expected.stderr expected.exit {
+    if test -e "$name_path" || test -L "$name_path" {
+      reject EVIDENCE "$name command occupied reserved evidence path $name_path"
+    }
+  }
+  printf '%s' "$expected_stdout" > expected.stdout
+  printf '%s' "$expected_stderr" > expected.stderr
+  printf '%d\n' "$expected_status" > expected.exit
+  printf 'PASS\t%s\t%s\n' "$name" "$status"
+}
+
+require_identity
+umask 077
+if ! mkdir "$evidence" {
+  reject EVIDENCE 'could not create a fresh evidence directory'
+}
+printf '%s\n' "$expected_digest" > "$evidence/executable.sha256"
+verify_case left-assignment u'answer ← 6 × 7\nprint(answer)\n' u'42\n' '' 0
+verify_case right-assignment u'7 · 8 → answer\nprint(answer)\n' u'56\n' '' 0
+verify_case explicit-exit u'import sys\nprint("result")\nprint("diagnostic", file=sys.stderr)\nsys.exit(7)\n' u'result\n' u'diagnostic\n' 7
+require_identity
+printf 'PASS\tWORKBENCH-ITHON-FIXTURE\t%s\n' "$expected_digest"
