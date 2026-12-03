@@ -51,6 +51,8 @@ jobs:
       - name: Qualify the pinned native compiler
         id: ick
         uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+      - name: Install FFmpeg for encoding and decoding the fixtures
+        run: sudo apt-get install -y ffmpeg
       - name: Build pinned native Ithon and record the media tools
         shell: sh
         env:
