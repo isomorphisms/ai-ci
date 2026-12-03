@@ -1,0 +1,160 @@
+name: Independent Flower material subpixel acceptance
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/flower-subpixel-independent.yml'
+      - 'ci/build-toolchain.tsv'
+      - 'flower-subpixel/Ikefile'
+      - 'flower-subpixel/accept.sh'
+      - 'flower-subpixel/verify.c'
+      - 'ick-host-objects/action.yml'
+      - 'ick-host-objects/Makefile'
+      - 'ick-host/assignment-arrow.c'
+      - 'source-integrity/run.sh'
+      - 'subpixel/receipt_check.c'
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/flower-subpixel-independent.yml'
+      - 'ci/build-toolchain.tsv'
+      - 'flower-subpixel/Ikefile'
+      - 'flower-subpixel/accept.sh'
+      - 'flower-subpixel/verify.c'
+      - 'ick-host-objects/action.yml'
+      - 'ick-host-objects/Makefile'
+      - 'ick-host/assignment-arrow.c'
+      - 'source-integrity/run.sh'
+      - 'subpixel/receipt_check.c'
+
+permissions:
+  contents: read
+
+jobs:
+  independent-flower-subpixel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      AICI_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      ROUGH_HEAD: ba093e1f7f8dc426cdffafd79334f67001245fc4
+      FLOWER_HEAD: 133dbdf5b6edf5a9a98df47def4c08b923c0f6d2
+      IKE_HEAD: a92fe68bf8aad8dfcfe9f7a7abd84e07290f7fe0
+      ICK_REVISION: c61e448251744a2f40ad743ebef1a027bdcd2f9d
+    steps:
+      - name: Check out exact independent verifier source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out admitted Rough subpixel producer
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: isomorphisms/rough.framebuffer
+          ref: ba093e1f7f8dc426cdffafd79334f67001245fc4
+          path: producer
+          persist-credentials: false
+      - name: Check out retained Flower diagram and material Net
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: isomorphismes/flower
+          ref: 133dbdf5b6edf5a9a98df47def4c08b923c0f6d2
+          path: flower
+          persist-credentials: false
+      - name: Check out owned Ike
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: dilapidated-shed/ike
+          ref: a92fe68bf8aad8dfcfe9f7a7abd84e07290f7fe0
+          path: ike-toolchain
+          persist-credentials: false
+      - name: Verify the declared ICK build
+        shell: sh
+        run: |
+          set -eu
+          evidence="$RUNNER_TEMP/flower-subpixel"
+          mkdir "$evidence"
+          awk -F '\t' -v revision="$ICK_REVISION" '
+            $1 == "flower-material-subpixel-oracle" {
+              rows++
+              if (NF == 6 && $2 == "linux-x86_64" && $3 == "ick" && $4 == revision &&
+                  $5 == "qualified" && $6 != "") qualified = $0
+            }
+            END {
+              if (rows != 1) exit 1
+              if (qualified == "") exit 1
+              print qualified
+            }
+          ' ci/build-toolchain.tsv > "$evidence/build-toolchain.tsv"
+          printf 'EVIDENCE=%s\n' "$evidence" >> "$GITHUB_ENV"
+      - name: Qualify the pinned object compiler
+        id: ick
+        uses: ./ick-host-objects
+      - name: Compile and link pinned Ike
+        shell: sh
+        env:
+          ICK_CC: ${{ steps.ick.outputs.compiler }}
+          HOST_LINKER: /usr/bin/x86_64-linux-gnu-gcc
+        run: |
+          set -eu
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE/ike-toolchain" dilapidated-shed/ike "$IKE_HEAD" \
+            "$EVIDENCE/ike-source" -- sh -ec '
+              "$ICK_CC" -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fPIC -c ike.c -o "$EVIDENCE/ike.o"
+              readelf -h "$EVIDENCE/ike.o" | grep -q "Machine:.*Advanced Micro Devices X86-64"
+              "$HOST_LINKER" "$EVIDENCE/ike.o" -o "$EVIDENCE/ike"
+              sha256sum "$EVIDENCE/ike.o" "$EVIDENCE/ike" > "$EVIDENCE/ike.sha256"
+            '
+      - name: Verify Flower and reject compiled and forged-receipt controls through Ike
+        shell: bash
+        env:
+          ICK_CC: ${{ steps.ick.outputs.compiler }}
+          ICK_SOURCE_DIR: ${{ steps.ick.outputs.source }}
+          HOST_LINKER: /usr/bin/x86_64-linux-gnu-gcc
+          FLOWER_ROOT: ${{ github.workspace }}/flower
+          LEAF_ROOT: ${{ github.workspace }}/producer
+        run: |
+          root="$GITHUB_WORKSPACE"
+          guard="$root/source-integrity/run.sh"
+          sh "$guard" "$root" "$GITHUB_REPOSITORY" "$AICI_HEAD" "$EVIDENCE/aici-source" -- \
+            sh "$guard" "$FLOWER_ROOT" isomorphismes/flower "$FLOWER_HEAD" "$EVIDENCE/flower-source" -- \
+            sh "$guard" "$LEAF_ROOT" isomorphisms/rough.framebuffer "$ROUGH_HEAD" "$EVIDENCE/rough-source" -- \
+            bash -euo pipefail -c '
+              cd "$GITHUB_WORKSPACE/flower-subpixel"
+              mkdir -p build
+              export IKE_IKEFILE_IDENTITY="sha256:$(sha256sum Ikefile | cut -d " " -f1)"
+              export IKE_RECEIPT="$PWD/build/ike-accept.tsv"
+              unset IKE_RECIPE_RUNNER
+              "$EVIDENCE/ike" accept | tee build/accept-stdout.log
+              grep -Fx "AICI_FLOWER_SUBPIXEL_ACCEPT 3x3/5x5 Flower material masks + four compiled source mutants: PASS" build/accept-stdout.log
+              ./build/receipt-check "$IKE_RECEIPT" "$IKE_IKEFILE_IDENTITY"
+              sha256sum build/verify build/oracle.o build/receipt-check build/ike-accept.tsv > build/SHA256SUMS.txt
+              sed "s/^final_result.PASS$/final_result\tFAIL/" "$IKE_RECEIPT" > build/bad-final.tsv
+              sed "s/^selected_target_hex.*/selected_target_hex\t00/" "$IKE_RECEIPT" > build/bad-target.tsv
+              if ./build/receipt-check build/bad-final.tsv "$IKE_IKEFILE_IDENTITY" > build/bad-final.out 2>&1; then
+                echo "The verifier accepted a forged final receipt." >&2
+                exit 1
+              fi
+              grep -Fx "AICI_SUBPIXEL_RECEIPT_REJECT final result" build/bad-final.out
+              if ./build/receipt-check build/bad-target.tsv "$IKE_IKEFILE_IDENTITY" > build/bad-target.out 2>&1; then
+                echo "The verifier accepted a forged target receipt." >&2
+                exit 1
+              fi
+              grep -Fx "AICI_SUBPIXEL_RECEIPT_REJECT selected target" build/bad-target.out
+            '
+      - name: Retain source identities, compiler proof and semantic observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: flower-material-subpixel-${{ env.AICI_HEAD }}
+          path: |
+            ${{ env.EVIDENCE }}/*.tsv
+            ${{ env.EVIDENCE }}/*.sha256
+            ${{ env.EVIDENCE }}/*-source/*.tsv
+            ${{ steps.ick.outputs.receipt }}/build-inputs.tsv
+            ${{ steps.ick.outputs.receipt }}/compiler.sha256
+            flower-subpixel/build/ike-accept.tsv
+            flower-subpixel/build/accept-stdout.log
+            flower-subpixel/build/SHA256SUMS.txt
+            flower-subpixel/build/mutant-*.log
+            flower-subpixel/build/bad-*.out
+          if-no-files-found: warn
