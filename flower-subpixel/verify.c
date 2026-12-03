@@ -103,7 +103,9 @@ static void check_alpha(void) {
     cp_coverage_plane plane={&occupancy,1,1,1,1,0,0};
     uint32_t dest[3]={UINT32_C(0xffffffff),UINT32_C(0x11223344),
                       UINT32_C(0xaabbccdd)};
-    rough_framebuffer buffer={dest,1,1,3};
+    rough_framebuffer buffer ← {
+        .pixels = dest, .width = 1, .height = 1, .stride_pixels = 3
+    };
     TEST(flower_subpixel_blend(&buffer,&plane,UINT32_C(0xff000000),1),
          "alpha-evaluation");
     /* White 255 with 1/64 black => round(255 * 63/64)=251. */
@@ -124,13 +126,16 @@ enum { WIDTH=160, HEIGHT=160, STRIDE=164 };
 static uint64_t chart[STRIDE*HEIGHT], saved[STRIDE*HEIGHT];
 static Flower flower,before;
 static void check_pane_ownership(void) {
-    TEST(flower_construction_pane_contains(true,576,366,88),"pane-blocks-growth");
-    TEST(flower_construction_pane_contains(true,576,559,304),"pane-caption-blocks-growth");
-    TEST(!flower_construction_pane_contains(false,576,400,100),"disabled-pane-restores-growth");
-    TEST(!flower_construction_pane_contains(true,576,364,100),"pane-left-boundary");
-    TEST(!flower_construction_pane_contains(true,576,400,305),"pane-bottom-boundary");
-    TEST(flower_construction_pane_contains(true,100,12,100),"pane-small-viewport");
-    TEST(!flower_construction_pane_contains(true,576,NAN,100),"pane-invalid-pointer");
+    TEST(flower_construction_pane_contains(true,576,366,142),"pane-blocks-growth");
+    TEST(flower_construction_pane_contains(true,576,400,141),"pane-top-border");
+    TEST(!flower_construction_pane_contains(true,576,400,140),"pane-top-boundary");
+    TEST(flower_construction_pane_contains(true,576,559,379),"pane-caption-blocks-growth");
+    TEST(flower_construction_pane_contains(true,576,400,384),"pane-bottom-border");
+    TEST(!flower_construction_pane_contains(false,576,400,190),"disabled-pane-restores-growth");
+    TEST(!flower_construction_pane_contains(true,576,364,190),"pane-left-boundary");
+    TEST(!flower_construction_pane_contains(true,576,400,385),"pane-bottom-boundary");
+    TEST(flower_construction_pane_contains(true,100,12,190),"pane-small-viewport");
+    TEST(!flower_construction_pane_contains(true,576,NAN,190),"pane-invalid-pointer");
 }
 static void check_material(void) {
     flower_init(&flower);

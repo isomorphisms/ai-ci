@@ -10,8 +10,8 @@ root=$(CDPATH= cd "$(dirname "$0")" && pwd)
 : "${HOST_LINKER:?system CRT/link driver required}"
 ick_pin=c61e448251744a2f40ad743ebef1a027bdcd2f9d
 gcc_pin=6294f1d9e7536e5ffcde09d1528c918d63abfef5
-flower_pin=f404096058cf4b6ac35b59d6b67cb72587b297d8
-leaf_pin=efff5fbe71d8722d713282c478dbdb52fa280f9b
+flower_pin=133dbdf5b6edf5a9a98df47def4c08b923c0f6d2
+leaf_pin=ba093e1f7f8dc426cdffafd79334f67001245fc4
 test "$(git -C "$ICK_SOURCE_DIR" rev-parse HEAD)" = "$ick_pin"
 test "$(git -C "$ICK_SOURCE_DIR/gcc" rev-parse HEAD)" = "$gcc_pin"
 test "$(git -C "$FLOWER_ROOT" rev-parse HEAD)" = "$flower_pin"
@@ -108,8 +108,8 @@ run_verify "$out/mutant-union" "$out/3.o" "$out/mutant-union.o" "$out/blend.o"
 expect_reject mutant-union mask-union-oracle
 
 mutate "$LEAF_ROOT/src/subpixel_framebuffer.c" \
-    '            double source_alpha = source_base_alpha * occupied_samples(mask) / 64.0;' \
-    '            double source_alpha = source_base_alpha * occupied_samples(mask) / 32.0;' \
+    '            long double source_units = source_base_units * occupied_samples(mask);' \
+    '            long double source_units = source_base_units * occupied_samples(mask) * 2.0L;' \
     "$out/mutant-alpha.c"
 "$ICK_CC" $flags $includes -c "$out/mutant-alpha.c" -o "$out/mutant-alpha.o"
 run_verify "$out/mutant-alpha" "$out/3.o" "$out/plane.o" "$out/mutant-alpha.o"

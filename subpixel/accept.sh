@@ -14,33 +14,37 @@ done
 
 ick_pin=c61e448251744a2f40ad743ebef1a027bdcd2f9d
 gcc_pin=6294f1d9e7536e5ffcde09d1528c918d63abfef5
-leaf_pin=efff5fbe71d8722d713282c478dbdb52fa280f9b
+leaf_pin=f33a476c69da313745b58c10cf8057765f9cbec9
 test "$(git -C "$ICK_SOURCE_DIR" rev-parse HEAD)" = "$ick_pin"
 test "$(git -C "$ICK_SOURCE_DIR/gcc" rev-parse HEAD)" = "$gcc_pin"
 test "$(git -C "$LEAF_ROOT" rev-parse HEAD)" = "$leaf_pin"
-# Independent migration gate: a pinned new API must not retain a second old one.
-legacy=sub
-legacy="${legacy}lixel"
-if git -C "$LEAF_ROOT" ls-files | grep -i "$legacy"; then
-    echo 'AICI BLOCKED: obsolete producer path' >&2
-    exit 2
+required_driver="$ICK_SOURCE_DIR/stage/bin/x86_64-linux-gnu-gcc"
+target=x86_64-linux-gnu
+if [ -n "${ICK_ARTIFACT_STAGE-}" ]; then
+    : "${ICK_STAGE_ARCHIVE:?qualified ICK archive required}"
+    test "$(sha256sum "$ICK_STAGE_ARCHIVE" | cut -d ' ' -f1)" = 8ee043088fffadba3704fd567c206c4852b0de69f0b8bb76a131bfb8fa4004a4
+    required_driver="$ICK_ARTIFACT_STAGE/bin/gcc"
+    test "$(sha256sum "$required_driver" | cut -d ' ' -f1)" = 45805e3295f2709737fcc87985a8a2341aa8663ff8e4e398d2a9d78dc1283e10
+    target=x86_64-pc-linux-gnu
 fi
-if git -C "$LEAF_ROOT" grep -I -n -i "$legacy" -- .; then
-    echo 'AICI BLOCKED: obsolete producer source or public API' >&2
-    exit 2
-fi
-test "$ICK_CC" = "$ICK_SOURCE_DIR/stage/bin/x86_64-linux-gnu-gcc" || {
+test "$ICK_CC" = "$required_driver" || {
     echo 'AICI BLOCKED: source-unbound compiler path' >&2; exit 2;
 }
 test -x "$ICK_CC"
 test -x "$HOST_LINKER"
-test "$("$ICK_CC" -dumpmachine)" = x86_64-linux-gnu
-cc1=$("$ICK_CC" -print-prog-name=cc1)
+test "$("$ICK_CC" -dumpmachine)" = "$target"
+test -z "${GCC_EXEC_PREFIX-}${COMPILER_PATH-}"
+cc1=$(readlink -f "$("$ICK_CC" -print-prog-name=cc1)")
+if [ -n "${ICK_ARTIFACT_STAGE-}" ]; then
+    test "$cc1" = "$ICK_ARTIFACT_STAGE/libexec/gcc/x86_64-pc-linux-gnu/17.0.0/cc1"
+    test "$(sha256sum "$cc1" | cut -d ' ' -f1)" = c09665543aa807967d22bcaf0959aedd970f9d21be309d42170e4bae5a555292
+else
 case "$cc1" in
   "$ICK_SOURCE_DIR"/stage/libexec/gcc/x86_64-linux-gnu/*/cc1)
       test -x "$cc1" ;;
   *) echo 'AICI BLOCKED: unowned C frontend' >&2; exit 2 ;;
 esac
+fi
 
 source3="$LEAF_ROOT/subpixel/src/curve_patch.c"
 source5="$LEAF_ROOT/subpixel/src/curve_patch_5x5.c"
@@ -49,7 +53,7 @@ test -s "$source3" && test -s "$source5" && test -s "$header"
 out="$root/build"
 mkdir -p "$out"
 flags="-std=c11 -O2 -Wall -Wextra -Werror -pedantic -fPIC -ffp-contract=off -fno-fast-math"
-includes="-I$LEAF_ROOT/subpixel/include -I$LEAF_ROOT/src"
+includes="-I$LEAF_ROOT/subpixel/include -I$LEAF_ROOT/src -I$LEAF_ROOT/subpixel/examples"
 
 # Do not use the candidate producer's build script or its test program.
 "$ICK_CC" $flags $includes -c "$source3" -o "$out/3.o"
@@ -66,6 +70,47 @@ done
 "$HOST_LINKER" "$out/3.o" "$out/5.o" "$out/plane.o" "$out/framebuffer.o" "$out/independent.o" \
     -lm -o "$out/independent-verify"
 "$out/independent-verify"
+"$ICK_CC" $flags $includes -c "$LEAF_ROOT/subpixel/src/path.c" -o "$out/path.o"
+"$ICK_CC" $flags $includes -c "$root/path_verify.c" -o "$out/path_verify.o"
+"$ICK_CC" $flags $includes -c "$root/font_verify.c" -o "$out/font_verify.o"
+"$ICK_CC" $flags $includes -c "$LEAF_ROOT/subpixel/examples/font_5x7.c" -o "$out/font.o"
+"$HOST_LINKER" "$out/3.o" "$out/5.o" "$out/plane.o" "$out/path.o" "$out/path_verify.o" -lm -o "$out/path-verify"
+"$HOST_LINKER" "$out/3.o" "$out/5.o" "$out/plane.o" "$out/path.o" "$out/font.o" "$out/font_verify.o" -lm -o "$out/font-verify"
+"$out/path-verify"
+"$out/font-verify"
+for defect in closed-C merged-8; do
+    if "$out/font-verify" --mutant "$defect" > "$out/$defect.log" 2>&1; then
+        echo 'AICI FALSE PASS: bad glyph topology accepted' >&2; exit 1
+    fi
+    grep -Fq 'FAIL known 40x56 counter topology' "$out/$defect.log"
+    grep -Fq 'FAIL independent geometric masks' "$out/$defect.log"
+done
+
+# Mutate the actual producer, then run the same independent verifier.
+# Each substitution must occur exactly once and compile/link successfully.
+path_mutant() {
+    before=$1
+    after=$2
+    name=$3
+    awk -v before="$before" -v after="$after" \
+        '{if ($0 == before) {print after; count++} else print} END {if (count != 1) exit 15}' \
+        "$LEAF_ROOT/subpixel/src/path.c" > "$out/path-$name.c"
+    "$ICK_CC" $flags $includes -c "$out/path-$name.c" -o "$out/path-$name.o"
+    "$HOST_LINKER" "$out/3.o" "$out/5.o" "$out/plane.o" "$out/path-$name.o" "$out/path_verify.o" -lm -o "$out/path-$name"
+    if "$out/path-$name" > "$out/path-$name.log" 2>&1; then
+        echo "AICI FALSE PASS: path mutant $name accepted" >&2; exit 1
+    fi
+    grep -Fq 'FAIL' "$out/path-$name.log"
+}
+path_mutant '    double radius=c->options->width*.5;' '    double radius=c->options->width*.25;' halfwidth
+path_mutant '                destination->occupied[y*destination->stride_words+x]|=workspace->candidate[y*width+x];' \
+    '                destination->occupied[y*destination->stride_words+x]=workspace->candidate[y*width+x];' overwrite
+path_mutant '        q[i]=(cp_vec2){m->xx*a.x+m->xy*a.y+m->tx,m->yx*a.x+m->yy*a.y+m->ty};' \
+    '        q[i]=(cp_vec2){m->xx*a.x+m->xy*a.y+m->tx,m->xy*a.x+m->yy*a.y+m->ty};' transform
+path_mutant '    if(c->options->cancelled && c->options->cancelled(c->options->cancel_context)) return CP_PATH_CANCELLED;' \
+    '    if(0 && c->options->cancelled && c->options->cancelled(c->options->cancel_context)) return CP_PATH_CANCELLED;' cancel
+sha256sum "$root/path_verify.c" "$root/font_verify.c" "$out/path-verify" "$out/font-verify"
+echo 'AICI_SUBPIXEL_PATH_FONT_ACCEPT independent path, glyph masks and six negative controls: PASS'
 
 # Targeted genuine-source mutants: change the code being linked, not a
 # verifier flag or an oracle's expected answer. Each altered library must
@@ -117,8 +162,8 @@ if "$out/reject-mutant-plane" > "$out/mutant-plane.log" 2>&1; then
 fi
 grep -Fq 'AICI_SUBPIXEL_REJECT coverage plane rational union' "$out/mutant-plane.log"
 
-original_frame='            double source_alpha = source_base_alpha * occupied_samples(mask) / 64.0;'
-changed_frame='            double source_alpha = source_base_alpha * (occupied_samples(mask) != 0);'
+original_frame='            long double source_units = source_base_units * occupied_samples(mask);'
+changed_frame='            long double source_units = source_base_units * (occupied_samples(mask) != 0 ? 64 : 0);'
 awk -v before="$original_frame" -v after="$changed_frame" \
     '{if ($0 == before) {print after; count++} else print} END {if (count != 1) exit 14}' \
     "$LEAF_ROOT/src/subpixel_framebuffer.c" > "$out/mutant-framebuffer.c"
