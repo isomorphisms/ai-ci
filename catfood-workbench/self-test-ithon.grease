@@ -1,0 +1,76 @@
+# Supply a trusted Grease interpreter and the admitted native Ithon command.
+set -eu -o pipefail
+
+if (len(ARGV) !== 3) {
+  write -- 'usage: grease self-test-ithon.grease ABSOLUTE_GREASE ABSOLUTE_VERIFY_SCRIPT ABSOLUTE_NATIVE_ITHON' >&2
+  exit 2
+}
+var runtime = ARGV[0]
+var verify = ARGV[1]
+var candidate = ARGV[2]
+var scratch = $(mktemp -d)
+trap --add EXIT { rm -rf -- "$scratch" }
+
+proc digest(path) {
+  sha256sum < "$path" | cut -d ' ' -f 1
+}
+
+proc refuse(name, command_path, expected_hash, diagnostic) {
+  try {
+    "$runtime" "$verify" "$command_path" "$expected_hash" "$scratch/$name evidence" \
+      > "$scratch/$name.stdout" 2> "$scratch/$name.stderr"
+  }
+  test "$[_error.code]" -eq 1
+  grep -Fq -- "$diagnostic" "$scratch/$name.stderr"
+  if grep -Fq 'WORKBENCH-ITHON-FIXTURE' "$scratch/$name.stdout" { exit 1 }
+  printf 'PASS\trefused\t%s\t%s\n' "$name" "$diagnostic"
+}
+
+proc specimen(name, behavior) {
+  var path = "$scratch/$name"
+  printf '%s\n' '#!/bin/sh' 'test "$3" != -c || exit 0' "$behavior" > "$path"
+  chmod 700 "$path"
+}
+
+mkdir "$scratch/poison"
+printf '#!/bin/sh\nexit 91\n' > "$scratch/poison/ithon"
+chmod 700 "$scratch/poison/ithon"
+setglobal ENV.PATH = "$scratch/poison:$[ENV.PATH]"
+var candidate_hash = $(digest "$candidate")
+var relocated = scratch ++ r'/linked native \ Ithon'
+ln -s -- "$candidate" "$relocated"
+"$runtime" "$verify" "$relocated" "$candidate_hash" "$scratch/good evidence"
+printf '42\n' | cmp - "$scratch/good evidence/left-assignment/stdout"
+printf '56\n' | cmp - "$scratch/good evidence/right-assignment/stdout"
+printf '7\n' | cmp - "$scratch/good evidence/explicit-exit/exit"
+printf 'result\n' | cmp - "$scratch/good evidence/explicit-exit/stdout"
+printf 'diagnostic\n' | cmp - "$scratch/good evidence/explicit-exit/stderr"
+
+specimen echoer r'printf "42\n"'
+specimen late-failure r'printf "42\n"; exit 7'
+specimen wrong-stderr r'printf "42\n"; printf "wrong stream\n" >&2'
+specimen wrong-oracle r'printf "99\n" > expected.stdout; printf "99\n"'
+specimen native-rewrite r'printf "changed\n" > input.pi; printf "42\n"'
+printf '#!/bin/sh\nexit 8\n' > "$scratch/check-failed"
+printf '%s\n' '#!/bin/sh' 'printf "changed\n" > input.pi' > "$scratch/check-rewrite"
+chmod 700 "$scratch/check-failed" "$scratch/check-rewrite"
+
+refuse echoer "$scratch/echoer" "$(digest "$scratch/echoer")" 'right-assignment returned different stdout bytes'
+printf '42\n' | cmp - "$scratch/echoer evidence/left-assignment/stdout"
+refuse late-failure "$scratch/late-failure" "$(digest "$scratch/late-failure")" 'left-assignment returned 7, expected 0'
+printf '42\n' | cmp - "$scratch/late-failure evidence/left-assignment/stdout"
+refuse wrong-stderr "$scratch/wrong-stderr" "$(digest "$scratch/wrong-stderr")" 'left-assignment returned different stderr bytes'
+refuse wrong-oracle "$scratch/wrong-oracle" "$(digest "$scratch/wrong-oracle")" 'left-assignment returned different stdout bytes'
+cmp "$scratch/wrong-oracle evidence/left-assignment/expected.stdout" "$scratch/wrong-oracle evidence/left-assignment/stdout"
+refuse native-rewrite "$scratch/native-rewrite" "$(digest "$scratch/native-rewrite")" 'left-assignment input bytes changed during native execution'
+printf '42\n' | cmp - "$scratch/native-rewrite evidence/left-assignment/stdout"
+refuse check-failed "$scratch/check-failed" "$(digest "$scratch/check-failed")" 'left-assignment did not pass the Ithon source checker silently'
+printf '8\n' | cmp - "$scratch/check-failed evidence/left-assignment/check.exit"
+test ! -e "$scratch/check-failed evidence/left-assignment/stdout"
+refuse check-rewrite "$scratch/check-rewrite" "$(digest "$scratch/check-rewrite")" 'left-assignment input bytes changed during source checking'
+printf '0\n' | cmp - "$scratch/check-rewrite evidence/left-assignment/check.exit"
+test ! -e "$scratch/check-rewrite evidence/left-assignment/stdout"
+refuse wrong-identity "$candidate" "$(digest "$scratch/echoer")" 'executable bytes differ'
+test ! -e "$scratch/wrong-identity evidence"
+refuse good "$relocated" "$candidate_hash" 'could not create a fresh evidence directory'
+write -- 'PASS Cat Food Ithon fixture controls'
