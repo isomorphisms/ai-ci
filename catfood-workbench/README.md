@@ -20,6 +20,12 @@ executable relocated to a path containing spaces and a backslash. It tests
 refusals for a fixed-output echoer, exact stdout followed by a nonzero exit,
 unexpected stderr, a wrong digest and a reused evidence directory.
 
+The GitHub workbench fixture job builds the pinned partial native D fixture
+runtime through `grease-fixtures` and runs both scripts at the submitted commit.
+Its archive retains the runtime build receipt, tracked-source observations,
+literal positive case bytes and refusal transcript. This job qualifies the
+fixture and its controls using the scoped runtime.
+
 A pass covers the three recorded behaviors on the observed executable.
 Complete source and runtime admission, the bare-host first command, and the
 remaining workbench tool fixtures belong to the surrounding S02 gate.

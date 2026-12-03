@@ -25,7 +25,7 @@ Its rule is stricter than ordinary green CI:
 > A check must demonstrate the promised result, and it must prove that it
 > rejects a deliberately broken example of the same result.
 
-The `sms/` receipt applies that rule across the moving Idric-Net and Grease SMS
+The `sms/` receipt applies that rule across the moving Idric-Net and AZ SMS
 branches. It compiles the real `Network.SMS` parser, drives the filesystem
 service through that executable, and proves four hostile service mutations are
 rejected. See [`sms/README.md`](sms/README.md).
