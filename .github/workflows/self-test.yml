@@ -16,18 +16,6 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Compile independent verifiers
-        shell: sh
-        run: |
-          cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici src/aici.c
-          cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-build-preflight tests/build_preflight_oracle.c
-          cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-host-context src/aici_host_context.c
-      - name: Prove bad fixtures are rejected
-        shell: sh
-        run: /tmp/aici self-test tests/cases.tsv
-      - name: Keep historical backend probes off the recurring queue
-        shell: sh
-        run: /tmp/aici verify compiler_backends/historical.contract.tsv .
       - name: Refuse new first-party Python source
         shell: sh
         run: |
@@ -41,6 +29,64 @@ jobs:
             'tests/fixtures/language-bad-python/ci/hidden.py' \
             > "$RUNNER_TEMP/python-source.expected"
           diff -u "$RUNNER_TEMP/python-source.expected" "$RUNNER_TEMP/python-source.actual"
+      - name: Select the qualified ICK C compiler
+        uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+        id: ick
+      - name: Compile independent verifiers
+        shell: sh
+        run: |
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici src/aici.c
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-build-preflight tests/build_preflight_oracle.c
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-defect-registration src/aici_defect_registration.c
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-stage-verdict stage-verdict/src/aici_stage_verdict.c
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-action-suite-test tests/action_suite_test.c
+          cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-host-context src/aici_host_context.c
+      - name: Read expected core cases and coverage from checkout
+        shell: sh
+        run: |
+          evidence="$RUNNER_TEMP/ike-execution"
+          mkdir "$evidence"
+          cp tests/cases.tsv "$evidence/cases.tsv"
+          find contracts -name .git -prune -o -name '*.contract.tsv' -exec sh -ec '
+            for contract do
+              if test -f "$contract" && test ! -L "$contract"; then
+                jq -nce --arg contract "$contract" --rawfile source "$contract" -f ike/coverage.jq
+              else
+                echo "expected a regular contract file: $contract" >&2
+                exit 1
+              fi
+            done' sh {} + > "$evidence/coverage.jsonl"
+          test -s "$evidence/coverage.jsonl"
+      - name: Prove bad fixtures are rejected
+        id: direct_core
+        shell: sh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD" "$RUNNER_TEMP/core-source-direct" -- sh -ec '
+            evidence="$RUNNER_TEMP/ike-execution"
+            /tmp/aici self-test tests/cases.tsv > "$evidence/direct.stdout"
+            jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
+              -f ike/cases.jq "$evidence/direct.stdout"
+          '
+      - name: Prove actual core-action observations preserve failure and missing cases
+        shell: sh
+        run: /tmp/aici-action-suite-test /tmp/aici /tmp/aici-stage-verdict /tmp/aici-action-suite-test "$RUNNER_TEMP/action-suite-controls"
+      - name: Retain actual core-action control observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aici-core-action-controls-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/action-suite-controls
+          if-no-files-found: error
+      - name: Register the retained defect and reject registration mutants
+        shell: sh
+        run: |
+          /tmp/aici-defect-registration verify incidents/2026-10-holomorphic-generated-test-proxy
+          /tmp/aici-defect-registration self-test incidents/2026-10-holomorphic-generated-test-proxy
+      - name: Keep historical backend probes off the recurring queue
+        shell: sh
+        run: /tmp/aici verify compiler_backends/historical.contract.tsv .
       - name: Prove APK and DEX release shelf classification
         shell: sh
         run: sh release-shelf/tests/self-test.sh
@@ -55,42 +101,154 @@ jobs:
         shell: sh
         run: |
           cc -std=c11 -Wall -Wextra -Wpedantic -O2 _ike/ike.c -o /tmp/ike
-          cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
             ike/verify_receipt.c -o /tmp/aici-ike-receipt
       - name: Prove mutated Ike receipts are rejected
         shell: sh
         run: sh ike/tests.sh /tmp/aici-ike-receipt
-      - name: Shadow the AICI core build through Ike
+      - name: Build through Ike and verify each executed core case
+        id: ike_core
+        shell: sh
+        env:
+          AICI_C_COMPILER: ${{ steps.ick.outputs.compiler }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD" "$RUNNER_TEMP/core-source-ike" -- sh -ec '
+            ikefile_digest=$(sha256sum ike/Ikefile)
+            ikefile_identity="sha256:${ikefile_digest%% *}"
+            receipt="$RUNNER_TEMP/ike-build-v1.tsv"
+            evidence="$RUNNER_TEMP/ike-execution"
+            test ! -e "$receipt"
+            (
+              cd ike
+              IKE_RECEIPT="$receipt" \
+              IKE_IKEFILE_IDENTITY="$ikefile_identity" \
+                /tmp/ike aici-self-test
+            ) > "$evidence/fresh.stdout"
+            /tmp/aici-ike-receipt verify "$receipt" "$ikefile_identity"
+            cmp /tmp/aici /tmp/aici-ike
+            jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
+              -f ike/cases.jq "$evidence/fresh.stdout"
+          '
+      - name: Reject missing, duplicated and misreported case results
         shell: sh
         run: |
-          ikefile_digest=$(sha256sum ike/Ikefile | cut -d ' ' -f 1)
-          ikefile_identity="sha256:$ikefile_digest"
-          receipt="$RUNNER_TEMP/ike-build-v1.tsv"
+          evidence="$RUNNER_TEMP/ike-execution"
+          jq -Rnr --arg mutation list -f ike/tests/case-mutation.jq </dev/null > "$evidence/defined.txt"
+          test -s "$evidence/defined.txt"
+          LC_ALL=C sort "$evidence/defined.txt" > "$evidence/required-controls.txt"
+          uniq -d "$evidence/required-controls.txt" > "$evidence/duplicate-controls.txt"
+          test ! -s "$evidence/duplicate-controls.txt"
+          : > "$evidence/executed.txt"
+          while IFS="$(printf '\t')" read -r mutation reason; do
+            jq -Rnr --arg mutation "$mutation" -f ike/tests/case-mutation.jq \
+              "$evidence/fresh.stdout" > "$evidence/$mutation.stdout"
+            if jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" -f ike/cases.jq \
+                "$evidence/$mutation.stdout" 2>"$evidence/$mutation.stderr"; then
+              echo "accepted damaged case output: $mutation" >&2
+              exit 1
+            else
+              test "$?" -eq 1
+            fi
+            grep -Fx "aici-ike-cases: $reason" "$evidence/$mutation.stderr"
+            printf 'rejected %s\n' "$mutation"
+            printf '%s\n' "$mutation" >> "$evidence/executed.txt"
+          done < ike/tests/fixtures/case-mutations.tsv
+          LC_ALL=C sort "$evidence/executed.txt" > "$evidence/rejected-controls.txt"
+          diff -u "$evidence/required-controls.txt" "$evidence/rejected-controls.txt"
+      - name: Keep a contract diagnostic required when both case and observation disappear
+        shell: sh
+        run: |
+          evidence="$RUNNER_TEMP/ike-execution"
+          contract=contracts/narrative-sync-v0.contract.tsv
+          code=NARRATIVE-SCRIPT-EMPTY
+          awk -F '\t' -v contract="$contract" -v code="$code" \
+            '!($2 == contract && $4 == code)' "$evidence/cases.tsv" > "$evidence/omitted.cases.tsv"
+          jq -Rnc --arg contract "$contract" --arg code "$code" '
+            [inputs | select(test("^\\s*\\{")) | fromjson |
+             select(.contract != $contract or (.code != $code and .observedCode != $code))] |
+            .[-1].cases = (map(select(.kind == "self-test")) | length) | .[]
+          ' "$evidence/fresh.stdout" > "$evidence/omitted.stdout"
+          if jq -Rne --rawfile manifest "$evidence/omitted.cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
+              -f ike/cases.jq "$evidence/omitted.stdout" 2>"$evidence/omitted.stderr"; then
+            echo "accepted missing contract diagnostic: $code" >&2
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          grep -Fx 'aici-ike-cases: contract and fixture coverage disagree' "$evidence/omitted.stderr"
+          tail -n 1 "$evidence/omitted.stderr" | jq -e --arg contract "$contract" --arg code "$code" \
+            '. == {without_case: [[$contract, $code, "targeted bad fixture"]], without_contract: []}'
+      - name: Reject a real successful Ike run that skipped all recipes
+        shell: sh
+        run: |
+          evidence="$RUNNER_TEMP/ike-execution"
+          workspace="$evidence/control"
+          mkdir -p "$workspace/ike"
+          ln -s "$GITHUB_WORKSPACE/src" "$workspace/src"
+          ln -s "$GITHUB_WORKSPACE/tests" "$workspace/tests"
+          cp ike/Ikefile "$workspace/ike/Ikefile"
+          printf 'stale target\n' > "$workspace/ike/aici-self-test"
+          touch -t 203801010000 "$workspace/ike/aici-self-test"
+          digest=$(sha256sum ike/Ikefile | cut -d ' ' -f 1)
           (
-            cd ike
-            IKE_RECEIPT="$receipt" \
-            IKE_IKEFILE_IDENTITY="$ikefile_identity" \
-              /tmp/ike aici-self-test
-          )
-          /tmp/aici-ike-receipt verify "$receipt" "$ikefile_identity"
-          cmp /tmp/aici /tmp/aici-ike
-      - name: Upload the exact Ike shadow receipt
+            cd "$workspace/ike"
+            IKE_RECEIPT="$evidence/no-op.tsv" IKE_IKEFILE_IDENTITY="sha256:$digest" /tmp/ike aici-self-test
+          ) > "$evidence/no-op.stdout"
+          grep -Fx "$(printf 'final_result\tPASS')" "$evidence/no-op.tsv"
+          test ! -s "$evidence/no-op.stdout"
+          if /tmp/aici-ike-receipt verify "$evidence/no-op.tsv" "sha256:$digest" 2>"$evidence/no-op.stderr"; then
+            echo 'accepted zero recipes as a fresh build' >&2
+            exit 1
+          else
+            test "$?" -eq 1
+          fi
+          grep -Fx 'aici-ike-receipt: missing required recipe in fresh build' "$evidence/no-op.stderr"
+      - name: Upload Ike receipts and observed test output
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: aici-ike-shadow-${{ github.event.pull_request.head.sha || github.sha }}
-          path: ${{ runner.temp }}/ike-build-v1.tsv
+          path: |
+            ${{ runner.temp }}/ike-build-v1.tsv
+            ${{ runner.temp }}/ike-execution/*.stdout
+            ${{ runner.temp }}/ike-execution/*.stderr
+            ${{ runner.temp }}/ike-execution/*.tsv
+            ${{ runner.temp }}/ike-execution/*.jsonl
+            ${{ runner.temp }}/ike-execution/*.txt
+          if-no-files-found: error
+      - name: Retain direct and Ike tracked-source observations
+        if: always() && (steps.direct_core.outcome == 'success' || steps.direct_core.outcome == 'failure' || steps.ike_core.outcome == 'success' || steps.ike_core.outcome == 'failure')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aici-core-source-${{ github.event_name }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/core-source-direct/*.tsv
+            ${{ runner.temp }}/core-source-ike/*.tsv
           if-no-files-found: error
       - name: Prove source preflight gates heavyweight mutation
         shell: sh
         run: |
-          tests/build-preflight/fixture.sh good tests/build-preflight/good.trace.tsv
-          tests/build-preflight/fixture.sh bad-order tests/build-preflight/bad-order.trace.tsv
-          tests/build-preflight/fixture.sh bad-source tests/build-preflight/bad-source.trace.tsv
-          tests/build-preflight/fixture.sh bad-revision tests/build-preflight/bad-revision.trace.tsv
-          tests/build-preflight/fixture.sh bad-no-compatibility tests/build-preflight/bad-no-compatibility.trace.tsv
-          tests/build-preflight/fixture.sh bad-tree tests/build-preflight/bad-tree.trace.tsv
-          /tmp/aici-build-preflight self-test tests/build-preflight/cases.tsv
-          git diff --exit-code -- tests/build-preflight/*.trace.tsv
+          work=$(mktemp -d "$RUNNER_TEMP/build-preflight.XXXXXXXX")
+          for trace in tests/build-preflight/*.trace.tsv; do
+            name=$(basename "$trace" .trace.tsv)
+            tests/build-preflight/fixture.sh "$name" "$work/$name.trace.tsv"
+            cmp "$trace" "$work/$name.trace.tsv"
+          done
+          manifest=tests/build-preflight/cases.tsv
+          /tmp/aici-build-preflight self-test "$manifest"
+
+          # Exercise the harness with an omitted row and with the same row twice.
+          awk -F '\t' '$1 != "fail"' "$manifest" > "$work/missing.tsv"
+          awk -F '\t' '{print} $1 == "pass" {print}' "$manifest" > "$work/duplicate.tsv"
+          for mutant in missing duplicate; do
+            if /tmp/aici-build-preflight self-test "$work/$mutant.tsv" > "$work/$mutant.log" 2>&1; then
+              echo "accepted $mutant build-preflight registration" >&2
+              exit 1
+            fi
+          done
+          grep -Fx 'unexecuted build-preflight trace: tests/build-preflight/bad-order.trace.tsv' "$work/missing.log"
+          grep -Fx 'duplicate build-preflight trace: tests/build-preflight/good.trace.tsv' "$work/duplicate.log"
       - name: Prove operational host-context preflight
         shell: sh
         run: |
@@ -106,10 +264,18 @@ jobs:
           trace: tests/operational-host-context/good-present.trace.tsv
 
       - name: Exercise the published composite action
+        id: core_action
         uses: ./
         with:
           suite: tests/good-suite.tsv
           root: .
+      - name: Retain the published core action's actual selected-case observations
+        if: always() && steps.core_action.outputs.evidence != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aici-core-action-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ steps.core_action.outputs.evidence }}
+          if-no-files-found: error
 
   biology-self-test:
     name: ${{ github.event_name == 'pull_request' && 'biology-self-test' || format('biology-self-test-{0}', github.event_name) }}
@@ -169,11 +335,14 @@ jobs:
       - name: Require FFmpeg probes
         shell: sh
         run: command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null
+      - name: Select the qualified ICK C compiler
+        uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+        id: ick
       - name: Compile video verifier and fixture generator
         shell: sh
         run: |
-          cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-video src/aici_video.c -lm
-          cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-video-fixtures video/tests/make_video_fixtures.c
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-video src/aici_video.c -lm
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-video-fixtures video/tests/make_video_fixtures.c
       - name: Generate real MP4 fixtures
         shell: sh
         run: /tmp/aici-video-fixtures "$RUNNER_TEMP/aici-video-fixtures"
@@ -197,11 +366,14 @@ jobs:
       - name: Require APK receipt probes
         shell: sh
         run: command -v git >/dev/null && command -v jq >/dev/null && command -v sha256sum >/dev/null && command -v zip >/dev/null && command -v unzip >/dev/null
+      - name: Select the qualified ICK C compiler
+        uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+        id: ick
       - name: Compile F-Droid verifier and fixture generator
         shell: sh
         run: |
-          cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-fdroid src/aici_fdroid.c
-          cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-fdroid-fixtures fdroid/tests/make_receipt_fixtures.c
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-fdroid src/aici_fdroid.c
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-fdroid-fixtures fdroid/tests/make_receipt_fixtures.c
       - name: Prove candidate receipt producer derives evidence
         shell: sh
         run: |
@@ -231,18 +403,61 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - name: Install the explicit HTML oracle
+      - name: Install the explicit HTML oracle and host fixture isolation
         shell: sh
         run: |
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends libxml2-utils
+          sudo apt-get install --yes --no-install-recommends libxml2-utils strace
+      - name: Check out the pinned Ithon frontend for fixture observation
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: 74ab6d6044b07b76a910978437a34a6b5ac6acda
+          path: _ingestion-ithon
+          persist-credentials: false
+      - name: Select the qualified ICK C compiler
+        uses: ./ick-host
+        id: ick
+      - name: Record the selected ingestion compiler bytes
+        shell: sh
+        env:
+          ICK_COMPILER: ${{ steps.ick.outputs.compiler }}
+        run: |
+          set -eu
+          frontend=$("$ICK_COMPILER" -print-prog-name=cc1)
+          sha256sum "$ICK_COMPILER" "$frontend" > "$RUNNER_TEMP/ingestion-compiler.sha256"
       - name: Compile verifier and deterministic fixture server
         shell: sh
         run: |
-          cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
             -o /tmp/aici-ingestion ingestion/src/aici_ingestion.c
-          cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
             -o /tmp/aici-ingestion-server ingestion/src/fixture_server.c
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
+            -o /tmp/aici-stage-verdict stage-verdict/src/aici_stage_verdict.c
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -static \
+            -o /tmp/aici-invocation-candidate ingestion/tests/invocation_fixture.c ${{ steps.ick.outputs.static_runtime_flags }}
+          "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 -static \
+            -DAICI_REFERENCE_FIXTURE -o /tmp/aici-invocation-reference ingestion/tests/invocation_fixture.c ${{ steps.ick.outputs.static_runtime_flags }}
+      - name: Prove lossless stage verdicts and independent expected bytes
+        shell: sh
+        run: |
+          /tmp/aici-stage-verdict self-test \
+            stage-verdict/tests/cases.tsv stage-verdict/tests
+          /tmp/aici-stage-verdict ingestion \
+            ingestion/tests/fixtures/good-candidate.tsv \
+            > "$RUNNER_TEMP/ingestion-good.verdict.tsv"
+          cmp stage-verdict/tests/expected/ingestion-good.tsv \
+            "$RUNNER_TEMP/ingestion-good.verdict.tsv"
+          /tmp/aici-ingestion audit-receipt ingestion/corpus-v1 \
+            stage-verdict/tests/fixtures/ingestion-failed.tsv \
+            implementation-under-test \
+            ingestion/tests/fixtures/good-candidate.execve
+          if /tmp/aici-stage-verdict ingestion \
+              stage-verdict/tests/fixtures/ingestion-failed.tsv; then
+            echo 'valid failed ingestion receipt was accepted as successful scope' >&2
+            exit 1
+          fi
       - name: Verify canonical corpus bytes
         shell: sh
         run: |
@@ -251,38 +466,43 @@ jobs:
       - name: Prove fallback and boundary lies are rejected
         shell: sh
         run: |
-          /tmp/aici-ingestion verify ingestion/corpus-v1 \
+          /tmp/aici-ingestion audit-receipt ingestion/corpus-v1 \
             ingestion/tests/fixtures/good-candidate.tsv implementation-under-test \
             ingestion/tests/fixtures/good-candidate.execve
           /tmp/aici-ingestion verify ingestion/corpus-v1 \
             ingestion/tests/fixtures/good-oracle.tsv oracle
-          /tmp/aici-ingestion compare ingestion/corpus-v1 \
-            ingestion/tests/fixtures/good-candidate.tsv \
-            ingestion/tests/fixtures/good-candidate.execve \
-            ingestion/tests/fixtures/good-oracle.tsv
-          if /tmp/aici-ingestion verify ingestion/corpus-v1 \
+          if /tmp/aici-ingestion audit-receipt ingestion/corpus-v1 \
               ingestion/tests/fixtures/bad-fallback.tsv implementation-under-test \
               ingestion/tests/fixtures/good-candidate.execve; then
             echo 'candidate oracle fallback was accepted' >&2
             exit 1
           fi
-          if /tmp/aici-ingestion verify ingestion/corpus-v1 \
+          if /tmp/aici-ingestion audit-receipt ingestion/corpus-v1 \
               ingestion/tests/fixtures/bad-after-failure.tsv implementation-under-test \
               ingestion/tests/fixtures/good-candidate.execve; then
             echo 'later PASS erased an earlier failure' >&2
             exit 1
           fi
-          if /tmp/aici-ingestion verify ingestion/corpus-v1 \
+          if /tmp/aici-ingestion audit-receipt ingestion/corpus-v1 \
               ingestion/tests/fixtures/good-candidate.tsv implementation-under-test \
               ingestion/tests/fixtures/bad-candidate.execve; then
             echo 'candidate oracle execution was accepted' >&2
             exit 1
           fi
           if /tmp/aici-ingestion verify ingestion/corpus-v1 \
-              ingestion/tests/fixtures/good-candidate.tsv implementation-under-test -; then
-            echo 'candidate without an exec trace was accepted' >&2
+              ingestion/tests/fixtures/good-candidate.tsv implementation-under-test \
+              ingestion/tests/fixtures/good-candidate.execve; then
+            echo 'historical trace alone satisfied invocation admission' >&2
             exit 1
           fi
+      - name: Observe actual selected candidate and oracle host fixtures
+        id: observer
+        shell: sh
+        run: >-
+          _ingestion-ithon/ithon ingestion/tests/observe_invocations.pi
+          ingestion/corpus-v1 ingestion/tests/fixtures /tmp/aici-ingestion
+          /tmp/aici-invocation-candidate /tmp/aici-invocation-reference
+          "$(git rev-parse HEAD)" /usr/sbin/chroot "$RUNNER_TEMP/ingestion-invocations"
       - name: Run all ten fixtures through the external oracle
         shell: sh
         run: |
@@ -313,7 +533,101 @@ jobs:
       - name: Exercise the published ingestion action
         uses: ./ingestion
         with:
-          receipt: ingestion/tests/fixtures/good-candidate.tsv
           role: implementation-under-test
-          exec_trace: ingestion/tests/fixtures/good-candidate.execve
-          oracle_receipt: ingestion/tests/fixtures/good-oracle.tsv
+          execution_bundle: ${{ steps.observer.outputs.bundle }}
+          selection_sha256: ${{ steps.observer.outputs.selection_sha256 }}
+          observations_sha256: ${{ steps.observer.outputs.observations_sha256 }}
+          attempt: ${{ steps.observer.outputs.attempt }}
+          fixture: valid_utf8
+          compare_observed_oracle: 'true'
+      - name: Exercise the published stage verdict action
+        uses: ./stage-verdict
+        with:
+          plan: stage-verdict/tests/plans/single.tsv
+          observations: stage-verdict/tests/observations/correct.tsv
+      - name: Prove the nested stage action preserved the selected compiler
+        shell: sh
+        run: sha256sum -c "$RUNNER_TEMP/ingestion-compiler.sha256"
+      - name: Retain actual invocation evidence and rejecting controls
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aici-ingestion-invocations-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/ingestion-invocations
+            ${{ runner.temp }}/ingestion-oracle
+            ${{ runner.temp }}/ingestion-compiler.sha256
+          if-no-files-found: error
+
+  holomorphic-t1-independent:
+    name: holomorphic-t1-independent-oracle
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out exact AICI verifier head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out immutable original Holomorphic counterexample
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphismes/holomorphic
+          ref: 7041b262c553e295b9769ebb84b7cb626e2ce50e
+          path: _holomorphic
+          persist-credentials: false
+      - name: Select the qualified ICK C compiler
+        uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+        id: ick
+      - name: Independently execute source evaluator against good and bad controls
+        env:
+          AICI_SEMANTIC_RECEIPT_DIR: ${{ runner.temp }}/aici-holomorphic-t1
+          AICI_C_COMPILER: ${{ steps.ick.outputs.compiler }}
+          AICI_C_LINK_FLAGS: ${{ steps.ick.outputs.link_flags }}
+          AICI_ICK_REVISION: c61e448251744a2f40ad743ebef1a027bdcd2f9d
+        run: |
+          set -euo pipefail
+          sh tests/semantic-oracles/holomorphic-t1/run.sh \
+            _holomorphic 7041b262c553e295b9769ebb84b7cb626e2ce50e
+      - name: Prove acceptance gate rejects thirteen hostile semantic receipts
+        env:
+          AICI_EXACT_REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          sh tests/semantic-oracles/holomorphic-t1/receipt_meta_tests.sh \
+            "$RUNNER_TEMP/aici-holomorphic-t1" \
+            7041b262c553e295b9769ebb84b7cb626e2ce50e \
+            "$AICI_EXACT_REVISION" \
+            c61e448251744a2f40ad743ebef1a027bdcd2f9d
+      - name: Preserve independently observed semantic case logs and receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aici-holomorphic-t1-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/aici-holomorphic-t1/
+          if-no-files-found: error
+
+  oracle-meta-corpus:
+    name: oracle-meta-corpus-semantic-result
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out exact AICI verifier head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Select the qualified ICK C compiler
+        uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+        id: ick
+      - name: Execute bounded oracle meta-corpus
+        run: >-
+          make -f tests/semantic-oracles/meta-corpus/Makefile test
+          ICK="${{ steps.ick.outputs.compiler }}"
+          ICK_LINK_FLAGS="${{ steps.ick.outputs.link_flags }}"
+          BUILD="$RUNNER_TEMP/aici-meta-corpus"
+      - name: Preserve raw observations and canonical semantic results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aici-oracle-meta-corpus-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/aici-meta-corpus/
+          if-no-files-found: error
