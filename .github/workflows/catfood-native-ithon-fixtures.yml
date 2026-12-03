@@ -31,8 +31,6 @@ jobs:
       ITHON_REPOSITORY: dilapidated-shed/ithon
       ITHON_REVISION: 74ab6d6044b07b76a910978437a34a6b5ac6acda
       ITHON_SOURCE: ${{ github.workspace }}/.native-ithon-source
-      ITHON_BUILD: ${{ runner.temp }}/catfood-ithon-build
-      ITHON_BUILD_EVIDENCE: ${{ runner.temp }}/catfood-ithon-producer
       ICK_REVISION: c61e448251744a2f40ad743ebef1a027bdcd2f9d
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -52,6 +50,11 @@ jobs:
       - name: Select the qualified native ICK compiler
         id: ick
         uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+      - name: Set fixture paths for this runner
+        shell: sh
+        run: |
+          printf '%s\n' "ITHON_BUILD=$RUNNER_TEMP/catfood-ithon-build" \
+            "ITHON_BUILD_EVIDENCE=$RUNNER_TEMP/catfood-ithon-producer" >> "$GITHUB_ENV"
       - name: Build and test the pinned native Ithon source
         shell: sh
         env:
