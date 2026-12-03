@@ -23,6 +23,20 @@ stdout followed by exit 7, wrong stderr, a replaced expectation, input
 rewrites during either stage, a failed source check, a wrong digest, and
 reused evidence.
 
+The [hosted native Ithon fixture](../.github/workflows/catfood-native-ithon-fixtures.yml)
+builds Ithon `74ab6d6044b07b76a910978437a34a6b5ac6acda` out of tree with the
+Cat Food debug configuration and syntax suite, using the pinned ICK compiler
+from the Ithon producer's qualification. That producer run used the same Git
+source tree. The workflow uses the same partial Grease fixture action as the
+Grease lane. It checks both repositories before and after build and fixture
+execution and retains the native executable and compiler digests, two matching
+fixture observations, and the refusal transcript.
+
+Producer receipt and recipe witnesses are the
+[Cat Food workbench artifact](https://github.com/isomorphisms/catfood/actions/runs/46306242980/artifacts/15328569746),
+[Cat Food build recipe](https://github.com/isomorphisms/catfood/blob/5b0e47e1498fe779fc9a65581a9f2edd44b9933c/build-tools.sh#L238),
+and [focused Ithon ICK run](https://github.com/dilapidated-shed/ithon/actions/runs/39347359822/job/118389130225).
+
 The evidence covers the admitted command's recorded process behavior. The
 public first command, complete workbench material and managed runtime remain
 part of [BC-CF05-S02](https://github.com/isomorphisms/ai-ci/issues/149#issuecomment-6170091123).
