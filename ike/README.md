@@ -43,8 +43,11 @@ See [the core plan](core-plan.tsv) and [the alternate leaf plan](tests/fixtures/
 The caller supplies the approved Ikefile identity separately. The verifier
 matches each expected record, requires final PASS after the planned events,
 and refuses trailing receipt data. Core CI exercises both verifier commands on
-its actual build and on a real zero-recipe run. The alternate target and runner
-are exercised by fixtures.
+its actual build and on a real zero-recipe run. An independent alternate-target
+fixture verifies both real runner modes and one rule that runs two recipes.
+The plan must identify the built-in runner as `POSIX-system()` or supply the
+absolute path for an external runner. Neither mode permits a NUL byte in the
+identity.
 
 Establish the plan independently of the build receipt. The runner identity in
 Ike v1 is a label or path. Source, attempt and executable bytes need separate

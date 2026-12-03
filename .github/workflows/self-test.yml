@@ -103,9 +103,9 @@ jobs:
           cc -std=c11 -Wall -Wextra -Wpedantic -O2 _ike/ike.c -o /tmp/ike
           "${{ steps.ick.outputs.compiler }}" ${{ steps.ick.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
             ike/verify_receipt.c -o /tmp/aici-ike-receipt
-      - name: Prove mutated Ike receipts are rejected
+      - name: Verify Ike caller plans and reject malformed receipts
         shell: sh
-        run: sh ike/tests.sh /tmp/aici-ike-receipt
+        run: sh ike/tests.sh /tmp/aici-ike-receipt /tmp/ike
       - name: Build through Ike and verify each executed core case
         id: ike_core
         shell: sh

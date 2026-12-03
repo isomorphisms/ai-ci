@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 1 ]; then
-    echo "usage: $0 VERIFIER" >&2
+if [ "$#" -ne 1 ] && [ "$#" -ne 2 ]; then
+    echo "usage: $0 ABSOLUTE_VERIFIER [ABSOLUTE_IKE]" >&2
     exit 2
 fi
 
@@ -76,3 +76,72 @@ check_plan_bad "$tmp/nul.tsv" "$leaf_plan" 'recipe runner identity mismatch'
 
 { cat "$leaf_receipt"; tail -n 1 "$leaf_receipt"; } >"$tmp/trailing.tsv"
 check_plan_bad "$tmp/trailing.tsv" "$leaf_plan" 'unexpected trailing data'
+
+check_impossible_runner()
+{
+    plan=$1
+    receipt=$2
+    runner_hex=$3
+    reason=$4
+    row="recipe_runner_identity_hex$(printf '\t')$runner_hex"
+    sed "s/^recipe_runner_identity_hex.*/$row/" "$plan" > "$tmp/impossible.plan"
+    sed "s/^recipe_runner_identity_hex.*/$row/" "$receipt" > "$tmp/impossible.tsv"
+    check_plan_bad "$tmp/impossible.tsv" "$tmp/impossible.plan" "$reason"
+}
+
+check_impossible_runner "$core_plan" "$fixtures/good.tsv" 2f62696e2f7368 \
+    'invalid planned POSIX-system runner identity'
+check_impossible_runner "$leaf_plan" "$leaf_receipt" 62696e2f7368 \
+    'planned external runner path must be absolute'
+check_impossible_runner "$leaf_plan" "$leaf_receipt" 2f62696e2f73680078 \
+    'planned external runner contains a NUL byte'
+
+if [ "$#" -eq 1 ]; then
+    exit 0
+fi
+ike=$2
+
+# Independently require a non-default target, two rules and three recipes.
+cat > "$tmp/Ikefile" <<'EOF'
+decoy depends on
+    exit 97
+
+report depends on prepared
+    printf 'finished\n' >> report
+
+prepared depends on
+    printf 'first\n' > prepared
+    printf 'second\n' >> prepared
+EOF
+
+hex()
+{
+    printf '%s' "$1" | od -An -tx1 -v | tr -d ' \n'
+}
+
+actual_graph_digest=$(sha256sum < "$tmp/Ikefile")
+actual_graph="sha256:${actual_graph_digest%% *}"
+for mode in posix-system external-source-file; do
+    case "$mode" in
+        posix-system) runner=; runner_identity='POSIX-system()' ;;
+        external-source-file) runner=/bin/sh; runner_identity=$runner ;;
+    esac
+    {
+        printf 'schema\tike-fresh-plan-v1\nselected_target_hex\t%s\n' "$(hex report)"
+        printf 'recipe_runner_mode\t%s\nrecipe_runner_identity_hex\t%s\n' "$mode" "$(hex "$runner_identity")"
+        printf 'rule\t0\t%s\n' "$(hex prepared)"
+        printf 'recipe\t1\t%s\t%s\t0\n' "$(hex prepared)" "$(hex "printf 'first\n' > prepared")"
+        printf 'recipe\t2\t%s\t%s\t0\n' "$(hex prepared)" "$(hex "printf 'second\n' >> prepared")"
+        printf 'rule\t3\t%s\n' "$(hex report)"
+        printf 'recipe\t4\t%s\t%s\t0\n' "$(hex report)" "$(hex "printf 'finished\n' >> report")"
+    } > "$tmp/$mode.plan"
+    (
+        cd "$tmp"
+        IKE_RECIPE_RUNNER="$runner" IKE_RECEIPT="$mode.tsv" IKE_IKEFILE_IDENTITY="$actual_graph" "$ike" report
+    )
+    "$verifier" verify-plan "$tmp/$mode.tsv" "$actual_graph" "$tmp/$mode.plan"
+    printf 'first\nsecond\n' | cmp - "$tmp/prepared"
+    printf 'finished\n' | cmp - "$tmp/report"
+    rm -- "$tmp/prepared" "$tmp/report"
+    printf 'Verified two rules and three real recipes through %s\n' "$mode"
+done

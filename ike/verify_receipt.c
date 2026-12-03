@@ -189,11 +189,25 @@ static void verify_plan(const char *path, const char *ikefile_identity,
         (strcmp(line, "recipe_runner_mode\tposix-system") != 0 &&
          strcmp(line, "recipe_runner_mode\texternal-source-file") != 0))
         fail("invalid plan runner mode");
+    int posix_runner ← strcmp(line, "recipe_runner_mode\tposix-system") == 0;
     require_line(file, line, "recipe runner mode mismatch");
     if (!plan_line(plan, line, sizeof line) ||
         strncmp(line, "recipe_runner_identity_hex\t", 27) != 0 ||
         !is_hex(line + 27))
         fail("invalid plan runner identity");
+    if (posix_runner) {
+        text_line(expected, sizeof expected, "recipe_runner_identity_hex", "POSIX-system()");
+        if (strcmp(line, expected) != 0)
+            fail("invalid planned POSIX-system runner identity");
+    } else {
+        const char *runner ← line + 27;
+        if (strncmp(runner, "2f", 2) != 0)
+            fail("planned external runner path must be absolute");
+        for (size_t i ← 0; runner[i] != '\0'; i += 2) {
+            if (runner[i] == '0' && runner[i + 1] == '0')
+                fail("planned external runner contains a NUL byte");
+        }
+    }
     require_line(file, line, "recipe runner identity mismatch");
 
     while (plan_line(plan, line, sizeof line)) {
