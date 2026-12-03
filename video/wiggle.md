@@ -20,6 +20,7 @@ The result is deliberately scoped to retained-frame/media integrity. It does
 not certify the application equation, group, Fourier coefficients, physics,
 renderer/compiler provenance, recorded gesture authenticity, audio sample
 alignment, physical capture, Android behavior, or complete SUN assignment.
-The current per-frame decoder process is suitable for bounded test movies;
-large-stream qualification remains pending. No action or global required gate
-has been promoted from this candidate.
+The scoped workflow runs the synthetic fixtures with pinned native Ithon and
+the pinned Kitchen movie builder. It records the exact checkout, executable,
+and media tool identities. The per-frame decoder is exercised on bounded
+movies. Large-stream qualification remains pending.
