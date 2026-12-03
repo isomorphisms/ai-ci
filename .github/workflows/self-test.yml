@@ -118,16 +118,24 @@ jobs:
           evidence="$RUNNER_TEMP/ike-execution"
           attempt="$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$GITHUB_JOB:$GITHUB_EVENT_NAME"
           ike=$(sha256sum </tmp/ike)
+          ike_tree=$(git -C _ike rev-parse "$IKE_SOURCE^{tree}")
           ikefile=$(sha256sum <ike/Ikefile)
           plan=$(sha256sum <ike/core-plan.tsv)
           cp ike/core-plan.tsv "$evidence/core-plan.tsv"
           cp "$RUNNER_TEMP/ike-bootstrap-source/before.tsv" "$evidence/bootstrap-before.tsv"
           cp "$RUNNER_TEMP/ike-bootstrap-source/command.tsv" "$evidence/bootstrap-command.tsv"
           cp "$RUNNER_TEMP/ike-bootstrap-source/after.tsv" "$evidence/bootstrap-after.tsv"
+          bootstrap_before=$(sha256sum <"$evidence/bootstrap-before.tsv")
+          bootstrap_command=$(sha256sum <"$evidence/bootstrap-command.tsv")
+          bootstrap_after=$(sha256sum <"$evidence/bootstrap-after.tsv")
+          direct_output=$(sha256sum </tmp/aici)
           printf '%s\t%s\n' schema aici-ike-execution-inputs-v1 attempt "$attempt" \
             repository "$GITHUB_REPOSITORY" source "$EXPECTED_HEAD" \
             ike_source "$IKE_SOURCE" ike_sha256 "${ike%% *}" \
-            ikefile_sha256 "${ikefile%% *}" plan_sha256 "${plan%% *}" > "$evidence/execution-inputs.tsv"
+            ike_tree "$ike_tree" bootstrap_before_sha256 "${bootstrap_before%% *}" \
+            bootstrap_command_sha256 "${bootstrap_command%% *}" bootstrap_after_sha256 "${bootstrap_after%% *}" \
+            ikefile_sha256 "${ikefile%% *}" plan_sha256 "${plan%% *}" \
+            direct_output_sha256 "${direct_output%% *}" > "$evidence/execution-inputs.tsv"
           inputs=$(sha256sum <"$evidence/execution-inputs.tsv")
           printf 'sha256=%s\n' "${inputs%% *}" >> "$GITHUB_OUTPUT"
       - name: Build through Ike and verify each executed core case
@@ -149,29 +157,40 @@ jobs:
               IKE_IKEFILE_IDENTITY="$ikefile_identity" \
                 /tmp/ike aici-self-test
             ) > "$evidence/fresh.stdout"
+            receipt_hash=$(sha256sum <"$receipt")
             /tmp/aici-ike-receipt verify "$receipt" "$ikefile_identity"
             /tmp/aici-ike-receipt verify-plan "$receipt" "$ikefile_identity" "$evidence/core-plan.tsv"
+            test "$(sha256sum <"$receipt")" = "$receipt_hash"
             cmp /tmp/aici /tmp/aici-ike
             jq -Rne --rawfile manifest "$evidence/cases.tsv" --slurpfile coverage "$evidence/coverage.jsonl" \
               -f ike/cases.jq "$evidence/fresh.stdout"
+            printf "receipt_sha256=%s\n" "${receipt_hash%% *}" >> "$GITHUB_OUTPUT"
           '
       - name: Bind the accepted receipt to the guarded build
         shell: sh
         env:
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           ADMITTED_INPUTS: ${{ steps.ike_inputs.outputs.sha256 }}
+          ACCEPTED_RECEIPT: ${{ steps.ike_core.outputs.receipt_sha256 }}
         run: |
           evidence="$RUNNER_TEMP/ike-execution"
           source="$RUNNER_TEMP/core-source-ike"
           attempt="$GITHUB_RUN_ID:$GITHUB_RUN_ATTEMPT:$GITHUB_JOB:$GITHUB_EVENT_NAME"
           tree=$(git rev-parse "$EXPECTED_HEAD^{tree}")
-          ike=$(sha256sum </tmp/ike)
+          ike_tree=$(git -C _ike rev-parse "$IKE_SOURCE^{tree}")
+          cp /tmp/ike "$evidence/ike.bin"
+          cp /tmp/aici "$evidence/direct-output.bin"
+          cp /tmp/aici-ike "$evidence/ike-output.bin"
+          ike=$(sha256sum <"$evidence/ike.bin")
           ikefile=$(sha256sum <ike/Ikefile)
           plan=$(sha256sum <"$evidence/core-plan.tsv")
           receipt=$(sha256sum <"$RUNNER_TEMP/ike-build-v1.tsv")
           inputs=$(sha256sum <"$evidence/execution-inputs.tsv")
-          direct_output=$(sha256sum </tmp/aici)
-          ike_output=$(sha256sum </tmp/aici-ike)
+          direct_output=$(sha256sum <"$evidence/direct-output.bin")
+          ike_output=$(sha256sum <"$evidence/ike-output.bin")
+          bootstrap_before=$(sha256sum <"$evidence/bootstrap-before.tsv")
+          bootstrap_command=$(sha256sum <"$evidence/bootstrap-command.tsv")
+          bootstrap_after=$(sha256sum <"$evidence/bootstrap-after.tsv")
           before=$(sha256sum <"$source/before.tsv")
           after=$(sha256sum <"$source/after.tsv")
           command=$(sha256sum <"$source/command.tsv")
@@ -180,12 +199,17 @@ jobs:
               --rawfile before "$source/before.tsv" --rawfile after "$1" \
               --rawfile command "$source/command.tsv" --arg attempt "$2" \
               --arg repository "$GITHUB_REPOSITORY" --arg head "$EXPECTED_HEAD" --arg tree "$tree" \
-              --arg ike_source "$IKE_SOURCE" \
+              --arg ike_source "$IKE_SOURCE" --arg ike_tree "$ike_tree" \
+              --rawfile bootstrap_before "$evidence/bootstrap-before.tsv" \
+              --rawfile bootstrap_after "$6" --rawfile bootstrap_command "$evidence/bootstrap-command.tsv" \
+              --arg bootstrap_before_hash "${bootstrap_before%% *}" --arg bootstrap_after_hash "${bootstrap_after%% *}" \
+              --arg bootstrap_command_hash "${bootstrap_command%% *}" \
               --arg ike "$3" --arg ikefile "${ikefile%% *}" --arg plan "${plan%% *}" \
-              --arg receipt "${receipt%% *}" --arg before_hash "${before%% *}" \
+              --arg receipt "${receipt%% *}" --arg accepted_receipt "$ACCEPTED_RECEIPT" \
+              --arg before_hash "${before%% *}" \
               --arg after_hash "${after%% *}" --arg command_hash "${command%% *}" \
               --arg admitted_hash "$ADMITTED_INPUTS" --arg inputs_hash "${inputs%% *}" \
-              --arg direct_output "${direct_output%% *}" --arg ike_output "$4" \
+              --arg direct_output "$5" --arg ike_output "$4" \
               -f ike/execution.jq
           }
           expect_refusal() {
@@ -198,13 +222,25 @@ jobs:
             grep -F "$diagnostic" "$evidence/refusal.stderr"
             printf '%s\n' "$diagnostic" >>"$evidence/execution-refusals.txt"
           }
-          verify_execution "$source/after.tsv" "$attempt" "${ike%% *}" "${ike_output%% *}" > "$evidence/execution.tsv"
+          verify_execution "$source/after.tsv" "$attempt" "${ike%% *}" "${ike_output%% *}" \
+            "${direct_output%% *}" "$evidence/bootstrap-after.tsv" > "$evidence/execution.tsv"
           wrong=$(printf 'wrong executable and output' | sha256sum)
           sed 's/^worktree[[:space:]]clean$/worktree\tdirty/' "$source/after.tsv" >"$evidence/dirty-source.tsv"
-          expect_refusal 'execution inputs differ' "$source/after.tsv" "previous:$attempt" "${ike%% *}" "${ike_output%% *}"
-          expect_refusal 'execution inputs differ' "$source/after.tsv" "$attempt" "${wrong%% *}" "${ike_output%% *}"
-          expect_refusal 'source guard does not bind' "$evidence/dirty-source.tsv" "$attempt" "${ike%% *}" "${ike_output%% *}"
-          expect_refusal 'Ike output differs' "$source/after.tsv" "$attempt" "${ike%% *}" "${wrong%% *}"
+          sed 's/^worktree[[:space:]]clean$/worktree\tdirty/' "$evidence/bootstrap-after.tsv" >"$evidence/dirty-bootstrap.tsv"
+          expect_refusal 'execution inputs differ' "$source/after.tsv" "previous:$attempt" "${ike%% *}" "${ike_output%% *}" \
+            "${direct_output%% *}" "$evidence/bootstrap-after.tsv"
+          expect_refusal 'execution inputs differ' "$source/after.tsv" "$attempt" "${wrong%% *}" "${ike_output%% *}" \
+            "${direct_output%% *}" "$evidence/bootstrap-after.tsv"
+          expect_refusal 'source guard does not bind' "$evidence/dirty-source.tsv" "$attempt" "${ike%% *}" "${ike_output%% *}" \
+            "${direct_output%% *}" "$evidence/bootstrap-after.tsv"
+          expect_refusal 'Ike output differs' "$source/after.tsv" "$attempt" "${ike%% *}" "${wrong%% *}" \
+            "${direct_output%% *}" "$evidence/bootstrap-after.tsv"
+          expect_refusal 'execution inputs differ' "$source/after.tsv" "$attempt" "${ike%% *}" "${wrong%% *}" \
+            "${wrong%% *}" "$evidence/bootstrap-after.tsv"
+          expect_refusal 'bootstrap guard does not bind' "$source/after.tsv" "$attempt" "${ike%% *}" "${ike_output%% *}" \
+            "${direct_output%% *}" "$evidence/dirty-bootstrap.tsv"
+          receipt="$wrong" expect_refusal 'receipt bytes differ' "$source/after.tsv" "$attempt" "${ike%% *}" "${ike_output%% *}" \
+            "${direct_output%% *}" "$evidence/bootstrap-after.tsv"
       - name: Reject missing, duplicated and misreported case results
         shell: sh
         run: |
@@ -298,6 +334,7 @@ jobs:
             ${{ runner.temp }}/ike-execution/*.tsv
             ${{ runner.temp }}/ike-execution/*.jsonl
             ${{ runner.temp }}/ike-execution/*.txt
+            ${{ runner.temp }}/ike-execution/*.bin
           if-no-files-found: error
       - name: Retain direct and Ike tracked-source observations
         if: always() && (steps.direct_core.outcome == 'success' || steps.direct_core.outcome == 'failure' || steps.ike_core.outcome == 'success' || steps.ike_core.outcome == 'failure')

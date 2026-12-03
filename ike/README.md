@@ -56,14 +56,17 @@ its source guard, direct binary comparison and case coverage checks.
 
 Core CI saves `execution-inputs.tsv` before running Ike and retains its digest
 in the runner's step outputs. The input record names the workflow attempt,
-both source revisions, executable, Ikefile and plan. The guarded bootstrap
-records the Ike checkout. The guarded core run records the application
-checkout before and after execution.
+both source revisions, the Ike bootstrap observations, executable, Ikefile,
+plan and independent direct output. The guarded core run records the
+application checkout before and after execution and passes the digest of the
+receipt it accepted to the evidence step.
 
 `ike/execution.jq` verifies the admitted input digest, exact attempt, current
 file digests and source guard records against caller-supplied expectations.
 It also requires a successful guarded command and equality with the
 independently built output. `execution.tsv` binds the verified inputs to the
-accepted Ike receipt, output digest and the source guard files. The hosted
-controls refuse a different attempt, executable, dirty checkout and output.
+accepted Ike receipt, output digest and the source guard files. The archive
+also retains the observed executable and both output binaries for rehashing.
+The hosted controls refuse a different attempt, executable and receipt, dirty
+application and bootstrap checkouts, and mismatched or jointly replaced outputs.
 This is evidence from the hosted observer at its observation boundaries.
