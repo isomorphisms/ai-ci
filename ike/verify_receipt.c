@@ -36,6 +36,9 @@ static void require_line(FILE *file, const char *expected,
     if (length > 0 && line[length - 1] == '\r')
         line[--length] = '\0';
 
+    if (strcmp(line, "final_result\tPASS") == 0 &&
+        (strncmp(expected, "rule\t", 5) == 0 || strncmp(expected, "recipe\t", 7) == 0))
+        fail("missing required recipe in fresh build");
     if (strcmp(line, expected) != 0)
         fail(diagnostic);
 }
@@ -103,7 +106,7 @@ static void verify(const char *path, const char *ikefile_identity)
     require_line(file, expected, "compile rule mismatch");
 
     recipe_line(expected, sizeof expected, 1, "/tmp/aici-ike",
-                "cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 "
+                "\"$AICI_C_COMPILER\" -fno-link-libatomic -std=c17 -Wall -Wextra -Werror -pedantic -O2 "
                 "-o /tmp/aici-ike ../src/aici.c", 0);
     require_line(file, expected, "compile recipe mismatch");
 

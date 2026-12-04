@@ -1,0 +1,201 @@
+name: Independent installed ICU loopback
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/icu-loopback.yml'
+      - 'ci/build-toolchain.tsv'
+      - 'icu/accept.grease'
+      - 'icu/behavior.contract.tsv'
+      - 'icu/capture.expected.tsv'
+      - 'icu/command-accept.grease'
+      - 'icu/fixture.c'
+      - 'icu/proxy.expected.tsv'
+      - 'icu/reject-limit-mutant.grease'
+      - 'source-integrity/run.sh'
+      - 'src/action_suite.h'
+      - 'src/aici.c'
+      - 'src/workflow_source.h'
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/icu-loopback.yml'
+      - 'ci/build-toolchain.tsv'
+      - 'icu/accept.grease'
+      - 'icu/behavior.contract.tsv'
+      - 'icu/capture.expected.tsv'
+      - 'icu/command-accept.grease'
+      - 'icu/fixture.c'
+      - 'icu/proxy.expected.tsv'
+      - 'icu/reject-limit-mutant.grease'
+      - 'source-integrity/run.sh'
+      - 'src/action_suite.h'
+      - 'src/aici.c'
+      - 'src/workflow_source.h'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AICI_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  ICU_SHA: ab264e10820478437b850413c388f91e6e4b47b2
+  IDRIC_SHA: 740bbf2b1d9e811fd00c719c3473eede17ceea3b
+  IDRIC_NET_SHA: b21801b72acb8ab835c297bbe298af8599550134
+  CATFOOD_SHA: 609a9628d5a52860f956bf62e0914a0cd03292ae
+  GREASE_SHA: f19c94c6df18cddbdc1e81463e5bd689533e3c13
+  OILS_SHA: 6d29702a10ea9eb72a43950554dbcd4174d07a89
+  ICK_SHA: fbe86e23d55cfec2000c08e61deea2a407fd7175
+
+jobs:
+  installed-icu-loopback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out exact AICI head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify the declared loopback build toolchain
+        shell: sh
+        run: |
+          set -eu
+          evidence="$RUNNER_TEMP/icu-loopback/evidence"
+          mkdir -p "$evidence"
+          awk -F '\t' -v revision="$ICK_SHA" \
+            -v qualifier='https://github.com/isomorphisms/ai-ci/tree/32cb45b3a3a257aeb07881c75f3b846495cfb2c9/ick-host' '
+              $1 == "icu-installed-loopback" {
+                rows++
+                if (NF == 6 && $2 == "linux-x86_64" && $3 == "ick" && $4 == revision &&
+                    $5 == "qualified" && $6 == qualifier) qualified = $0
+              }
+              END {
+                if (rows != 1) exit 1
+                if (qualified == "") exit 1
+                print qualified
+              }
+            ' ci/build-toolchain.tsv > "$evidence/build-toolchain.tsv"
+      - name: Check out the qualified ICU candidate source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/icu
+          ref: ab264e10820478437b850413c388f91e6e4b47b2
+          path: .tools/icu
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/Idric
+          ref: 740bbf2b1d9e811fd00c719c3473eede17ceea3b
+          path: .tools/Idric
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/Idric-Net
+          ref: b21801b72acb8ab835c297bbe298af8599550134
+          path: .tools/Idric-Net
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/catfood
+          ref: 609a9628d5a52860f956bf62e0914a0cd03292ae
+          path: .tools/catfood
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/grease
+          ref: f19c94c6df18cddbdc1e81463e5bd689533e3c13
+          path: .tools/runtime/grease
+          submodules: true
+          persist-credentials: false
+      - name: Qualify the original ICK compiler
+        id: ick
+        uses: isomorphisms/ai-ci/ick-host@32cb45b3a3a257aeb07881c75f3b846495cfb2c9
+      - name: Bootstrap pinned Grease and Idriç
+        shell: bash
+        env:
+          CATFOOD_ROOT: ${{ github.workspace }}/.tools/runtime
+          CATFOOD_JOBS: '2'
+          ICK: ${{ steps.ick.outputs.compiler }}
+          ICK_FLAGS: ${{ steps.ick.outputs.link_flags }}
+        run: |
+          sudo apt-get install --yes --no-install-recommends libssl-dev
+          CC="$ICK $ICK_FLAGS -std=gnu11" sh .tools/catfood/build-tools.sh
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE/.tools/Idric" dilapidated-shed/Idric "$IDRIC_SHA" \
+            "$RUNNER_TEMP/icu-loopback/evidence/idric-source" -- env CC="$ICK $ICK_FLAGS" ./edric bootstrap
+          printf '%s\n' "$GITHUB_WORKSPACE/.tools/Idric/_/.tools/bin" "$CATFOOD_ROOT/.build/grease/bin" >> "$GITHUB_PATH"
+          printf 'IDRIS2_PREFIX=%s\n' "$GITHUB_WORKSPACE/.tools/Idric/_/bootstrap-build" >> "$GITHUB_ENV"
+      - name: Build and stage the real command, probe, provider and independent verifier
+        shell: bash
+        env:
+          ICK: ${{ steps.ick.outputs.compiler }}
+          ICK_FLAGS: ${{ steps.ick.outputs.link_flags }}
+        run: |
+          root="$GITHUB_WORKSPACE"
+          compiler="$root/.tools/Idric/_/build/exec/idris2"
+          prefix="$RUNNER_TEMP/icu-loopback/install"
+          mkdir -p "$prefix/bin" "$RUNNER_TEMP/icu-loopback/evidence"
+          "$compiler" --version
+          sh source-integrity/run.sh "$root/.tools/Idric-Net" dilapidated-shed/Idric-Net "$IDRIC_NET_SHA" \
+            "$RUNNER_TEMP/icu-loopback/evidence/idric-net-source" -- "$compiler" --install idric-net.ipkg
+          cd .tools/icu
+          make all ICK="$ICK" IDRIC="$compiler" ICK_LINK_FLAGS="$ICK_FLAGS"
+          "$compiler" --install icu-response.ipkg
+          "$compiler" --build response-probe.ipkg
+          cp -a build/exec/icu build/exec/icu_app build/exec/response-probe build/exec/response-probe_app "$prefix/bin/"
+          cp libicu_transport.so "$prefix/bin/icu_app/"
+          cp libicu_transport.so "$prefix/bin/response-probe_app/"
+          "$ICK" $ICK_FLAGS -std=c11 -O2 -Wall -Wextra -Werror "$root/icu/fixture.c" -lssl -lcrypto -o "$RUNNER_TEMP/icu-loopback/fixture"
+          "$ICK" $ICK_FLAGS -std=c17 -O2 -Wall -Wextra -Werror "$root/src/aici.c" -o "$RUNNER_TEMP/icu-loopback/aici"
+      - name: Exercise the installed ICU path through independent loopback fixtures
+        shell: bash
+        env:
+          ICK: ${{ steps.ick.outputs.compiler }}
+        run: |
+          root="$GITHUB_WORKSPACE"
+          work="$RUNNER_TEMP/icu-loopback"
+          prefix="$work/install"
+          evidence="$work/evidence"
+          source="$root/.tools/icu"
+          record_source() {
+            test "$(git -C "$2" rev-parse HEAD)" = "$3"
+            git -C "$2" diff --quiet HEAD --
+            printf '%s\t%s\t%s\n' "$1" "$3" "$(git -C "$2" rev-parse 'HEAD^{tree}')"
+          }
+          {
+            printf 'source\tcommit\ttree\n'
+            record_source ick .ick-host-source "$ICK_SHA"
+            record_source idric .tools/Idric "$IDRIC_SHA"
+            record_source idric-net .tools/Idric-Net "$IDRIC_NET_SHA"
+            record_source catfood .tools/catfood "$CATFOOD_SHA"
+            record_source grease .tools/runtime/grease "$GREASE_SHA"
+            record_source oils .tools/runtime/grease/source "$OILS_SHA"
+          } > "$evidence/tool-sources.tsv"
+          mkdir "$work/tmp"
+          export TMPDIR="$work/tmp"
+          unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+          sha256sum "$prefix/bin/icu_app/icu.so" "$prefix/bin/response-probe_app/response-probe.so" \
+            "$prefix/bin/icu_app/libicu_transport.so" "$work/fixture" "$work/aici" "$ICK" > "$evidence/binaries.sha256"
+          sh source-integrity/run.sh "$root" isomorphisms/ai-ci "$AICI_SHA" "$evidence/aici-source" -- \
+            sh source-integrity/run.sh "$source" dilapidated-shed/icu "$ICU_SHA" "$evidence/icu-source" -- \
+            bash -euo pipefail -c '
+              root="$1" work="$2" prefix="$3" evidence="$4" provider="$5"
+              timeout 120 grease "$root/icu/command-accept.grease" "$prefix/bin/icu" "$prefix/bin/response-probe" "$work/fixture" "$work/command" | tee "$evidence/command.log"
+              timeout 120 grease "$root/icu/accept.grease" "$prefix" "$work" "$root" capture | tee "$evidence/capture.log"
+              timeout 120 grease "$root/icu/accept.grease" "$prefix" "$work" "$root" proxy | tee "$evidence/proxy.log"
+              timeout 120 grease "$root/icu/reject-limit-mutant.grease" "$provider" "$prefix" "$ICK" "$root" "$work/limit-mutant" | tee "$evidence/limit-mutant.log"
+              cp "$work/command/accepted.tsv" "$evidence/command.tsv"
+              cp "$work/capture-acceptance/accepted.tsv" "$evidence/capture.tsv"
+              cp "$work/capture-acceptance/loader-witness.txt" "$evidence/loader-witness.txt"
+              cp "$work/proxy-acceptance/accepted.tsv" "$evidence/proxy.tsv"
+              cp "$work/limit-mutant/receipt.tsv" "$evidence/limit-mutant.tsv"
+              cp "$work/limit-mutant/artifacts.sha256" "$evidence/limit-mutant.sha256"
+            ' bash "$root" "$work" "$prefix" "$evidence" "$source"
+      - name: Retain bounded source and installed acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: icu-loopback-${{ env.AICI_SHA }}-${{ env.ICU_SHA }}
+          path: ${{ runner.temp }}/icu-loopback/evidence/
+          if-no-files-found: warn
