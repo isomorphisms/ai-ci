@@ -1,0 +1,23 @@
+missing	case count mismatch
+duplicate	case count mismatch
+duplicate-replaces-next	case identity or diagnostic mismatch
+wrong-fixture	case identity or diagnostic mismatch
+wrong-diagnostic	case identity or diagnostic mismatch
+reordered	case identity or diagnostic mismatch
+failed-case	case failed
+failed-coverage	coverage failed
+missing-all-coverage	coverage observations differ
+missing-positive	coverage observations differ
+missing-targeted	coverage observations differ
+duplicate-coverage	coverage observations differ
+coverage-replaces-other	coverage observations differ
+wrong-coverage-code	coverage observations differ
+wrong-coverage-contract	coverage observations differ
+wrong-coverage-role	coverage observations differ
+missing-coverage-field	coverage observations differ
+extra-coverage	coverage observations differ
+wrong-count	summary result mismatch
+missing-summary	expected one final summary
+duplicate-summary	expected one final summary
+early-summary	expected one final summary
+summary-only	case count mismatch

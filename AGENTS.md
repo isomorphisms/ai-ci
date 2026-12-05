@@ -290,7 +290,7 @@ intent and the current owner before adding another index or coordination layer.
 
 - **Preserve Android update identity for every first-party installable APK.**
   Every maintained Android project that produces an APK for the human's devices
-  must keep a stable application/package ID, a persistent test signing
+  must keep a stable application/package ID, an authorized release signing
   certificate for that package, and a monotonically nondecreasing
   `versionCode`. This applies to all current and future phone/tablet utilities
   and apps, not only one repository. Do not generate or substitute a fresh
@@ -298,24 +298,12 @@ intent and the current owner before adding another index or coordination layer.
   rebuild. Install/deploy scripts must try replacement installation and must not
   silently uninstall the existing package to get around a signer or downgrade
   failure. Acceptance must exercise replacement installation without uninstalling
-  the prior build. Keep public/test signing separate from production or store
-  signing. Any intentional package-name or signer migration is a distinct
-  migration task and must be explicit because it can require a one-time
-  uninstall or supported key-rotation path.
-
-- **Default application-owned interfaces to charcoal.** All maintained apps,
-  examples, development builds and diagnostic interfaces use #212121 backgrounds,
-  #2F2F2F raised surfaces, #383838 controls, #454545 dividers, #F4F4F4 primary
-  text, #B4B4B4 secondary text and #858585 disabled text. Reuse android-NDK's `native/presentation`
-  charcoal contract and existing resource/build owners rather than creating
-  another palette or UI framework. Explicit dark launch windows and system
-  bars must use light icons regardless of the system appearance setting.
-  Preserve authored text/case, selection, focus, navigation, data and startup
-  bounds. External pages, documents, photographs and scientific color mappings
-  retain their intended colors; do not invert pixels. Terminal interfaces
-  inherit the user's configured foreground/background. Require source-bound
-  functional and visual evidence in both Android system modes; screenshot
-  darkness, emulator execution and physical-device acceptance remain distinct.
+  the prior build. User delivery, including previews and prereleases, requires
+  checking the finished APK against the central release signer registry and
+  matching the delivered bytes to the resulting digest. Test signers are
+  confined to internal qualification. Any intentional package-name or signer
+  change is a distinct migration task and must be explicit because it can require
+  a one-time uninstall or supported key-rotation path.
 
 - **Keep target detection separate from target acceptance.** Detecting `phone`,
   `tablet`, `x86_64`, or another target selects the path to run; it is not proof

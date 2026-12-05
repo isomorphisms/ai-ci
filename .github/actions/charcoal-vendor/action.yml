@@ -7,6 +7,10 @@ inputs:
   resources:
     description: Absolute application resource directory.
     required: true
+outputs:
+  grease:
+    description: Absolute path to the source-built canonical Grease executable.
+    value: ${{ steps.grease.outputs.executable }}
 runs:
   using: composite
   steps:
@@ -16,19 +20,42 @@ runs:
         ref: 38d6899706d855201239d86e1629e2620c0e8821
         path: .charcoal-owner
         persist-credentials: false
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: isomorphisms/catfood
+        ref: 609a9628d5a52860f956bf62e0914a0cd03292ae
+        path: .charcoal-tools/catfood
+        persist-credentials: false
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       with:
         repository: dilapidated-shed/grease
-        run-id: 41253994123
-        artifact-ids: 13062637698
-        merge-multiple: true
-        github-token: ${{ github.token }}
-        path: grease
-    - uses: isomorphisms/ai-ci/.github/actions/charcoal-grease@ebfb667b64009f0c0bdf9dcfafb7884196786ef5
-    - name: Compare the actual maintained copies
-      shell: bash
+        ref: f19c94c6df18cddbdc1e81463e5bd689533e3c13
+        path: .charcoal-tools/runtime/grease
+        submodules: true
+        persist-credentials: false
+    - name: Qualify the declared ICK compiler
+      id: ick
+      uses: isomorphisms/ai-ci/ick-host@32cb45b3a3a257aeb07881c75f3b846495cfb2c9
+    - name: Build the pinned canonical Grease runtime
+      id: grease
+      shell: sh
       env:
-        ASAN_OPTIONS: detect_leaks=0
+        CATFOOD_ROOT: ${{ github.workspace }}/.charcoal-tools/runtime
+        CATFOOD_JOBS: '2'
+        ICK: ${{ steps.ick.outputs.compiler }}
+        ICK_FLAGS: ${{ steps.ick.outputs.link_flags }}
+      run: |
+        set -eu
+        CC="$ICK $ICK_FLAGS -std=gnu11" sh "$GITHUB_WORKSPACE/.charcoal-tools/catfood/build-tools.sh"
+        executable="$CATFOOD_ROOT/.build/grease/bin/grease"
+        test -x "$executable"
+        "$executable" --version
+        sha256sum "$executable"
+        printf 'executable=%s\n' "$executable" >> "$GITHUB_OUTPUT"
+    - name: Compare the actual maintained copies
+      shell: sh
+      env:
+        GREASE: ${{ steps.grease.outputs.executable }}
         VENDOR_HEADER: ${{ inputs.header }}
         VENDOR_RESOURCES: ${{ inputs.resources }}
-      run: '"$GITHUB_WORKSPACE/grease/bin/grease" "$GITHUB_ACTION_PATH/../../../charcoal/verify-vendored.grease" "$GITHUB_WORKSPACE/.charcoal-owner" "$VENDOR_HEADER" "$VENDOR_RESOURCES"'
+      run: '"$GREASE" "$GITHUB_ACTION_PATH/../../../charcoal/verify-vendored.grease" "$GITHUB_WORKSPACE/.charcoal-owner" "$VENDOR_HEADER" "$VENDOR_RESOURCES"'

@@ -4,35 +4,56 @@ on:
     paths:
       - charcoal/verify-vendored.grease
       - charcoal/qualify-vendored.grease
-      - .github/actions/charcoal-vendor/**
+      - .github/actions/charcoal-vendor/action.yml
       - .github/workflows/charcoal-vendor.yml
+      - source-integrity/run.sh
+  push:
+    branches:
+      - main
+    paths:
+      - charcoal/verify-vendored.grease
+      - charcoal/qualify-vendored.grease
+      - .github/actions/charcoal-vendor/action.yml
+      - .github/workflows/charcoal-vendor.yml
+      - source-integrity/run.sh
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
   palette:
     runs-on: ubuntu-24.04
-    env:
-      ASAN_OPTIONS: detect_leaks=0
-      CHARCOAL_GREASE: ${{ github.workspace }}/grease/bin/grease
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: ./.github/actions/charcoal-vendor
+      - id: vendor
+        uses: ./.github/actions/charcoal-vendor
         with:
           header: ${{ github.workspace }}/.charcoal-owner/native/presentation/charcoal.h
           resources: ${{ github.workspace }}/.charcoal-owner/native/presentation/res
-      - run: sudo sysctl vm.mmap_rnd_bits=28
       - run: sudo apt-get update
       - run: sudo apt-get install --no-install-recommends -y ripgrep
-      - name: Execute positive and white-root negative copies
-        run: '"$CHARCOAL_GREASE" charcoal/qualify-vendored.grease "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/.charcoal-owner" "$RUNNER_TEMP/charcoal-vendor"'
+      - name: Execute exact-copy, white-root and missing-version controls
+        shell: sh
+        env:
+          CHARCOAL_GREASE: ${{ steps.vendor.outputs.grease }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -eu
+          guard="$GITHUB_WORKSPACE/source-integrity/run.sh"
+          sh "$guard" "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD" \
+            "$RUNNER_TEMP/charcoal-aici-source" -- \
+            sh "$guard" "$GITHUB_WORKSPACE/.charcoal-owner" isomorphisms/android-NDK \
+            38d6899706d855201239d86e1629e2620c0e8821 "$RUNNER_TEMP/charcoal-owner-source" -- \
+            "$CHARCOAL_GREASE" "$GITHUB_WORKSPACE/charcoal/qualify-vendored.grease" \
+            "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/.charcoal-owner" "$RUNNER_TEMP/charcoal-vendor"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: charcoal-vendor-${{ github.event.pull_request.head.sha || github.sha }}
-          path: ${{ runner.temp }}/charcoal-vendor
+          path: |
+            ${{ runner.temp }}/charcoal-vendor
+            ${{ runner.temp }}/charcoal-aici-source
+            ${{ runner.temp }}/charcoal-owner-source
           if-no-files-found: warn
