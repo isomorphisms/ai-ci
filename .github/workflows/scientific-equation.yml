@@ -3,7 +3,8 @@ name: Independent IB exact-equation acceptance
 on:
   pull_request:
     paths:
-      - 'scientific-equation/**'
+      - 'scientific-equation/verify.sh'
+      - 'scientific-equation/self-test.sh'
       - '.github/workflows/scientific-equation.yml'
   workflow_dispatch:
 
