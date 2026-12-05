@@ -217,7 +217,16 @@ of readiness or success. Unsafe raw
 diagnostics and unvalidated task snapshots are withheld. No cookie, response
 body, URL query or terminal value belongs in an ordinary receipt.
 
-First useful control and first confirmed action have separate elapsed times.
+The exercise transcript retains the first action's last entered observer stage,
+including on failure before any screenshot. `activity_launch_ms` covers
+`startActivitySync` and the following idle wait. The browser exercise clock
+starts just before the observer dispatches the native Open control.
+`open_dispatch_ms` ends when that UI call returns. `first_useful_ms` ends when
+a read-only probe sees an enabled DOM control. `first_action_ms` ends when
+the fixture reports server confirmation. The ensuing geometry checks and
+pointer down/up can fail independently. Stage values are fixed words, with no
+coordinates, exception messages, page values or URLs. Use the separately
+validated server counters to decide whether any action reached the fixture.
 A bounded sampler records host PSS and `USER PID PPID NAME`, with no process
 arguments. Its maximum is the maximum of those samples, not an unobserved peak.
 The association between an OS renderer PID and an opaque durable renderer ID

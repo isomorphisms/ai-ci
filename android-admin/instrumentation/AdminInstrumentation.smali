@@ -13,6 +13,9 @@
 .field public staleDiagnostic:Landroid/webkit/ValueCallback;
 .field public diagnosticWeb:Landroid/webkit/WebView;
 .field private arguments:Landroid/os/Bundle;
+.field private activityLaunchMs:J
+.field private openDispatchMs:J
+.field private firstActionStage:Ljava/lang/String;
 .field private firstUsefulMs:J
 .field private firstActionMs:J
 .field private publicState:I
@@ -191,11 +194,28 @@
     return-void
 .end method
 
+# Track only the first real exercise action. The fake control uses the same
+# press routine, and verification/recovery touches must not overwrite its result.
+.method private markFirstActionStage(Ljava/lang/String;)V
+    .locals 4
+    iget-object v0, p0, Lacceptance/admin/AdminInstrumentation;->firstActionStage:Ljava/lang/String;
+    if-eqz v0, :done
+    iget-wide v0, p0, Lacceptance/admin/AdminInstrumentation;->firstActionMs:J
+    const-wide/16 v2, 0
+    cmp-long v0, v0, v2
+    if-nez v0, :done
+    iput-object p1, p0, Lacceptance/admin/AdminInstrumentation;->firstActionStage:Ljava/lang/String;
+  :done
+    return-void
+.end method
+
 .method private tap(FF)V
     .locals 10
     invoke-static {}, Landroid/os/SystemClock;->uptimeMillis()J
     move-result-wide v0
     move-wide v2, v0
+    const-string v8, "pointer_down"
+    invoke-direct {p0, v8}, Lacceptance/admin/AdminInstrumentation;->markFirstActionStage(Ljava/lang/String;)V
     const/4 v4, 0
     move v5, p1
     move v6, p2
@@ -206,6 +226,8 @@
     invoke-virtual {v8}, Landroid/view/MotionEvent;->recycle()V
     const-wide/16 v8, 60
     invoke-static {v8, v9}, Landroid/os/SystemClock;->sleep(J)V
+    const-string v8, "pointer_up"
+    invoke-direct {p0, v8}, Lacceptance/admin/AdminInstrumentation;->markFirstActionStage(Ljava/lang/String;)V
     invoke-static {}, Landroid/os/SystemClock;->uptimeMillis()J
     move-result-wide v2
     const/4 v4, 1
@@ -218,6 +240,8 @@
 
 .method private press(Ljava/lang/String;)V
     .locals 7
+    const-string v0, "check_control_bounds"
+    invoke-direct {p0, v0}, Lacceptance/admin/AdminInstrumentation;->markFirstActionStage(Ljava/lang/String;)V
     new-instance v0, Ljava/lang/StringBuilder;
     invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
     const-string v1, "(function(){var e=document.getElementById('"
@@ -240,6 +264,8 @@
     invoke-static {v2, v1}, Lacceptance/admin/AdminInstrumentation;->require(ZLjava/lang/String;)V
     const-string v1, "FAIL no usable page control"
     invoke-static {v0, v1}, Lacceptance/admin/AdminInstrumentation;->require(ZLjava/lang/String;)V
+    const-string v0, "read_control_center"
+    invoke-direct {p0, v0}, Lacceptance/admin/AdminInstrumentation;->markFirstActionStage(Ljava/lang/String;)V
     new-instance v0, Ljava/lang/StringBuilder;
     invoke-direct {v0}, Ljava/lang/StringBuilder;-><init>()V
     const-string v1, "(function(){var e=document.getElementById('"
@@ -251,6 +277,8 @@
     move-result-object v0
     invoke-direct {p0, v0}, Lacceptance/admin/AdminInstrumentation;->eval(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v0
+    const-string v1, "decode_control_center"
+    invoke-direct {p0, v1}, Lacceptance/admin/AdminInstrumentation;->markFirstActionStage(Ljava/lang/String;)V
     new-instance v1, Lorg/json/JSONTokener;
     invoke-direct {v1, v0}, Lorg/json/JSONTokener;-><init>(Ljava/lang/String;)V
     invoke-virtual {v1}, Lorg/json/JSONTokener;->nextValue()Ljava/lang/Object;
@@ -603,11 +631,19 @@
 
 .method private exercise()V
     .locals 7
+    const-string v0, "dispatch_open"
+    iput-object v0, p0, Lacceptance/admin/AdminInstrumentation;->firstActionStage:Ljava/lang/String;
     invoke-static {}, Landroid/os/SystemClock;->elapsedRealtime()J
     move-result-wide v4
     const/4 v0, 0
     const-string v1, "http://127.0.0.1:18493/"
     invoke-direct {p0, v0, v1}, Lacceptance/admin/AdminInstrumentation;->ui(ILjava/lang/String;)V
+    invoke-static {}, Landroid/os/SystemClock;->elapsedRealtime()J
+    move-result-wide v2
+    sub-long/2addr v2, v4
+    iput-wide v2, p0, Lacceptance/admin/AdminInstrumentation;->openDispatchMs:J
+    const-string v0, "await_enabled_dom_control"
+    iput-object v0, p0, Lacceptance/admin/AdminInstrumentation;->firstActionStage:Ljava/lang/String;
     const-string v0, "!!document.getElementById('confirm-control')&&!document.getElementById('confirm-control').disabled"
     const-string v1, "FAIL fixture never exposed useful control"
     invoke-direct {p0, v0, v1}, Lacceptance/admin/AdminInstrumentation;->await(Ljava/lang/String;Ljava/lang/String;)V
@@ -617,6 +653,8 @@
     iput-wide v2, p0, Lacceptance/admin/AdminInstrumentation;->firstUsefulMs:J
     const-string v0, "confirm-control"
     invoke-direct {p0, v0}, Lacceptance/admin/AdminInstrumentation;->press(Ljava/lang/String;)V
+    const-string v0, "await_server_confirmation"
+    iput-object v0, p0, Lacceptance/admin/AdminInstrumentation;->firstActionStage:Ljava/lang/String;
     const-string v0, "!!document.getElementById('state')&&document.getElementById('state').dataset.confirmed==='yes'"
     const-string v1, "FAIL touched control lacked server confirmation"
     invoke-direct {p0, v0, v1}, Lacceptance/admin/AdminInstrumentation;->await(Ljava/lang/String;Ljava/lang/String;)V
@@ -624,6 +662,8 @@
     move-result-wide v2
     sub-long/2addr v2, v4
     iput-wide v2, p0, Lacceptance/admin/AdminInstrumentation;->firstActionMs:J
+    const-string v0, "confirmed"
+    iput-object v0, p0, Lacceptance/admin/AdminInstrumentation;->firstActionStage:Ljava/lang/String;
     const-string v0, "admin-first-action.png"
     invoke-direct {p0, v0}, Lacceptance/admin/AdminInstrumentation;->screenshot(Ljava/lang/String;)V
     const-string v0, "document.readyState==='complete'"
@@ -897,7 +937,13 @@
     const-string v4, "PASS actual target UID observed absent protected namespace"
     goto :pass
   :launch
+    invoke-static {}, Landroid/os/SystemClock;->elapsedRealtime()J
+    move-result-wide v1
     invoke-direct {p0}, Lacceptance/admin/AdminInstrumentation;->launch()V
+    invoke-static {}, Landroid/os/SystemClock;->elapsedRealtime()J
+    move-result-wide v5
+    sub-long/2addr v5, v1
+    iput-wide v5, p0, Lacceptance/admin/AdminInstrumentation;->activityLaunchMs:J
     const-string v1, "public-search"
     invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v1
@@ -991,6 +1037,17 @@
     const-string v1, "first_useful_ms"
     iget-wide v2, p0, Lacceptance/admin/AdminInstrumentation;->firstUsefulMs:J
     invoke-virtual {v0, v1, v2, v3}, Landroid/os/Bundle;->putLong(Ljava/lang/String;J)V
+    iget-object v2, p0, Lacceptance/admin/AdminInstrumentation;->firstActionStage:Ljava/lang/String;
+    if-eqz v2, :no_exercise_timing
+    const-string v1, "first_action_stage"
+    invoke-virtual {v0, v1, v2}, Landroid/os/Bundle;->putString(Ljava/lang/String;Ljava/lang/String;)V
+    const-string v1, "activity_launch_ms"
+    iget-wide v2, p0, Lacceptance/admin/AdminInstrumentation;->activityLaunchMs:J
+    invoke-virtual {v0, v1, v2, v3}, Landroid/os/Bundle;->putLong(Ljava/lang/String;J)V
+    const-string v1, "open_dispatch_ms"
+    iget-wide v2, p0, Lacceptance/admin/AdminInstrumentation;->openDispatchMs:J
+    invoke-virtual {v0, v1, v2, v3}, Landroid/os/Bundle;->putLong(Ljava/lang/String;J)V
+  :no_exercise_timing
     const-string v1, "observed_host_pid"
     invoke-static {}, Landroid/os/Process;->myPid()I
     move-result v2
