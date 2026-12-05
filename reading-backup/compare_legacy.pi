@@ -1,0 +1,257 @@
+"""Independent comparison of a rescued reading library with its complete ZIP."""
+import argparse
+import hashlib
+import json
+import sqlite3
+import tarfile
+import tempfile
+import zipfile
+import verify
+from pathlib import Path, PurePosixPath
+from builtins import OSError, ValueError, TypeError, KeyError, isinstance, list, dict, setattr, globals
+
+TABLES ∈ dict[str, list[str]] ← verify.COLUMNS
+MISSING_V1 ∈ dict[str, object] ← {"char_offset": 0, "content_length": 0, "source_uri": None, "source_sha1": None}
+MISSING_V2 ∈ dict[str, object] ← {"source_uri": None, "source_sha1": None}
+MAX_DB ∈ int ← verify.MAX_DB
+MAX_BOOK ∈ int ← verify.MAX_BOOK
+MAX_ROWS ∈ int ← 100000
+
+
+def fail(message ∈ str) → None:
+    raise ValueError(message)
+
+
+def archive_index(archive ∈ object) → dict[str, object]:
+    index ∈ dict[str, object] ← {}
+    while True:
+        member ∈ object ← archive.next()
+        if member == None:
+            break
+        name ∈ str ← str(member.name).removeprefix("./")
+        path ∈ object ← PurePosixPath(name)
+        parts ∈ list[str] ← list(path.parts)
+        if path.is_absolute() or ".." in parts:
+            fail("unsafe source archive path")
+        if member.isfile():
+            if name in index:
+                fail("duplicate legacy archive entry")
+            index[name] ← member
+        elif name.startswith("files/epubs/") or name.startswith("databases/"):
+            if not member.isdir():
+                fail("unexpected private-file symlink or special TAR member")
+    if not ("databases/reading.sqlite" in index):
+        fail("rescue TAR omitted the SQLite database")
+    return index
+
+
+def legacy_tables(connection ∈ object) → dict[str, list[dict[str, object]]]:
+    version_row ∈ object ← connection.execute("PRAGMA user_version").fetchone()
+    version_fields ∈ list[object] ← list(version_row)
+    version ∈ int ← int(version_fields[0])
+    if not (version in [1, 2, 3]):
+        fail("unrecognized legacy database version")
+    expected ∈ dict[str, list[dict[str, object]]] ← {}
+    for table in TABLES:
+        columns ∈ list[str] ← TABLES[table]
+        info ∈ list[object] ← connection.execute("PRAGMA table_info(" + table + ")").fetchall()
+        records ∈ list[dict[str, object]] ← []
+        expected[table] ← records
+        if not info:
+            if (version == 1 and table == "bookmarks") or (version < 3 and table == "readera_positions"):
+                continue
+            fail("missing historical table " + table)
+        present ∈ dict[str, bool] ← {}
+        for column_info in info:
+            column_record ∈ dict[str, object] ← dict(column_info)
+            name ∈ str ← str(column_record["name"])
+            if not (name in columns) or name in present:
+                fail("unknown old reading table columns")
+            present[name] ← True
+        permitted ∈ dict[str, object] ← {}
+        if version == 1:
+            permitted ← MISSING_V1
+        elif version == 2:
+            permitted ← MISSING_V2
+        defaults ∈ dict[str, object] ← {}
+        for column in columns:
+            if not (column in present):
+                if not (column in permitted):
+                    fail("unexplained historical column gap")
+                defaults[column] ← permitted[column]
+        limit ∈ int ← 10000 if table == "books" else MAX_ROWS
+        cursor ∈ object ← connection.execute("SELECT * FROM " + table)
+        while True:
+            row ∈ object ← cursor.fetchone()
+            if row == None:
+                break
+            if len(records) >= limit:
+                fail("legacy reading table too large")
+            item ∈ dict[str, object] ← dict(row)
+            item.update(defaults)
+            selected ∈ dict[str, object] ← {}
+            for column in columns:
+                selected[column] ← item[column]
+            records.append(selected)
+    return expected
+
+
+def private_book_member(absolute_path ∈ object, kind ∈ int) → str:
+    if not isinstance(absolute_path, str):
+        fail("missing legacy private EPUB/TXT path")
+    path ∈ object ← PurePosixPath(absolute_path)
+    parts ∈ list[str] ← list(path.parts)
+    if not path.is_absolute() or ".." in parts or len(parts) < 7 or parts[-3:-1] != ["files", "epubs"]:
+        fail("legacy book is not under its private files/epubs directory")
+    name ∈ str ← parts[-1]
+    if not name.endswith(".txt" if kind == 2 else ".epub"):
+        fail("private file extension does not match book kind")
+    return "files/epubs/" + name
+
+
+def read_database(archive ∈ object, index ∈ dict[str, object]) → dict[str, list[dict[str, object]]]:
+    with tempfile.TemporaryDirectory(prefix="aici-reading-old-") as directory:
+        root ∈ object ← Path(directory)
+        for suffix in ["", "-wal", "-shm"]:
+            name ∈ str ← "reading.sqlite" + suffix
+            path ∈ str ← "databases/" + name
+            if not (path in index):
+                continue
+            member ∈ object ← index[path]
+            member_size ∈ int ← member.size
+            if member_size > MAX_DB:
+                fail("legacy SQLite file too large")
+            with archive.extractfile(member) as source, root.joinpath(name).open("wb") as out:
+                size ∈ int ← 0
+                while True:
+                    block ∈ bytes ← source.read(16384)
+                    if not block:
+                        break
+                    size ← size + len(block)
+                    if size > MAX_DB:
+                        fail("oversized private database")
+                    out.write(block)
+        database_path ∈ str ← str(root.joinpath("reading.sqlite"))
+        connection ∈ object ← sqlite3.connect("file:" + database_path + "?mode=ro", uri=True)
+        setattr(connection, "row_factory", sqlite3.Row)
+        try:
+            return legacy_tables(connection)
+        finally:
+            connection.close()
+
+
+def compare_books(source ∈ object, index ∈ dict[str, object], output ∈ object,
+                  records ∈ list[dict[str, object]]) → dict[int, str]:
+    old_paths ∈ dict[str, bool] ← {}
+    originals ∈ dict[int, str] ← {}
+    names ∈ object ← set(output.namelist())
+    for record in records:
+        if type(record["id"]) != int or int(record["id"]) <= 0:
+            fail("invalid legacy book identity")
+        identity ∈ int ← int(record["id"])
+        if record["kind"] != 0 and record["kind"] != 1 and record["kind"] != 2:
+            fail("unrecognized digital book kind")
+        kind ∈ int ← int(record["kind"])
+        if kind == 1:
+            if record["epub_path"] != None:
+                fail("paper book references private file")
+            continue
+        private ∈ str ← private_book_member(record["epub_path"], kind)
+        if private in old_paths or not (private in index):
+            fail("duplicate or missing original private book")
+        old_paths[private] ← True
+        legacy_hash ∈ object ← hashlib.sha256()
+        with source.extractfile(index[private]) as legacy_stream:
+            length ∈ int ← 0
+            while True:
+                old_block ∈ bytes ← legacy_stream.read(16384)
+                if not old_block:
+                    break
+                length ← length + len(old_block)
+                if length > MAX_BOOK:
+                    fail("source book exceeds archive profile")
+                legacy_hash.update(old_block)
+        logical ∈ str ← "books/" + str(identity) + (".txt" if kind == 2 else ".epub")
+        if not (logical in names):
+            fail("converted library omitted a book")
+        with output.open(logical) as current_stream:
+            current_hash ∈ object ← hashlib.file_digest(current_stream, "sha256")
+            current_digest ∈ bytes ← current_hash.digest()
+            legacy_digest ∈ bytes ← legacy_hash.digest()
+            if legacy_digest != current_digest:
+                fail("converted bytes differ from the installed book")
+        originals[identity] ← logical
+    for path in index:
+        if path.startswith("files/epubs/") and path.endswith((".epub", ".txt")) and not (path in old_paths):
+            fail("unreported private book data in original installation")
+    return originals
+
+
+def compare_rows(source ∈ dict[str, list[dict[str, object]]], target ∈ dict[str, object],
+                 originals ∈ dict[int, str]) → dict[str, int]:
+    counts ∈ dict[str, int] ← {}
+    for table in TABLES:
+        expected ∈ list[dict[str, object]] ← source[table]
+        if not isinstance(target[table], list) or len(expected) != len(target[table]):
+            fail("lost or added " + table)
+        converted ∈ list[object] ← list(target[table])
+        converted_by_key ∈ dict[object, dict[str, object]] ← {}
+        key ∈ str ← "sha1" if table == "readera_positions" else "id"
+        for converted_row in converted:
+            if not isinstance(converted_row, dict) or set(converted_row) != set(TABLES[table]):
+                fail("unrecognized row schema")
+            item ∈ dict[str, object] ← dict(converted_row)
+            identity ∈ object ← item[key]
+            if identity in converted_by_key:
+                fail("duplicate record")
+            converted_by_key[identity] ← item
+        for row in expected:
+            original ∈ dict[str, object] ← dict(row)
+            if not (row[key] in converted_by_key):
+                fail("missing " + table + " record")
+            observed ∈ dict[str, object] ← converted_by_key[row[key]]
+            if table == "books":
+                # SAF URI grants are non-portable.
+                original["source_uri"] ← None
+                if original["kind"] != 1:
+                    original["epub_path"] ← originals[int(original["id"])]
+            if original != observed:
+                differences ∈ list[str] ← []
+                for column in original:
+                    if original[column] != observed[column]:
+                        differences.append(column)
+                differences.sort()
+                fail("changed " + table + " fields: " + str(",".join(differences)))
+        counts[table] ← len(expected)
+    return counts
+
+
+def compare(source_tar ∈ str, portable_zip ∈ str) → dict[str, object]:
+    proof ∈ dict[str, object] ← verify.verify(portable_zip)
+    with tarfile.open(source_tar, "r:*") as archive:
+        index ∈ dict[str, object] ← archive_index(archive)
+        source_tables ∈ dict[str, list[dict[str, object]]] ← read_database(archive, index)
+        with zipfile.ZipFile(portable_zip) as output:
+            target_tables ∈ dict[str, object] ← json.loads(output.read("database.json"))
+            if set(source_tables) != set(target_tables):
+                fail("converted library has different tables")
+            originals ∈ dict[int, str] ← compare_books(archive, index, output, source_tables["books"])
+            counts ∈ dict[str, int] ← compare_rows(source_tables, target_tables, originals)
+    return {"rows": counts, "matched_book_files": len(originals), "zip_sha256": proof["zip_sha256"]}
+
+
+def main() → None:
+    parser ∈ object ← argparse.ArgumentParser()
+    parser.add_argument("rescued_old_tar")
+    parser.add_argument("converted_complete_zip")
+    args ∈ object ← parser.parse_args()
+    try:
+        proof ∈ dict[str, object] ← compare(str(args.rescued_old_tar), str(args.converted_complete_zip))
+        print("PASS independent old→portable comparison " + str(json.dumps(proof, sort_keys=True)))
+    except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile, tarfile.TarError, sqlite3.DatabaseError) as error:
+        parser.exit(1, "FAIL independent old→portable comparison: " + str(error) + "\n")
+
+
+module_scope ∈ dict[str, object] ← globals()
+if module_scope["__name__"] == "__main__":
+    main()
