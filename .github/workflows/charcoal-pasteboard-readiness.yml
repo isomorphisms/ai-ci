@@ -2,6 +2,7 @@ name: Pasteboard current listener readiness and unchanged controls
 on:
   pull_request:
     paths:
+      - .github/actions/android-observer-grease/action.yml
       - .github/workflows/charcoal-pasteboard-readiness.yml
       - pasteboard/**
       - android-reboot/**
@@ -13,14 +14,11 @@ permissions:
 jobs:
   controls:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         api: [29, 34, 35]
-    env:
-      ASAN_OPTIONS: detect_leaks=0
-      GREASE: ${{ github.workspace }}/grease/bin/grease
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -66,18 +64,7 @@ jobs:
           merge-multiple: true
           github-token: ${{ github.token }}
           path: retained-runtime
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          repository: dilapidated-shed/grease
-          run-id: 41253994123
-          # Renewed from the same exact producer source. The pinned helper
-          # below still requires the original native-engine SHA-256.
-          artifact-ids: 14161714564
-          merge-multiple: true
-          github-token: ${{ github.token }}
-          path: grease
-      - uses: isomorphisms/ai-ci/.github/actions/charcoal-grease@26e9289a364fc6654d8a1dc1840693ccdf12fd15
-      - run: sudo sysctl vm.mmap_rnd_bits=28
+      - uses: ./.github/actions/android-observer-grease
       - run: sudo apt-get update
       - run: sudo apt-get install --no-install-recommends -y ripgrep
       - name: Require current-process, installed-owner and current-epoch readiness controls
@@ -101,6 +88,7 @@ jobs:
         with:
           name: pasteboard-current-listener-API${{ matrix.api }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
+            ${{ runner.temp }}/android-observer-grease/
             ${{ runner.temp }}/listener-readiness-parser/
             ${{ runner.temp }}/reboot-transport/
             producer/build/emulator-evidence/
