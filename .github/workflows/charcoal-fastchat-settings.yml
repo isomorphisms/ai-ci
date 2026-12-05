@@ -14,7 +14,7 @@ permissions:
 jobs:
   settings:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -46,15 +46,24 @@ jobs:
           merge-multiple: true
           path: candidate
       - run: echo 'b56e31ebee849e6faadd0c0b5c399ffa259b6f5a5e3b532573333db025ae47a4  candidate/fastchat.apk' | sha256sum -c -
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          repository: dilapidated-shed/grease
-          run-id: 41253994123
-          artifact-ids: 13062637698
-          github-token: ${{ github.token }}
-          merge-multiple: true
-          path: grease
-      - uses: ./.github/actions/charcoal-grease
+      - name: Build the pinned native Grease fixture runtime
+        id: grease
+        uses: isomorphisms/ai-ci/grease-fixtures@43e295b869ce0e004ff7ad245712de228cddf5a9
+      - name: Verify and stage the runtime for the existing observer
+        shell: sh
+        env:
+          BUILT_GREASE: ${{ steps.grease.outputs.executable }}
+          GREASE_RECEIPT: ${{ steps.grease.outputs.receipt }}
+        run: |
+          set -eu
+          expected=$(awk -F '\t' '
+            $1 == "executable_sha256" { digest = $2; count++ }
+            END { if (count != 1) exit 1; print digest }
+          ' "$GREASE_RECEIPT/build.tsv")
+          printf '%s  %s\n' "$expected" "$BUILT_GREASE" | sha256sum --check
+          test -x "$BUILT_GREASE"
+          mkdir -p "$(dirname "$CHARCOAL_GREASE")"
+          ln -s "$BUILT_GREASE" "$CHARCOAL_GREASE"
       - run: sudo sysctl vm.mmap_rnd_bits=28
       - run: sudo apt-get update
       - run: sudo apt-get install --no-install-recommends -y ripgrep
@@ -84,6 +93,7 @@ jobs:
         with:
           name: secure-settings-API${{ matrix.api }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
+            ${{ steps.grease.outputs.receipt }}
             ${{ runner.temp }}/settings-input/
             ${{ runner.temp }}/settings-observer/
             ${{ runner.temp }}/secure-settings/
