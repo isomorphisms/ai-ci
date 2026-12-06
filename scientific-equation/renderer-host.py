@@ -161,7 +161,8 @@ def qualify(root, revision, old, formula, binding, out):
         return data, receipt
 
     data, expected = render("exact", formula, "1", True)
-    need(verify_receipt(expected,expected,data)==
+    observed = json.loads((out/"exact.json").read_text())
+    need(verify_receipt(observed,expected,data)==
          {"definite_hits":2843,"definite_misses":1334,"excluded":48},"unexpected grid")
     # Actual renderer outputs for actual wrong equation and camera settings:
     wrong, _ = render("sign-change",MUTANT,"1",False)
