@@ -7,6 +7,7 @@ script. Passing this verifier alone does not prove execution. The proposed
 intent wire contract is not present at the currently pinned Android revision.
 """
 import argparse
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -35,7 +36,11 @@ def sha(data):
 
 
 def verify(root, host, apk, observer):
-    binding = json.loads(host.read_text())["fixture"]
+    host_receipt=json.loads(host.read_text())
+    need(host_receipt["kind"]=="HOST_ENGINE_PIXELS_NOT_RELEASE_MEDIA" and
+         host_receipt["renderer_sha"]==oracle["CURRENT"] and host_receipt["formula"]==EXPR,
+         "wrong pinned host receipt")
+    binding=host_receipt["fixture"]
     need(binding["sparse"] == SPARSE and binding["chart"] == "W=1" and
          binding["domain"] == "real","wrong host fixture binding")
     expected_payload = {"version":1,"formula":EXPR,"fixture":binding,"settings":SETTINGS}
@@ -48,6 +53,7 @@ def verify(root, host, apk, observer):
         need(r["case"] == case and r["action"] == ACTION and
              r["component"] == COMPONENT,"wrong case or component")
         need(all(r[k] == v for k,v in digests.items()),"wrong APK/observer identity")
+        need(r["host_receipt_sha256"]==sha(host.read_bytes()),"wrong host receipt identity")
         need(r["frame_source"] == "actual-displayed-ImageView" and
              r["settings_observed"] == SETTINGS,"wrong observed frame/settings")
         need(r["observation_id"] not in seen and bool(r["observation_id"]),"duplicate observation")
@@ -82,7 +88,28 @@ def verify(root, host, apk, observer):
     # allowed only with explicit refusal and unchanged committed state.
     for case in NEGATIVE:
         r,pixels=read(case)
-        need(r["received_payload"] != expected_payload or case=="stale","control not applied")
+        mutant=copy.deepcopy(expected_payload)
+        if case=="wrong-sign":
+            mutant["formula"]=MUTANT
+        elif case=="wrong-exponent":
+            mutant["formula"]="x^4 - x*y^2 - z^4 + z = 0"
+        elif case=="wrong-source":
+            mutant["fixture"]["document_sha256"]="0"*64
+        elif case=="wrong-chart":
+            mutant["fixture"]["chart"]="W=0"
+        elif case=="wrong-domain":
+            mutant["fixture"]["domain"]="complex"
+        elif case=="wrong-settings":
+            mutant["settings"]["zoom"]=1.5
+        elif case=="bad-version":
+            mutant["version"]=2
+        elif case=="malformed":
+            mutant="{not valid JSON"
+        elif case=="stale":
+            need(r["framework_observation"]=="superseded-render-completion-observed" and
+                 r["superseded_generation"] != r["frame_generation"],
+                 "stale completion not actually observed")
+        need(r["received_payload"]==mutant,"wrong applied control payload")
         need(r["applied_control"] == case and r["result"] == "refused" and
              bool(r["refusal_reason"]),"missing specific applied refusal")
         need(r["committed_payload"] == expected_payload and r["editor_text"] == EXPR and
