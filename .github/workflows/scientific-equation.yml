@@ -5,6 +5,7 @@ on:
     paths:
       - 'scientific-equation/verify.sh'
       - 'scientific-equation/self-test.sh'
+      - 'scientific-equation/renderer-*'
       - '.github/workflows/scientific-equation.yml'
   workflow_dispatch:
 
@@ -41,6 +42,14 @@ jobs:
           path: source/.tools/surfer
           persist-credentials: false
 
+      - name: Checkout current checked-DEX native renderer (separate from IB pin)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: isomorphismes/algebraic-variety-explorer-mobile
+          ref: 1cc2efd1ee6f0435d0622dd3b1864155eefb45a9
+          path: current-surfer
+          persist-credentials: false
+
       - name: Assert independent source identities
         shell: bash
         run: |
@@ -72,9 +81,23 @@ jobs:
           export IB_EXACT_SURFACE_POLICY="$GITHUB_WORKSPACE/source/src/build/exec/ib-exact-surface"
           sh -n scientific-equation/verify.sh
           sh -n scientific-equation/self-test.sh
+          export IB_ACCEPTANCE_WORKDIR="$GITHUB_WORKSPACE/independent-renderer-fixture"
           sh scientific-equation/self-test.sh "$GITHUB_WORKSPACE/source" | tee independent-ib160-verdict.txt
           grep -Fx 'PASS: independent mutation controls and image impersonation refusal' independent-ib160-verdict.txt
           grep -Fx 'NOT_RUN: finished still, movie, Android exact-restore, physical device' independent-ib160-verdict.txt
+
+      - name: Independently verify actual engine pixels on both pinned revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh -n scientific-equation/renderer-host.sh
+          sh -n scientific-equation/renderer-restore.sh
+          sh scientific-equation/renderer-host.sh \
+            "$GITHUB_WORKSPACE/independent-renderer-fixture/positive" \
+            "$GITHUB_WORKSPACE/source" "$GITHUB_WORKSPACE/current-surfer" \
+            "$GITHUB_WORKSPACE/independent-renderer-evidence" | tee independent-renderer-verdict.txt
+          grep -Fx 'PASS: independent bounded host pixel acceptance; no release promotion' independent-renderer-verdict.txt
+          grep -Fx 'NOT_RUN: finished media, Android exact-restore, physical C67' independent-renderer-verdict.txt
 
       - name: Preserve independent evidence and exact revisions
         if: always()
@@ -83,6 +106,8 @@ jobs:
           name: independent-ib160-exact-equation-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
             independent-ib160-verdict.txt
+            independent-renderer-verdict.txt
+            independent-renderer-evidence/
             /tmp/ib-exact-math-acceptance.txt
             /tmp/ib-exact-math-input-hashes.txt
             /tmp/ib-exact-math-idric-compile.txt
