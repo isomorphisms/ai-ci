@@ -25,7 +25,7 @@ refuse() {
     fi
     printf 'REFUSED %s\n' "$label"
 }
-json_argv() { jq -nc '$ARGS.positional' --args "$@"; }
+json_argv() { jq -nc '$ARGS.positional' --args -- "$@"; }
 check_receipt() {
     digest=$(sha "$3") || return 2
     jq -es --arg digest "$digest" 'length == 2 and .[0] == .[1] and .[0].argb_sha256 == $digest' "$1" "$2" >/dev/null || {
