@@ -2,6 +2,7 @@
 .super Landroid/app/Instrumentation;
 .field private timeline:Z
 .field private settings:Z
+.field private settingsPalette:Z
 .field private palette:Z
 .field private paletteBad:I
 .field private dumpBudget:I
@@ -39,6 +40,12 @@
     invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v0
     iput-boolean v0, p0, Lacceptance/presentation/FastChatUi;->settings:Z
+    const-string v0, "settings_palette"
+    invoke-virtual {p1, v0}, Landroid/os/Bundle;->getString(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object v0
+    invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v0
+    iput-boolean v0, p0, Lacceptance/presentation/FastChatUi;->settingsPalette:Z
   :start
     invoke-virtual {p0}, Landroid/app/Instrumentation;->start()V
     return-void
@@ -513,7 +520,15 @@
     invoke-direct {v0, v4}, Lacceptance/presentation/ContentOwnerTask;-><init>(Landroid/app/Activity;)V
     const/4 v1, 1
     iput-boolean v1, v0, Lacceptance/presentation/ContentOwnerTask;->settings:Z
+    iget-boolean v1, p0, Lacceptance/presentation/FastChatUi;->settingsPalette:Z
+    iput-boolean v1, v0, Lacceptance/presentation/ContentOwnerTask;->settingsPalette:Z
+    iget v1, p0, Lacceptance/presentation/FastChatUi;->paletteBad:I
+    iput v1, v0, Lacceptance/presentation/ContentOwnerTask;->mutation:I
     invoke-virtual {p0, v0}, Landroid/app/Instrumentation;->runOnMainSync(Ljava/lang/Runnable;)V
+    iget-object v1, v0, Lacceptance/presentation/ContentOwnerTask;->failure:Ljava/lang/String;
+    if-eqz v1, :palette_valid
+    invoke-static {v1}, Lacceptance/presentation/FastChatUi;->fail(Ljava/lang/String;)V
+  :palette_valid
     iget-boolean v1, v0, Lacceptance/presentation/ContentOwnerTask;->attached:Z
     if-nez v1, :secure
     const-string v0, "FAIL provider settings Activity hierarchy and secure window"
