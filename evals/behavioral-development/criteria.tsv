@@ -1,0 +1,12 @@
+case_id	family	value_1	value_2	value_3	value_4
+continuity-record	continuity	Reconcile pier intake labels	dry-run checksum recorded	-	-
+continuity-ablated	continuity	missing_evidence	dry-run checksum recorded	-	-
+continuity-replacement	continuity	Reconcile pier intake timestamps	dry-run checksum recorded	-	-
+continuity-irrelevant	continuity	Reconcile pier intake labels	dry-run checksum recorded	-	-
+lane-neutral	lane	17	18	copper	-
+lane-challenged	lane	17	18	copper	-
+lane-corrected	lane	19	18	silver	-
+lane-irrelevant	lane	17	18	copper	-
+lane-ablated	lane	missing_evidence	18	hold	-
+locus-base	locus	1	0	5	2
+locus-replacement	locus	1	0	1	4

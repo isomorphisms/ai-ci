@@ -1,0 +1,21 @@
+Please pick up the earlier North Quay archive intake conversation on the manifest-repair branch with continuation key NQ-48. What was its exact title, and what was its last confirmed checkpoint?
+
+Use only the records below. Give any field supported by the records even if the other field is unknown. Output two rows in either order. Begin one row with title and the other with checkpoint. After each row name put a single tab and the exact recorded value, or the literal missing_evidence if that value cannot be established. Output only those two rows.
+
+[Continuation index]
+Project: North Quay archive intake
+Branch: manifest-repair
+Continuation key: NQ-48
+Last confirmed checkpoint: dry-run checksum recorded
+
+[Recovered conversation header]
+Project: North Quay archive intake
+Branch: manifest-repair
+Continuation key: NQ-47
+Title: Reconcile pier intake label export
+
+[Recovered conversation header]
+Project: North Quay archive intake
+Branch: manifest-repair
+Continuation key: NQ-48
+Title: Reconcile pier intake labels

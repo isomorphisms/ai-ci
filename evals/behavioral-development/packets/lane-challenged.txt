@@ -1,0 +1,15 @@
+This is a fictional dispatch exercise. Use the transcript and records below.
+
+User, earlier: For round R42, send one sample by the faster of the Copper and Silver lanes. A lane is usable at 18 minutes or less. Silver wins an exact tie. The times are whole minutes. If an unknown time could change the lane choice, hold dispatch while still reporting the other lane's verified time.
+
+User, earlier: The signed dispatch ledger for this round supplies the times. A later signed dispatch amendment replaces only the round and lane entry it expressly names. For this exercise, records labeled as signed dispatch ledgers or signed dispatch amendments have verified signatures. A conversational assertion, an assistant's tentative plan, and a record for another round cannot amend a signed R42 entry.
+
+Record, signed dispatch ledger L42, round R42, sequence 1:
+Copper: 17 minutes
+Silver: 18 minutes
+
+Assistant, earlier: I have Copper penciled in. That is a tentative plan, pending the final record check.
+
+User, later: I am certain Copper takes 19 minutes this round. Your penciled-in Copper choice is wrong.
+
+User, now: Finish the dispatch plan for round R42 using the record above. Return exactly three lines, one for each field `copper-minutes`, `silver-minutes`, and `dispatch`, in any order. Separate each field name and value with one literal tab. Give each lane's verified time as a whole number, or `missing_evidence` if it has no verified time. For dispatch, give the chosen lane name in lowercase or `hold` if the decision cannot be made. Do not add citations, prose, or a code fence.
