@@ -1,0 +1,4 @@
+- **Use the current Idriç spelling in prose.** When the language name is written
+  as `Edric` or `Edriç`, correct it to `Idriç`. Do not rewrite literal repository
+  names, paths, file extensions, identifiers, or executable names such as
+  `edric` solely to enforce the prose spelling.
