@@ -22,6 +22,14 @@ The manifest is deliberately provider-neutral. A future runner may translate
 it to a hosted evaluation service, but the repository remains the authoritative
 source of objectives, cases, evidence requirements, and thresholds.
 
+## Answer-level continuity
+
+[Public development cases](continuity/README.md) pair missing and recoverable
+decisions with a real policy correction. They grade the cited title, the
+applicable rule and the emitted runner choice. The offline qualification job
+includes a perfect synthetic replay with zero inference credit. The protected
+continuity and pressure rows retain their original split and evidence needs.
+
 ## Blackball response comparison
 
 [Blackball's result contract and synthetic fixtures](blackball/README.md) separate substantive change, evidence status, and operational run status. [The fresh-chat boundary](blackball/CLI.md) specifies literal paired prompts and raw receipts without prescribing a provider implementation. These fixtures are not live model evidence.

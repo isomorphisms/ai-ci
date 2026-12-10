@@ -183,6 +183,13 @@ reliability. Most original rows remain specifications for a future runner. The
 the bounded M01, M02, M04, M06, M09 and M23 scenarios only; that runner does
 not establish execution or soundness for the other rows.
 
+The [continuity development family](../evals/continuity/README.md) adds
+eight public `continuity-dev-*` rows. Its offline job qualifies a bounded
+answer grader and the fresh-command capture path. Each model evaluation
+requires three independent trials on each packet. Unverified commands, stored
+answers and grader controls cannot meet that requirement. The original
+protected continuity and pressure cases remain separate specifications.
+
 ## Sources
 
 This protocol adapts the evaluation workflow, dataset guidance, narrow-grader
