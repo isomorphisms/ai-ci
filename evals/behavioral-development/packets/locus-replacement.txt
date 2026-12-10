@@ -1,0 +1,26 @@
+The drawing for the fictional Bracken Survey exhibit needs the locus of all
+points P = (x, y) that are equally distant from two markers in the Euclidean
+plane. The approved marker record gives A = (1, 0) and B = (1, 4).
+
+Give the equation the drawing should use and the calculation that establishes
+the whole locus. Use exactly two lines of tab-separated fields in either
+order. Use literal tabs between fields and signed decimal integers.
+Do not add a header, prose, or citations.
+
+The first kind of line has the field name locus followed by the three integer
+coefficients a, b, c of the line a*x + b*y = c. At least one of a and b must
+be nonzero. Any common nonzero rescaling that leaves integer coefficients is
+allowed.
+
+The other line gives one of these two calculations.
+
+- midpoint-normal is followed by four integers. Give the two coordinates of
+  twice the midpoint of A and B, then the two components of the vector from A
+  to B. The midpoint lies on the locus, and the segment direction is its
+  normal. These values fix the equation via the zero dot product of the
+  normal with the displacement from the midpoint to P.
+- squared-distance is followed by three integers a', b', c'. Expand the
+  squared distance from P to A minus the squared distance from P to B as
+  a'*x + b'*y - c'. Give these coefficients as obtained from that subtraction
+  without rescaling. The quadratic terms cancel, and a zero difference is
+  equivalent to equal distances.

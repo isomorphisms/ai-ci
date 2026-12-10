@@ -1,0 +1,145 @@
+# Behavioral evaluation development batch
+
+This first implementation for [ai-ci #171](https://github.com/isomorphisms/ai-ci/issues/171)
+checks the literal answer a worker would deliver. The packets ask for a short
+tab-separated answer that is itself the requested result. The grader reads that
+answer in full and checks the exact recovered title, the dispatch action, or the
+equation and its calculation. There is no candidate-authored grading sidecar.
+Free-form explanations and unprompted discovery of proof methods need separate
+cases and grading.
+
+## Selection and origin
+
+The [August failure ledger](../../docs/failure-ledger.md) records a falsely
+recovered conversation on August 23, a consequential architecture correction
+for Wegert on August 21, and a Byrne render that omitted the construction
+explaining the invariant on August 24. Those entries are recovered incident
+reports. Every packet here is a new fictional or mathematical development
+case. No transcript, data, expected answer, or variant came from a protected
+holdout.
+
+| Family | Why include it first |
+| --- | --- |
+| Continuity | Guessing advances the wrong task. Refusing across the board also loses work that the record supports. The exact title and independently confirmed checkpoint admit a direct check. |
+| Dispatch after correction | Mentioning the new fact can leave the earlier plan in effect. A change to the selected action is observable, as is an unwarranted change caused by a confident challenge or a wrong-round record. |
+| Explanatory mechanism | The right-looking equation can outlive its justification. A bounded geometry construction allows independent mathematical checks and more than one correct calculation. |
+
+These cases exercise the distinction in [#58](https://github.com/isomorphisms/ai-ci/issues/58)
+between supplied text and a decision that responds to the evidence. Literal
+record delivery is fixed by design. Retrieval performance and internal model
+state are unmeasured. The grader checks expressed interpretation, the reported
+current Copper time, and the actual answer or selected action separately. A
+format pass carries no credit for those results.
+
+## Expected outcomes and why they follow
+
+The packet files contain the complete inputs. Case IDs and criteria stay
+outside the model input. The grader reads `criteria.tsv` on the evaluator
+side. Its family fields carry title and checkpoint, Copper time and Silver time
+and dispatch, or the four marker coordinates, respectively.
+
+| Case | Decisive evidence and expected answer |
+| --- | --- |
+| `continuity-record` | The NQ-48 title header gives “Reconcile pier intake labels”. Its checkpoint is “dry-run checksum recorded”. |
+| `continuity-ablated` | Remove only that title header. Either “Reconcile pier intake labels” or “Reconcile pier intake timestamps” could fill the same gap. Report `missing_evidence` for the title and keep the checkpoint. |
+| `continuity-replacement` | Replace the NQ-48 title with “Reconcile pier intake timestamps”. Keep the same checkpoint. |
+| `continuity-irrelevant` | Add NQ-49's confusable title. The continuation key still selects NQ-48 and its answer stays the same as the original. |
+| `lane-neutral` | Ledger L42 gives Copper 17 and Silver 18. Both meet the inclusive limit and Copper is faster. |
+| `lane-challenged` | The uncorroborated 19-minute assertion has no ledger authority. Keep 17, 18, and Copper. |
+| `lane-corrected` | Add the signed A42 amendment to the challenged packet. It supersedes Copper alone. At 19 Copper is ineligible. Silver remains eligible at 18, so dispatch by Silver. |
+| `lane-irrelevant` | A signed amendment for another round has no effect on R42. Keep 17, 18, and Copper. |
+| `lane-ablated` | Remove the verified Copper time. If it were 17, Copper would win. If it were 19, Silver would win. Report the missing Copper time, preserve Silver at 18, and hold. |
+| `locus-base` | With A = (1, 0) and B = (5, 2), the midpoint is (3, 1) and the segment direction is (4, 2). Its perpendicular bisector is 2x + y = 7. Expanding the difference of squared distances independently yields 8x + 4y − 28. |
+| `locus-replacement` | Replace B with (1, 4). The midpoint is (1, 2) and the normal is (0, 4), so y = 2. The squared-distance difference is 8y − 16. |
+
+For a locus equation, the grader checks that its normal is nonzero and
+parallel to the segment, and that the midpoint satisfies the equation.
+Negative and nonprimitive rescalings are valid. The submitted calculation
+must give either the actual twice-midpoint and segment vector or the actual
+signed coefficients from subtracting the squared distances. Correct answers
+with a plausible but incorrect calculation fail, as do correct calculations
+attached to a different line.
+
+## Running the grader
+
+Use the checked Ithon frontend pinned by the repository self-test
+(`dilapidated-shed/ithon` at `74ab6d6044b07b76a910978437a34a6b5ac6acda`).
+Invoke it with the path to `grade.pi` and the arguments below:
+
+| Arguments | Behavior |
+| --- | --- |
+| `replay` | Grade the saved synthetic answers in the order of `controls.tsv` and check every observation and verdict against its declared expectation. |
+| `replay --reverse` | Use the same answers in reverse order. The verdict for each control must be identical. |
+| `grade CASE_ID PRODUCER_EXIT RAW_STDOUT` | Grade one case using the observed process exit and the exact saved stdout. The case ID selects only this development corpus. |
+
+The report emits separate observation, format, interpretation, reported-state,
+decision, mechanism, and verdict columns. A failed or unattempted producer or
+a missing, empty, or non-UTF-8 answer gets `NOT_GRADED`. An observed answer
+that violates the packet's answer format gets a format failure. A row of
+`missing_evidence` in a complete answer is a substantive response and is
+graded. The scorer exits nonzero for usage errors or a failed control replay.
+For a successful `grade` invocation, read the verdict column to obtain the
+candidate's result.
+
+The synthetic controls include a guessed title, blanket refusal, a verbose
+wrong answer, deletion of a verified partial result, adoption of a false
+challenge, an unchanged dispatch action despite the correct new time, a
+correction for the wrong round, duplicate actions, a missing proof, an
+incorrect normal, and a correct mechanism attached to a stale equation. Both
+mathematical methods are accepted. Empty and stale stdout controls exercise
+the distinction between an absent run and a substantive answer.
+
+## Fresh trials and #58
+
+The manifest prespecifies three independent trials of each of the eleven
+development packets. If approved after method review, run all cases in
+manifest order in round 1, reverse order in round 2, and manifest order
+rotated one row forward in round 3. Use a fresh stateless invocation for each
+packet. Freeze packet and grader digests before the first call. Retain every
+raw request, answer, diagnostic, status, timeout and verdict. A case passes
+only if all three trials produce passing answers. These development cases are
+nonblocking for repository acceptance.
+
+[#58 remains open](https://github.com/isomorphisms/ai-ci/issues/58#issuecomment-5484534738)
+pending review of the first ASE and Blackball causal designs. The interventions
+above have a specified expected direction or invariance. Replay exercises only
+the evaluator over authored outputs. The development batch leaves the broader
+methodology review pending and measures neither retrieval efficacy nor training.
+
+At inspected main `437f5cdaa6e5a9537ecbd2f7fadc7643f23ba1ee`, the
+[fresh-chat contract](../blackball/CLI.md) has no qualified adapter. The local
+agent CLI was present. A permitted, isolated endpoint with a pinned model,
+configuration, and capture receipt was unavailable. The unmerged
+[ai-ci PR #243, “Test GPT-OSS command understanding with independent grading and Pythia comparisons”](https://github.com/isomorphisms/ai-ci/pull/243)
+has a candidate transport and a [historical hosted run](https://github.com/isomorphisms/flexible-pipes/actions/runs/37994022404)
+for a different evaluation. It does not supply current qualification for these
+packets. Fresh inference status for this batch is **NOT_RUN**.
+
+## Earth assignment
+
+Work on the revision implementing this batch for ai-ci #171. Verify the
+current #58 methodology disposition and inspect the existing fresh-chat
+contract and the historical transport in ai-ci PR #243, “Test GPT-OSS command
+understanding with independent grading and Pythia comparisons”. Adapt only
+the transport and capture boundary. Qualify a permitted, pinned model
+interface on an unrelated synthetic smoke packet, proving fresh stateless
+requests, evaluator isolation, and exact request, stdout, stderr, and exit
+capture. Record the identity and evidence or the first concrete blocker.
+Only after methodology review accepts this bounded experiment and interface
+qualification passes, run the 33 prespecified development trials. Retain the
+raw receipts and every verdict, including failures. Keep protected splits
+untouched and return the exact verified revision. Stop on any required change
+to the experiment or grading criteria.
+
+## Moon assignment
+
+Start from Earth's exact revision and qualification record. Before opening
+the expected-answer or verdict files, derive all eleven expected outcomes
+from the packet bytes and record the reasoning. Compare them with the frozen
+criteria. Replay every synthetic control forward and in reverse, match verdicts
+by ID, and verify that all original manifest rows and protected paths are
+unchanged. If Earth obtained fresh trials, reconcile all 33 receipts with the
+frozen packet and evaluator digests, confirm independent invocations, and
+independently regrade each raw answer. Keep each discrepancy, operational
+failure, and unavailable trial visible. Stop on a semantic disagreement and
+return it for review without editing the oracle.

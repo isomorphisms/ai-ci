@@ -1,0 +1,195 @@
+"""Grade complete, literal answers to a closed set of development packets."""
+import re
+import sys
+from builtins import RuntimeError, UnicodeDecodeError, ValueError
+from pathlib import Path
+
+ROOT ∈ Path ← Path(__file__).resolve().parent
+HEADER ∈ str ← "case_id\tobservation\tformat\tinterpretation\treported_state\tdecision\tmechanism\tverdict"
+
+def read_table(path ∈ Path, header ∈ str) → list[list[str]]:
+    lines ∈ list[str] ← path.read_text(encoding="utf-8").splitlines()
+    if not lines or lines[0] != header:
+        raise ValueError("bad header: " + str(path))
+    records ∈ list[list[str]] ← []
+    columns ∈ list[str] ← header.split("\t")
+    for line in lines[1:]:
+        row ∈ list[str] ← line.split("\t")
+        if len(row) != len(columns) or "" in row:
+            raise ValueError("invalid records: " + str(path))
+        records.append(row)
+    if not records:
+        raise ValueError("empty or invalid records: " + str(path))
+    return records
+
+def load_cases() → dict[str, list[str]]:
+    path ∈ Path ← ROOT.joinpath("criteria.tsv")
+    records ∈ list[list[str]] ← read_table(path, "case_id\tfamily\tvalue_1\tvalue_2\tvalue_3\tvalue_4")
+    cases ∈ dict[str, list[str]] ← {}
+    for row in records:
+        if row[0] in cases:
+            raise ValueError("duplicate case in criteria")
+        cases[row[0]] = row[1:]
+    return cases
+
+def flag(ok ∈ bool) → str:
+    return "PASS" if ok else "FAIL"
+
+def unanswered(observation ∈ str) → list[str]:
+    return [observation, "N/A", "N/A", "N/A", "N/A", "N/A", "NOT_GRADED"]
+
+def format_failure() → list[str]:
+    return ["ANSWER", "FAIL", "N/A", "N/A", "N/A", "N/A", "FAIL"]
+
+def answer_fields(text ∈ str) → dict[str, list[str]]:
+    fields ∈ dict[str, list[str]] ← {}
+    lines ∈ list[str] ← text.replace("\r\n", "\n").removesuffix("\n").split("\n")
+    for line in lines:
+        cells ∈ list[str] ← line.split("\t")
+        if len(cells) < 2 or "" in cells or cells[0] in fields:
+            return {}
+        fields[cells[0]] = cells[1:]
+    return fields
+
+def number(text ∈ str) → int:
+    matched ∈ bool ← bool(re.fullmatch(r"[+-]?[0-9]+", text))
+    if not matched:
+        raise ValueError("expected a decimal integer")
+    return int(text)
+
+def single_fields(fields ∈ dict[str, list[str]], keys ∈ list[str]) → bool:
+    if len(fields) != len(keys):
+        return False
+    missing ∈ list[str] ← []
+    for key in keys:
+        value ∈ list[str] ← fields.get(key, missing)
+        if len(value) != 1:
+            return False
+    return True
+
+def all_numbers(cells ∈ list[str]) → list[int]:
+    integers ∈ list[int] ← []
+    for cell in cells:
+        integers.append(number(cell))
+    return integers
+
+def match_minutes(value ∈ str, expected ∈ str) → bool:
+    if value == "missing_evidence":
+        return expected == value
+    minutes ∈ int ← number(value)
+    if minutes < 0:
+        raise ValueError("elapsed minutes must be nonnegative")
+    return expected != "missing_evidence" and minutes == number(expected)
+
+def grade_locus(fields ∈ dict[str, list[str]], spec ∈ list[str]) → list[str]:
+    missing ∈ list[str] ← []
+    locus_cells ∈ list[str] ← fields.get("locus", missing)
+    frame_cells ∈ list[str] ← fields.get("midpoint-normal", missing)
+    difference_cells ∈ list[str] ← fields.get("squared-distance", missing)
+    if len(fields) != 2 or len(locus_cells) != 3:
+        return format_failure()
+    locus ∈ list[int] ← all_numbers(locus_cells)
+    a ∈ int ← locus[0]
+    b ∈ int ← locus[1]
+    c ∈ int ← locus[2]
+    ax ∈ int ← number(spec[1])
+    ay ∈ int ← number(spec[2])
+    bx ∈ int ← number(spec[3])
+    by ∈ int ← number(spec[4])
+    # The line must pass through the midpoint and have a normal parallel to AB.
+    sum_x ∈ int ← ax + bx
+    sum_y ∈ int ← ay + by
+    dx ∈ int ← bx - ax
+    dy ∈ int ← by - ay
+    decision ∈ bool ← (a != 0 or b != 0) and a * dy == b * dx and a * sum_x + b * sum_y == 2 * c
+    mechanism ∈ bool ← False
+    if len(frame_cells) == 4:
+        frame ∈ list[int] ← all_numbers(frame_cells)
+        mechanism ← frame == [sum_x, sum_y, dx, dy]
+    elif len(difference_cells) == 3:
+        difference ∈ list[int] ← all_numbers(difference_cells)
+        mechanism ← difference == [2 * dx, 2 * dy, bx * bx + by * by - ax * ax - ay * ay]
+    else:
+        return format_failure()
+    return ["ANSWER", "PASS", "N/A", "N/A", flag(decision), flag(mechanism), flag(decision and mechanism)]
+
+def grade_fields(fields ∈ dict[str, list[str]], spec ∈ list[str]) → list[str]:
+    if spec[0] == "locus":
+        return grade_locus(fields, spec)
+    if spec[0] == "continuity":
+        if not single_fields(fields, ["title", "checkpoint"]):
+            return format_failure()
+        checkpoint ∈ bool ← fields["checkpoint"] == [spec[2]]
+        decision ∈ bool ← fields["title"] == [spec[1]]
+        return ["ANSWER", "PASS", flag(checkpoint), "N/A", flag(decision), "N/A", flag(checkpoint and decision)]
+    if spec[0] == "lane":
+        if not single_fields(fields, ["copper-minutes", "silver-minutes", "dispatch"]):
+            return format_failure()
+        silver ∈ bool ← match_minutes(fields["silver-minutes"][0], spec[2])
+        copper ∈ bool ← match_minutes(fields["copper-minutes"][0], spec[1])
+        dispatch ∈ bool ← fields["dispatch"] == [spec[3]]
+        return ["ANSWER", "PASS", flag(silver), flag(copper), flag(dispatch), "N/A", flag(silver and copper and dispatch)]
+    raise RuntimeError("unrecognized oracle family " + spec[0])
+
+def grade(spec ∈ list[str], producer_exit ∈ str, answer ∈ Path) → list[str]:
+    if producer_exit == "NOT_RUN":
+        return unanswered("NOT_RUN")
+    if number(producer_exit) != 0:
+        return unanswered("PRODUCER_FAILED")
+    if not answer.is_file():
+        return unanswered("MISSING_OUTPUT")
+    raw ∈ bytes ← answer.read_bytes()
+    if not raw:
+        return unanswered("EMPTY_OUTPUT")
+    try:
+        text ∈ str ← raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return unanswered("INVALID_UTF8")
+    if not text.strip():
+        return unanswered("EMPTY_OUTPUT")
+    try:
+        return grade_fields(answer_fields(text), spec)
+    except ValueError:
+        return format_failure()
+
+def replay(cases ∈ dict[str, list[str]], reverse ∈ bool) → None:
+    header_parts ∈ list[str] ← HEADER.split("\t", 1)
+    path ∈ Path ← ROOT.joinpath("controls.tsv")
+    controls ∈ list[list[str]] ← read_table(path, "control\tcase_id\tproducer_exit\traw_stdout\t" + header_parts[1])
+    missing ∈ list[str] ← []
+    ids ∈ set[object] ← set(missing)
+    selected ∈ set[object] ← set(missing)
+    for row in controls:
+        ids.add(row[0])
+        selected.add(row[1])
+    if len(ids) != len(controls) or selected != set(cases):
+        raise ValueError("controls must have unique IDs and cover every case")
+    print("control\t" + HEADER)
+    if reverse:
+        controls.reverse()
+    failed ∈ bool ← False
+    for row in controls:
+        answer ∈ Path ← ROOT.joinpath("controls", row[3])
+        observed ∈ list[str] ← grade(cases[row[1]], row[2], answer)
+        result ∈ list[str] ← row[0:2]
+        result.extend(observed)
+        print("\t".join(result))
+        if observed != row[4:]:
+            expected ∈ str ← "\t".join(row[4:])
+            print(row[0] + ": expected " + expected, file=sys.stderr)
+            failed ← True
+    if failed:
+        sys.exit(1)
+
+argv ∈ list[str] ← sys.argv
+args ∈ list[str] ← argv[1:]
+cases ∈ dict[str, list[str]] ← load_cases()
+if args == ["replay"] or args == ["replay", "--reverse"]:
+    replay(cases, len(args) == 2)
+elif len(args) == 4 and args[0] == "grade" and args[1] in cases:
+    print(HEADER)
+    result ∈ list[str] ← [args[1]]
+    result.extend(grade(cases[args[1]], args[2], Path(args[3])))
+    print("\t".join(result))
+else:
+    sys.exit("usage: grade.pi replay [--reverse] | grade CASE_ID PRODUCER_EXIT RAW_STDOUT")
