@@ -1,0 +1,98 @@
+"""Positive and targeted known-bad archives for the independent ZIP verifier."""
+import copy
+import hashlib
+import json
+import os
+import tempfile
+import warnings
+import zipfile
+import verify
+from builtins import OSError, ValueError, TypeError, KeyError, UserWarning, open, dict
+
+BOOK ∈ dict[str, object] ← {
+    "id": 1, "title": "Sample", "author": "A", "kind": 2,
+    "epub_path": "books/1.txt", "source_uri": None, "source_sha1": None,
+    "chapter": 0, "scroll_y": 0, "char_offset": 5, "content_length": 12,
+    "current_page": 0, "total_pages": 0, "added_ms": 5,
+    "last_read_ms": 10, "total_seconds": 10, "reading_since_ms": 0,
+}
+PAPER ∈ dict[str, object] ← dict(BOOK, id=2, kind=1, epub_path=None, current_page=15, total_pages=200)
+MARK ∈ dict[str, object] ← {"id": 1, "book_id": 1, "chapter": 0, "char_offset": 5,
+                             "page": 0, "label": "mark", "saved_ms": 12}
+SESSION ∈ dict[str, object] ← {"id": 1, "book_id": 1, "started_ms": 10, "ended_ms": 20, "seconds": 10}
+READERA ∈ dict[str, object] ← {"sha1": "ffffffffffffffffffffffffffffffffffffffff", "title": "external",
+                                "filename": "x.txt", "ratio": 0.5, "last_read_ms": 11,
+                                "raw_position": "chapter 1", "imported_ms": 12}
+DATABASE ∈ dict[str, list[dict[str, object]]] ← {
+    "books": [BOOK, PAPER], "bookmarks": [MARK], "sessions": [SESSION], "readera_positions": [READERA],
+}
+
+
+def emit(root ∈ str, name ∈ str) → str:
+    database ∈ dict[str, list[dict[str, object]]] ← copy.deepcopy(DATABASE)
+    if name == "wrong-schema":
+        database["books"][0].pop("char_offset")
+    elif name == "orphan-bookmark":
+        database["bookmarks"][0]["book_id"] ← 99
+    elif name == "orphan-session":
+        database["sessions"][0]["book_id"] ← 99
+    payloads ∈ dict[str, bytes] ← {"database.json": json.dumps(database).encode()}
+    if name != "missing-book":
+        payloads["books/1.txt"] ← b"wrong" if name == "changed-book-bytes" else b"Hello world!"
+    declared ∈ list[dict[str, object]] ← []
+    for member in payloads:
+        payload ∈ bytes ← payloads[member]
+        digest ∈ str ← hashlib.sha256(payload).hexdigest()
+        if name == "changed-book-bytes" and member == "books/1.txt":
+            digest ← "0000000000000000000000000000000000000000000000000000000000000000"
+        declared.append({"name": member, "bytes": len(payload), "sha256": digest})
+    if name == "manifest-omits-entry":
+        declared.pop()
+    version ∈ int ← 99 if name == "unknown-format" else 1
+    magic ∈ str ← verify.MAGIC
+    manifest ∈ dict[str, object] ← {"format": magic, "version": version, "files": declared}
+    filename ∈ str ← os.path.join(root, "backup.zip")
+    with zipfile.ZipFile(filename, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for member in payloads:
+            archive.writestr(member, payloads[member])
+        if name == "unknown-zip-member":
+            archive.writestr("books/../pass.txt", b"attack")
+        archive.writestr("manifest.json", json.dumps(manifest))
+    if name == "duplicate-archive-member":
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            with zipfile.ZipFile(filename, "a") as archive:
+                archive.writestr("database.json", b"bad")
+    elif name == "truncated-archive":
+        with open(filename, "r+b") as archive:
+            archive.seek(-15, os.SEEK_END)
+            archive.truncate()
+    return filename
+
+
+def self_test() → int:
+    expected ∈ dict[str, str] ← {
+        "changed-book-bytes": "digest or length mismatch", "missing-book": "missing/extra imported book bytes",
+        "unknown-zip-member": "unexpected or traversal ZIP member", "manifest-omits-entry": "incomplete manifest",
+        "wrong-schema": "invalid books record shape", "orphan-bookmark": "orphan bookmark/session",
+        "orphan-session": "orphan bookmark/session", "duplicate-archive-member": "duplicate ZIP entry",
+        "truncated-archive": "File is not a zip file", "unknown-format": "unknown format/version",
+    }
+    with tempfile.TemporaryDirectory(prefix="aici-reading-") as directory:
+        good ∈ str ← emit(str(directory), "complete")
+        proof ∈ dict[str, object] ← verify.verify(good)
+        for field in ["book_files", "bookmarks", "sessions", "readera_positions"]:
+            assert proof[field] == 1
+        print("PASS archive/complete")
+    for name in expected:
+        with tempfile.TemporaryDirectory(prefix="aici-reading-") as directory:
+            filename ∈ str ← emit(str(directory), name)
+            rejected ∈ bool ← False
+            try:
+                verify.verify(filename)
+            except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile) as error:
+                assert expected[name] in str(error)
+                rejected ← True
+            assert rejected, "accepted broken archive " + name
+            print("PASS archive/" + name)
+    return len(expected) + 1
