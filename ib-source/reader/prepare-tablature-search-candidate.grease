@@ -1,0 +1,43 @@
+#!/usr/bin/env grease
+# Resolve the exact producer run, then match the installed caller to the
+# independently rebuilt signed x86_64 APK. The ZIP digest comes from Actions.
+set -eu -o pipefail
+if (len(ARGV) !== 1) { exit 2 }
+var evidence = ARGV[0]
+if (len(evidence) === 0 or evidence[0] !== '/') { exit 2 }
+if test -e "$evidence" { exit 2 }
+mkdir -p "$evidence/input"
+var source = 'd620d0686b21814a29089b8e00632d6e2f2ac9dd'
+var run = '48830871626'
+var api = 'repos/dilapidated-shed/tablature/actions'
+var apk_hash = '79583189a743b0639769014ed65eaf58c2c4997602729da4d5b46e34442531ee'
+var started = $(date +%s)
+var deadline = int(started) + 2700
+while true {
+  gh api "$api/runs/$run" > "$evidence/producer.json"
+  jq -e --arg source "$source" '.head_sha==$source and .workflow_id==394179893 and .event=="pull_request" and .path==".github/workflows/idric-chordreader.yml"' "$evidence/producer.json" > /dev/null
+  var status = $(jq -r .status "$evidence/producer.json")
+  if (status === 'completed') {
+    jq -e '.conclusion=="success"' "$evidence/producer.json" > /dev/null
+    break
+  }
+  if (int($(date +%s)) >= deadline) { echo 'FAIL exact Tablature producer exceeded input deadline' >&2; exit 1 }
+  sleep 30
+}
+gh api "$api/runs/$run/artifacts?per_page=100" > "$evidence/artifacts.json"
+jq -e --arg source "$source" '[.artifacts[]|select(.name=="chordreader-development-candidates" and .expired==false and .workflow_run.head_sha==$source)]|if length==1 then .[0] else error("missing or ambiguous Tablature archive") end' "$evidence/artifacts.json" > "$evidence/selected.json"
+var id = $(jq -r .id "$evidence/selected.json")
+var size = $(jq -r .size_in_bytes "$evidence/selected.json")
+var digest = $(jq -r '.digest|sub("^sha256:";"")' "$evidence/selected.json")
+printf '%s\n' "$digest" | rg -q -x '[0-9a-f]{64}'
+gh api "$api/artifacts/$id/zip" > "$evidence/caller.zip"
+test "$(stat -c %s "$evidence/caller.zip")" = "$size"
+printf '%s  %s\n' "$digest" "$evidence/caller.zip" | sha256sum -c -
+unzip -q "$evidence/caller.zip" -d "$evidence/input" android/chordreader-x86_64.apk android/chordreader-x86_64.receipt.tsv
+var receipt = "$evidence/input/android/chordreader-x86_64.receipt.tsv"
+rg -q -x -F "source_commit	$source" "$receipt"
+rg -q -x -F "apk_sha256	$apk_hash" "$receipt"
+rg -q -x -F 'abi	x86_64' "$receipt"
+printf '%s  %s\n' "$apk_hash" "$evidence/input/android/chordreader-x86_64.apk" | sha256sum -c -
+printf 'schema\tchordreader-search-input-v1\nsource\t%s\noriginal_run\t%s\noriginal_artifact\t%s\narchive_sha256\t%s\nx86_64_apk_sha256\t%s\n' \
+  "$source" "$run" "$id" "$digest" "$apk_hash" > "$evidence/input-identity.tsv"

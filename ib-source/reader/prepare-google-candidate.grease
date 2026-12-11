@@ -56,7 +56,7 @@ unzip -q "$evidence/candidate.zip" -d "$evidence/input" \
   'oracles/*.jar' platform-inputs/public-test-keystore platform-inputs/shizuku-official.apk
 test "$(cat "$evidence/input/ib-commit.txt")" = "$source"
 test "$(cat "$evidence/input/native-client/ib-commit.txt")" = "$source"
-test "$(cat "$evidence/input/backend-commit.txt")" = 153e7fc8053ba4072954a5e77d4efa3609d829e4
+test "$(cat "$evidence/input/backend-commit.txt")" = 1f9c30aeb7cc719075ed470b6135c4cc8ce194ca
 test "$(cat "$evidence/input/frontend-commit.txt")" = 740bbf2b1d9e811fd00c719c3473eede17ceea3b
 for field in checked_Activity_platform_worker_DEX_repeat ICK_NDK_application_ELF_three_ABIs_repeat signed_APK_byte_reproduction {
   rg -q -x -F "$field	PASS" "$evidence/input/native-client/reproduction.tsv"
@@ -69,6 +69,9 @@ for name in ib-native-boundary.apk ib-native-uid-bypass.apk ib-native-death-noop
   test "$(printf '%s\n' "$hash" | wc -l)" = 1
   printf '%s  %s\n' "$hash" "$evidence/input/native-client/$name" | sha256sum -c -
 }
+# Independent off-device build of the same source and stable signer.
+printf '%s  %s\n' '24a7e672b463e84211660e4551293debd07b9db30aa59511d77308a287be0099' \
+  "$evidence/input/native-client/ib-native-boundary.apk" | sha256sum -c -
 printf 'schema\tIB-Google-candidate-input-v1\nsource\t%s\nrun\t%s\nartifact\t%s\narchive_bytes\t%s\narchive_sha256\t%s\n' \
   "$source" "$run" "$artifact" "$amount" "$digest" > "$evidence/input-identity.tsv"
 git -C "$acceptance" rev-parse HEAD > "$evidence/observer.commit"
