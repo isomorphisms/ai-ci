@@ -70,7 +70,7 @@ for name in ib-native-boundary.apk ib-native-uid-bypass.apk ib-native-death-noop
   printf '%s  %s\n' "$hash" "$evidence/input/native-client/$name" | sha256sum -c -
 }
 # The qualified source run also publishes this APK in its separate signed-candidate archive.
-printf '%s  %s\n' 'bd5f5d3ea16d54d4225e4b357d3d527e31cca5feaf7048969039b5814d8606e0' \
+printf '%s  %s\n' '3655fa658f7dee8b451be176ce8c6f1ba3a710b0c356d47895681123a770b9ab' \
   "$evidence/input/native-client/ib-native-boundary.apk" | sha256sum -c -
 printf 'schema\tIB-Google-candidate-input-v1\nsource\t%s\nrun\t%s\nartifact\t%s\narchive_bytes\t%s\narchive_sha256\t%s\n' \
   "$source" "$run" "$artifact" "$amount" "$digest" > "$evidence/input-identity.tsv"
