@@ -6,11 +6,11 @@ var evidence = ARGV[0]
 if (len(evidence) === 0 or evidence[0] !== '/') { exit 2 }
 if test -e "$evidence" { exit 2 }
 mkdir -p "$evidence/input"
-var source = 'e6c84d645ad7086a11ae2735258188a49e444d13'
-var run = '41347983217'
+var source = '271f2a37eba2b92f130d24be8fd4b6b66a21a9c8'
+var run = '48843992642'
 var api = 'repos/dilapidated-shed/tablature/actions'
-var apk_hash = '808786b3783a769c1692783efdac14e0d97bb4c3bb71970fee3677c5e247853b'
-var archive_hash = '8bb0f7798d9ba8cdfc7a27d5cbda26d2d3f1b0e9fc35816ac2ae3430c4daee02'
+var apk_hash = '231b033247b7d236abc644d720b791a059135ba12663c24e30fd41a0cb2ac1a6'
+var archive_hash = 'd74f047d1b1dba737a5e9bd7e11a61a23754056a7ffb9dee1906347a8659a60e'
 var started = $(date +%s)
 var deadline = int(started) + 2700
 while true {
