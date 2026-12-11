@@ -1,16 +1,16 @@
 #!/usr/bin/env grease
-# Resolve the exact producer run, then match the installed caller to the
-# independently rebuilt signed x86_64 APK. The ZIP digest comes from Actions.
+# Resolve the declared producer run and verify its immutable archive and signed caller.
 set -eu -o pipefail
 if (len(ARGV) !== 1) { exit 2 }
 var evidence = ARGV[0]
 if (len(evidence) === 0 or evidence[0] !== '/') { exit 2 }
 if test -e "$evidence" { exit 2 }
 mkdir -p "$evidence/input"
-var source = 'd620d0686b21814a29089b8e00632d6e2f2ac9dd'
-var run = '48830871626'
+var source = 'e6c84d645ad7086a11ae2735258188a49e444d13'
+var run = '41347983217'
 var api = 'repos/dilapidated-shed/tablature/actions'
-var apk_hash = '79583189a743b0639769014ed65eaf58c2c4997602729da4d5b46e34442531ee'
+var apk_hash = '808786b3783a769c1692783efdac14e0d97bb4c3bb71970fee3677c5e247853b'
+var archive_hash = '8bb0f7798d9ba8cdfc7a27d5cbda26d2d3f1b0e9fc35816ac2ae3430c4daee02'
 var started = $(date +%s)
 var deadline = int(started) + 2700
 while true {
@@ -30,6 +30,7 @@ var id = $(jq -r .id "$evidence/selected.json")
 var size = $(jq -r .size_in_bytes "$evidence/selected.json")
 var digest = $(jq -r '.digest|sub("^sha256:";"")' "$evidence/selected.json")
 printf '%s\n' "$digest" | rg -q -x '[0-9a-f]{64}'
+test "$digest" = "$archive_hash"
 gh api "$api/artifacts/$id/zip" > "$evidence/caller.zip"
 test "$(stat -c %s "$evidence/caller.zip")" = "$size"
 printf '%s  %s\n' "$digest" "$evidence/caller.zip" | sha256sum -c -

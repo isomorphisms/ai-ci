@@ -102,7 +102,7 @@ var tools = "$sdk/build-tools/35.0.0"
 "$tools/aapt2" dump permissions "$input/native-client/ib-native-boundary.apk" > "$evidence/candidate-permissions.txt"
 rg -q -x -F "uses-permission: name='android.permission.INTERNET'" "$evidence/candidate-permissions.txt"
 var chord_apk = "$chord/input/android/chordreader-x86_64.apk"
-rg -q -x -F 'source	d620d0686b21814a29089b8e00632d6e2f2ac9dd' "$chord/input-identity.tsv"
+rg -q -x -F 'source	e6c84d645ad7086a11ae2735258188a49e444d13' "$chord/input-identity.tsv"
 "$tools/apksigner" verify --verbose --print-certs "$chord_apk" > "$evidence/chord-signer.txt" 2>&1
 rg -q -x -F 'Signer #1 certificate SHA-256 digest: de9b1d47c5a65e6d46a204b79dd9ee566b9d3c9832ba81ebc4213d3392e92ff9' "$evidence/chord-signer.txt"
 "$tools/aapt2" dump badging "$chord_apk" > "$evidence/chord-package.txt"
