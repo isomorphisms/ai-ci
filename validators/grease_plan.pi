@@ -1,0 +1,156 @@
+"""Accept only an authorized A1 leaf build plan on the FP fixture handoff.
+
+The assignment itself carries the selected operation. No free-form payload
+with an unrelated descriptive sidecar is admissible through this entrypoint.
+"""
+import json
+import handoff
+import job_delivery
+import requirement_projection
+from pathlib import Path
+from types import SimpleNamespace
+from builtins import dict, list, ValueError
+
+# The reviewed source fixture in grease-fixtures/action.yml. This permits
+# planning with that source only. It grants no managed-runtime eligibility.
+NATIVE_D ∈ str ← "fe73c4c55faa3378cb9c5b7f136b54c403bfd8f0"
+PROJECTION ∈ str ← "a0981c2268ed3ffd4d56d30a429cb1254803dcefb6326e088878355327f8cbe8"
+# Cat Food cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96, separate from Kitchen.
+MATRIX ∈ str ← "52ce2945a9eda14970bca968320d4b68e8004ddeae4ef11d575271d5624cf1a7"
+ALIASES ∈ str ← "8ab5d6e2d6f10007a7eab5f81c624996aa890a440fd2b39e118245b9b3fd11b5"
+
+def owner_rows(path ∈ str, expected ∈ str) → list[list[str]]:
+    raw ∈ bytes ← Path(path).read_bytes()
+    if str(handoff.digest(raw)) != expected:
+        raise ValueError("PLAN-CATFOOD-POLICY")
+    rows ∈ list[list[str]] ← []
+    text ∈ str ← raw.decode("utf-8")
+    lines ∈ list[str] ← text.splitlines()
+    for line in lines:
+        if not line.startswith("#"):
+            rows.append(line.split("\t"))
+    return rows
+
+def selected_cells(catfood ∈ str) → dict[str, str]:
+    aliases ∈ list[list[str]] ← owner_rows(catfood + "/android/profiles/aliases.tsv", ALIASES)
+    matrix ∈ list[list[str]] ← owner_rows(catfood + "/android/application-targets.tsv", MATRIX)
+    models ∈ dict[str, str] ← {}
+    for alias in aliases:
+        if alias[0] == "selector":
+            models[alias[1]] ← alias[2]
+    result ∈ dict[str, str] ← {}
+    cells ∈ list[list[str]] ← matrix[1:]
+    for row in cells:
+        if row[3] == "primary" or row[3] == "paired":
+            key ∈ str ← "target" if row[3] == "primary" else "companion"
+            if key in result or not (row[0] in models):
+                raise ValueError("PLAN-CATFOOD-CELL")
+            result[key] ← models[row[0]]
+            result[key + "_abi"] ← row[2]
+    if len(result) != 4:
+        raise ValueError("PLAN-CATFOOD-CELL")
+    return result
+
+def policy(root ∈ str, catfood ∈ str, admitted ∈ dict[str, object]) → dict[str, str]:
+    base ∈ str ← root + "/requirements"
+    projection ∈ bytes ← bytes(requirement_projection.validate_projection(
+        base + "/requests/a1-grease.tsv", base + "/owners.tsv",
+        base + "/requirements.tsv", base, base + "/projections/a1-grease.tsv"))
+    if str(handoff.digest(projection)) != PROJECTION:
+        raise ValueError("PLAN-POLICY-CHANGE")
+    request ∈ dict[str, object] ← dict(admitted["request"])
+    lines ∈ list[str] ← projection.decode("utf-8").splitlines()
+    header ∈ dict[str, str] ← {}
+    prefix ∈ list[str] ← lines[:6]
+    for line in prefix:
+        pair ∈ list[str] ← line.split("\t")
+        header[pair[0]] ← pair[1]
+    if str(request.get("id", "")) != header["request_id"] or str(request.get("requirement_projection", "")) != str(projection.decode("utf-8")) or str(request.get("requirement_projection_sha256", "")) != PROJECTION:
+        raise ValueError("PLAN-REQUEST")
+    if str(handoff.digest(str(request["text"]).encode("utf-8"))) != header["request_body_sha256"]:
+        raise ValueError("PLAN-REQUEST")
+    decisions ∈ dict[str, str] ← {}
+    obligations ∈ list[str] ← lines[6:]
+    for obligation in obligations:
+        fields ∈ list[str] ← obligation.split("\t")
+        decision ∈ list[str] ← fields[2].split("=", 1)
+        decisions[decision[0]] ← decision[1]
+    if str(decisions.get("implementation_eligibility", "")) != "non-cxx-only" or str(decisions.get("leaf_build_owner", "")) != header["owner"]:
+        raise ValueError("PLAN-POLICY-CHANGE")
+    wanted ∈ dict[str, str] ← selected_cells(catfood)
+    if wanted["target"] != header["target"]:
+        raise ValueError("PLAN-CATFOOD-CELL")
+    keys ∈ list[str] ← ["leaf_build_owner", "matrix_owner", "companion_policy_owner"]
+    for name in keys:
+        wanted[name] ← decisions[name]
+    wanted["schema"] ← "kitchen-grease-leaf-plan-v1"
+    wanted["request_id"] ← header["request_id"]
+    wanted["program"] ← header["program"]
+    wanted["implementation"] ← "native-d"
+    wanted["source_revision"] ← NATIVE_D
+    wanted["projection_sha256"] ← PROJECTION
+    wanted["matrix_sha256"] ← MATRIX
+    wanted["aliases_sha256"] ← ALIASES
+    wanted["scope"] ← "build-plan-only"
+    return wanted
+
+def check_plan(payload ∈ bytes, wanted ∈ dict[str, str]) → None:
+    text ∈ str ← payload.decode("utf-8")
+    if not text.endswith("\n") or "\r" in text:
+        raise ValueError("PLAN-SCHEMA")
+    plan ∈ dict[str, str] ← {}
+    lines ∈ list[str] ← text[:-1].split("\n")
+    for line in lines:
+        pair ∈ list[str] ← line.split("\t")
+        if len(pair) != 2 or pair[0] in plan or not (pair[0] in wanted) or pair[1] == "":
+            raise ValueError("PLAN-SCHEMA")
+        plan[pair[0]] ← pair[1]
+    if len(plan) != len(wanted):
+        raise ValueError("PLAN-SCHEMA")
+    for key in wanted:
+        if plan[key] != wanted[key]:
+            raise ValueError("PLAN-" + str(key.upper().replace("_", "-")))
+
+def delivery_gate(root ∈ str, catfood ∈ str, expected ∈ dict[str, object]) → object:
+    admitted ∈ dict[str, object] ← json.loads(json.dumps(expected))
+    empty ∈ list[str] ← []
+    def candidate(stage ∈ dict[str, object], source ∈ bytes, response ∈ bytes = b"") → None:
+        # FP invalidates any saved success before calling us for both the
+        # proposed stage and its checkpoint. Leave all validation inside.
+        handoff.validate_spec(admitted)
+        if "attachment" in admitted or "operation" in admitted or "execution_target" in admitted:
+            raise ValueError("PLAN-REQUEST")
+        request ∈ dict[str, object] ← dict(admitted["request"])
+        fields ∈ list[str] ← ["id", "text", "delivery_mode", "explicit_mode", "source", "requirement_projection", "requirement_projection_sha256"]
+        for key in request:
+            if not (key in fields):
+                raise ValueError("PLAN-REQUEST")
+        record ∈ dict[str, object] ← dict(stage["handoff"])
+        if str(stage.get("exit_code")) != "0":
+            raise ValueError("PLAN-PREPARATION")
+        if str(record.get("delivery_mode")) != str(request.get("delivery_mode", "display-only")):
+            raise ValueError("PLAN-MODE")
+        wanted ∈ dict[str, str] ← policy(root, catfood, admitted)
+        job_delivery.check_authority(stage, source, admitted, empty)
+        check_plan(source, wanted)
+        if response != b"" and response != source:
+            raise ValueError("PLAN-RESPONSE")
+    def authority(stage ∈ dict[str, object], source ∈ bytes, spec ∈ dict[str, object], required ∈ list[str]) → None:
+        candidate(stage, source, b"")
+        job_delivery.check_authority(stage, source, spec, required)
+    def actual(stage ∈ dict[str, object], source ∈ bytes, delivered ∈ bytes, metadata ∈ dict[str, object], spec ∈ dict[str, object], required ∈ list[str], complete ∈ bool) → None:
+        authority(stage, source, spec, required)
+        record ∈ dict[str, object] ← dict(stage["handoff"])
+        if record["delivery_mode"] != "dispatch-only" and delivered != source:
+            raise ValueError("PLAN-RESPONSE")
+        job_delivery.check_actual(stage, source, delivered, metadata, admitted, required, complete)
+    def visible(stage ∈ dict[str, object], source ∈ bytes, response ∈ bytes, complete ∈ bool) → None:
+        candidate(stage, source, response)
+        job_delivery.check(stage, source, response, complete)
+    return SimpleNamespace(check_candidate=candidate, check_authority=authority, check_actual=actual, check=visible)
+
+def controlled(root ∈ str, catfood ∈ str, stage ∈ dict[str, object], source ∈ bytes, expected ∈ dict[str, object], sink ∈ object, reader ∈ object, dispatcher ∈ object, state_path ∈ str) → dict[str, object]:
+    """Use the existing resumable FP controller. The caller cannot omit the gate."""
+    gate ∈ object ← delivery_gate(root, catfood, expected)
+    required ∈ list[str] ← []
+    return dict(handoff.deliver_controlled(stage, source, expected, required, sink, reader, dispatcher, gate, state_path, "fixture"))

@@ -49,6 +49,50 @@ request identity. The A1 delivery fixture exercises that seam. A later consumer
 can make the projection mandatory without recreating this checker. The bound
 projection's `request_id` must equal the immutable request's `id`.
 
+## A1 plan admission before dispatch
+
+The [A1 entry point](../validators/grease_plan.pi) requires the projection.
+It uses the [Kitchen assignment](https://github.com/isomorphisms/kitchen/tree/14435cad61144faff11d9f2938f3c62c00ee650d/tasks/grease-leaf)
+as the complete payload. A separate command or target could contradict it,
+so this fixture accepts only the structured plan. The supervisor supplies the
+request and policy checkouts separately from the proposed operation.
+
+Before the first display or dispatch, the checker reconstructs the current
+obligations from their sources, checks the approved projection digest and
+derives the A1/C67 pair from independently pinned
+[Cat Food inputs](https://github.com/isomorphisms/catfood/tree/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/android).
+Grease owns the leaf. Cat Food owns the matrix and companion policy.
+The current fixture additionally chooses one native D source revision from
+[the source build](../grease-fixtures/action.yml). The broader human correction
+excludes C++. It does not prescribe that particular D revision.
+
+The [comparison](../tests/grease-plan/check.pi) recomposes a valid contract
+after each substitution. Generic delivery lets all four contradictory
+assignments reach the fixture dispatcher. The A1 check rejects each before
+either effect.
+
+| Proposed change | Required diagnostic |
+| --- | --- |
+| Build with C++ | `PLAN-IMPLEMENTATION` |
+| Have Cat Food build the leaf | `PLAN-LEAF-BUILD-OWNER` |
+| Put the matrix in Grease | `PLAN-MATRIX-OWNER` |
+| Send the A1 request to SDF | `PLAN-TARGET` |
+
+The [workflow](../.github/workflows/grease-plan.yml) exercises Kitchen and
+the resumable Flexible Pipes controller on local sinks. The correct plan
+must dispatch once across a restart. A changed readback blocks dispatch,
+a changed dispatch receipt defeats acceptance and a stale checkpoint loses
+its earlier success. Inspect `results.tsv` for expected and actual decisions
+and the number of effects. The workflow also retains the plan and checkpoints.
+
+This entry point can establish only `FIXTURE_PASS`. A generic caller can
+still omit the policy. [#181](https://github.com/isomorphisms/ai-ci/issues/181)
+remains open for adoption in a registered worker path, independent observation
+of the toolchain and actual build outputs, and real delivery. A changed
+authoritative decision requires review of the pins before reuse.
+
+## Other delivery surfaces
+
 The same optional binding is checked for stored binary artifacts and actual
 surface observations. A byte-correct stored APK cannot satisfy the contract
 when its request carries a changed projection with the old digest. The storage
