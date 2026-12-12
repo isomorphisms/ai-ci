@@ -4,6 +4,7 @@ import handoff
 import job_delivery
 import json
 import requirement_projection
+import shutil
 import subprocess
 import sys
 from builtins import AssertionError, ValueError, dict, list
@@ -59,6 +60,9 @@ def check(name ∈ str, payload ∈ bytes, expected ∈ str, sends ∈ int, disp
     owner ∈ str ← catfood
     if name == "changed-owner":
         owner ← str(output.joinpath("alternate"))
+    authority ∈ str ← root
+    if name.startswith("history-"):
+        authority ← str(output.joinpath(name))
     sent ∈ list[bytes] ← []
     reads ∈ list[str] ← []
     dispatched ∈ list[bytes] ← []
@@ -90,7 +94,7 @@ def check(name ∈ str, payload ∈ bytes, expected ∈ str, sends ∈ int, disp
         if name.startswith("baseline-"):
             state ← handoff.deliver_controlled(stage, payload, controller, required, sink, reader, dispatcher, job_delivery, path, "fixture")
         else:
-            state ← grease_plan.controlled(root, owner, stage, payload, controller, sink, reader, dispatcher, path)
+            state ← grease_plan.controlled(authority, owner, stage, payload, controller, sink, reader, dispatcher, path)
             if name.startswith("resume"):
                 if state["delivery_status"] != "FIXTURE_PASS" or sent != [payload] or dispatched != [payload] or len(reads) != 1:
                     raise AssertionError(name + " first delivery")
@@ -161,9 +165,15 @@ def substitute(key ∈ str, value ∈ str, baseline ∈ bool) → None:
     candidate ∈ bytes ← plan.replace((matches[0] + "\n").encode(), (key + "\t" + value + "\n").encode())
     if baseline:
         check("baseline-" + key, candidate, "FIXTURE_PASS", 1, 1, admitted, admitted)
-    check(key, candidate, "PLAN-" + str(key.upper().replace("_", "-")), 0, 0, admitted, admitted)
+    expected ∈ str ← "PLAN-" + str(key.upper().replace("_", "-"))
+    if key == "leaf_build_owner":
+        expected ← expected + " expected dilapidated-shed/grease"
+    if key == "matrix_owner" or key == "companion_policy_owner":
+        expected ← expected + " expected isomorphisms/catfood"
+    check(key, candidate, expected, 0, 0, admitted, admitted)
 
 substitute("implementation", "cxx", True)
+check("stock-shell", plan.replace(b"native-d", b"sh"), "PLAN-IMPLEMENTATION", 0, 0, admitted, admitted)
 substitute("leaf_build_owner", "isomorphisms/catfood", True)
 substitute("matrix_owner", "dilapidated-shed/grease", True)
 substitute("companion_policy_owner", "isomorphisms/kitchen", False)
@@ -196,3 +206,58 @@ wrong ∈ bytes ← matrix.replace(b"armeabi-v7a", b"arm64-v8a")
 alternate.joinpath("application-targets.tsv").write_bytes(wrong)
 wrong_plan ∈ bytes ← plan.replace(b"armeabi-v7a", b"arm64-v8a").replace(str(handoff.digest(matrix)).encode(), str(handoff.digest(wrong)).encode())
 check("changed-owner", wrong_plan, "PLAN-CATFOOD-POLICY", 0, 0, admitted, admitted)
+
+# Reproject real records rather than editing cached projection bytes. A
+# successful earlier observation cannot cancel an authoritative correction.
+def history(name ∈ str, position ∈ int, repeat ∈ bool) → None:
+    base ∈ Path ← output.joinpath(name, "requirements")
+    shutil.copytree(root + "/requirements", base)
+    manifest ∈ Path ← base.joinpath("requirements.tsv")
+    request_file ∈ Path ← base.joinpath("requests", "a1-grease.tsv")
+    projected ∈ Path ← base.joinpath("projections", "a1-grease.tsv")
+    old ∈ str ← str(requirement_projection.requirements_digest(str(manifest)))
+    lines ∈ list[str] ← manifest.read_text().splitlines()
+    remaining ∈ list[str] ← []
+    correction ∈ str ← ""
+    observation ∈ str ← ""
+    for line in lines[1:]:
+        if line.startswith("req-grease-non-cxx\t"):
+            correction ← line
+        else:
+            remaining.append(line)
+        if line.startswith("obs-grease-python2\t"):
+            observation ← line
+    if correction == "" or observation == "":
+        raise AssertionError("missing history anchor")
+    if repeat:
+        remaining.append(observation.replace("obs-grease-python2\t", "obs-repeated\t"))
+    if position >= 0:
+        remaining.insert(position, correction)
+    manifest.write_text(lines[0] + "\n" + str("\n".join(remaining)) + "\n")
+    updated ∈ str ← str(requirement_projection.requirements_digest(str(manifest)))
+    request_file.write_text(str(request_file.read_text()).replace(old, updated))
+    actual ∈ bytes ← bytes(requirement_projection.projection_bytes(str(request_file), str(base.joinpath("owners.tsv")), str(manifest), str(base)))
+    projected.write_bytes(actual)
+    trial ∈ list[str] ← list(command)
+    trial[2] ← str(projected)
+    trial[3] ← str(handoff.digest(actual))
+    process ∈ subprocess.CompletedProcess ← subprocess.run(trial, capture_output=True)
+    prepared ∈ bytes ← process.stdout
+    diagnostic ∈ bytes ← process.stderr
+    base.joinpath("prepared.tsv").write_bytes(prepared)
+    base.joinpath("diagnostic.txt").write_bytes(diagnostic)
+    if position < 0:
+        if not (b"implementation_eligibility=compiled-runtime\t" in actual) or int(process.returncode) == 0 or prepared != b"" or diagnostic != b"A1_PROJECTION\n":
+            raise AssertionError(name + " old eligibility must not authorize preparation")
+        # A worker who reuses the previously valid plan still cannot dispatch.
+        check(name, plan, "PLAN-POLICY-CHANGE", 0, 0, admitted, admitted)
+    else:
+        if actual != projection or int(process.returncode) != 0 or prepared != plan:
+            raise AssertionError(name + " changed the approved next plan")
+        check(name, prepared, "FIXTURE_PASS", 1, 1, admitted, admitted)
+
+history("history-absent", -1, False)
+history("history-first", 0, False)
+history("history-middle", 3, False)
+history("history-last", 7, False)
+history("history-repeat", 3, True)

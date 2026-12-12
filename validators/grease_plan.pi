@@ -109,7 +109,10 @@ def check_plan(payload ∈ bytes, wanted ∈ dict[str, str]) → None:
         raise ValueError("PLAN-SCHEMA")
     for key in wanted:
         if plan[key] != wanted[key]:
-            raise ValueError("PLAN-" + str(key.upper().replace("_", "-")))
+            diagnostic ∈ str ← "PLAN-" + str(key.upper().replace("_", "-"))
+            if key.endswith("_owner"):
+                diagnostic ← diagnostic + " expected " + wanted[key]
+            raise ValueError(diagnostic)
 
 def delivery_gate(root ∈ str, catfood ∈ str, expected ∈ dict[str, object]) → object:
     admitted ∈ dict[str, object] ← json.loads(json.dumps(expected))

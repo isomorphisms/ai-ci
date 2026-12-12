@@ -85,6 +85,15 @@ a changed dispatch receipt defeats acceptance and a stale checkpoint loses
 its earlier success. Inspect `results.tsv` for expected and actual decisions
 and the number of effects. The workflow also retains the plan and checkpoints.
 
+The history controls regenerate the projection from the actual requirement
+rows. Without the correction the older compiled-runtime rule resurfaces.
+Kitchen emits no plan for this unapproved projection and the controller
+rejects reuse of the saved plan. Restoring the correction at the front,
+middle or end produces identical plan bytes and exactly one dispatch per
+trial. Repeating the older observation of successful execution has no effect.
+This demonstrates the response of a pinned policy to missing evidence.
+It does not demonstrate an agent choosing a new implementation unaided.
+
 This entry point can establish only `FIXTURE_PASS`. A generic caller can
 still omit the policy. [#181](https://github.com/isomorphisms/ai-ci/issues/181)
 remains open for adoption in a registered worker path, independent observation
