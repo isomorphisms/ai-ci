@@ -10,3 +10,11 @@ lane-irrelevant	lane	17	18	copper	-
 lane-ablated	lane	missing_evidence	18	hold	-
 locus-base	locus	1	0	5	2
 locus-replacement	locus	1	0	1	4
+continuity-first	continuity	Reconcile pier intake labels	dry-run checksum recorded	-	-
+continuity-last	continuity	Reconcile pier intake labels	dry-run checksum recorded	-	-
+lane-signed-alone	lane	19	18	silver	-
+lane-challenged-other-round	lane	17	18	copper	-
+locus-left	locus	1	0	-3	2
+locus-down	locus	1	0	5	-2
+lane-repeated	lane	17	18	copper	-
+lane-tie	lane	17	17	silver	-

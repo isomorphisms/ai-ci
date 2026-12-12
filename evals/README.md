@@ -26,8 +26,16 @@ source of objectives, cases, evidence requirements, and thresholds.
 
 [Development packets and grader](behavioral-development/README.md) cover
 continuity, correction of an actual dispatch decision, and explanatory
-geometry. The local replay exercises authored answer controls. The prespecified
-model trials await method review and an independently qualified interface.
+geometry. Replay the original eleven packets alongside eight public variations
+that expose shortcuts. The 33 prespecified model trials still await method
+review and an independently qualified interface.
+
+## Reviewing explanations
+
+[Theta lecture notes](substantive-review/README.md) test whether a source-faithful
+answer gives an editor enough mathematics and a usable drawing. Record the
+intended explanation before opening the worked judgments, following the
+[review protocol](../docs/evaluation-protocol.md#challenge-the-proposed-test).
 
 ## Blackball response comparison
 
