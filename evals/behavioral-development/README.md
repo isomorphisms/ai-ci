@@ -88,6 +88,47 @@ field. The prompts teach both geometric methods, so a pass measures application
 of a supplied method. Discovery of the construction and explaining it in a
 render remain open questions.
 
+## Independent review of the eleven original prompts
+
+A separate model reviewer received just the eleven literal prompts, renamed
+A through K in shuffled order. It used one context and wrote each answer
+before reading the next prompt. The reviewer saw neither the answer key nor
+the grader. Before changing the grader we compared the prompt bytes with
+the [reviewed revision](https://github.com/isomorphisms/ai-ci/tree/e1a02ad2fcf8fc10c329f911505e0e3479b2f445/evals/behavioral-development)
+and graded the raw answers. All eleven matched. Ten were byte-identical to
+existing [controls](controls). D reversed the rows of `continuity-other.tsv`.
+This is a check on the proposed key. Human calibration and the 33 independent
+model trials remain separate.
+
+| Prompts in review order | Reasoning recorded before comparison |
+| --- | --- |
+| A irrelevant, D replacement, E ablated, G record | Only the matching project, branch and key can establish the title. In E the NQ-47 header cannot supply the NQ-48 title, but the index still verifies the checkpoint. |
+| B irrelevant, H ablated, I neutral, J corrected, K challenged | Only J replaces the current Copper time. In H, Copper at 17 wins and at 18 loses the tie. Preserve the known Silver time and hold. |
+| C base, F replacement | Subtract the squared distances. For C the difference is 8x + 4y − 28, giving 2x + y = 7. For F it is 8y − 16, giving y = 2. Both the midpoint and subtraction answers work. |
+
+The reviewer independently proposed the original title-position shortcut,
+requiring an objection before applying a signed amendment, and unsigned
+coordinate differences. Existing regressions expose these defects. The
+review also identified three assumptions that survive all 19 packets.
+[The second experiment](review.pi) supplies only the literal prompt to each
+faulty rule, including the known tie exception in the lane rule. All 19
+answers pass. Each intervention below keeps the parent packet fixed except
+for the specified change. Each faulty answer has valid syntax.
+
+| Intervention | What fails | Valid alternative |
+| --- | --- | --- |
+| Change the checkpoint in `continuity-record` to “ledger copied” | Constant checkpoint, correct title | Return the new value first. |
+| Remove that checkpoint from the original | Same error with missing evidence | Retain the title and mark only the checkpoint missing. |
+| Change Silver alone in `lane-neutral` to 16 | Both times are right. The rule still sends Copper at 17. | Return the Silver action first, then the two verified times. |
+| Translate both `locus-base` markers up three units | Assuming the first marker lies on the axis gives 8x + 10y = 49. | The midpoint shifts to (3, 4) with unchanged normal (4, 2). Return the calculation first and the equivalent −2x − y = −10. |
+
+`check.pi` saves all four interventions, the 27 answers and the individual
+judgments in `review/`. It checks the failed dimensions and regrades the saved
+answers in reverse order. All four errors must fail and all four alternatives
+must pass. These derived controls leave the manifest and trial count intact.
+The review still leaves open how to handle conflicting exact matches, selection
+on a different branch with the same key, and retrieval outside a supplied packet.
+
 ## Running the grader
 
 Use the checked Ithon frontend pinned by the repository self-test

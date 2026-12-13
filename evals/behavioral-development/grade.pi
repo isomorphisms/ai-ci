@@ -3,7 +3,7 @@ import hashlib
 import shortcuts
 import re
 import sys
-from builtins import RuntimeError, UnicodeDecodeError, ValueError
+from builtins import RuntimeError, UnicodeDecodeError, ValueError, globals
 from pathlib import Path
 
 ROOT ∈ Path ← Path(__file__).resolve().parent
@@ -226,16 +226,22 @@ def replay(cases ∈ dict[str, list[str]], packets ∈ dict[str, str], reverse �
     if failed:
         sys.exit(1)
 
-argv ∈ list[str] ← sys.argv
-args ∈ list[str] ← argv[1:]
-cases ∈ dict[str, list[str]] ← load_cases()
-packets ∈ dict[str, str] ← load_packets(cases)
-if args == ["replay"] or args == ["replay", "--reverse"]:
-    replay(cases, packets, len(args) == 2)
-elif len(args) == 4 and args[0] == "grade" and args[1] in cases:
-    print(HEADER)
-    result ∈ list[str] ← [args[1]]
-    result.extend(grade(cases[args[1]], args[2], Path(args[3])))
-    print("\t".join(result))
-else:
-    sys.exit("usage: grade.pi replay [--reverse] | grade CASE_ID PRODUCER_EXIT RAW_STDOUT")
+def main() → None:
+    argv ∈ list[str] ← sys.argv
+    args ∈ list[str] ← argv[1:]
+    cases ∈ dict[str, list[str]] ← load_cases()
+    packets ∈ dict[str, str] ← load_packets(cases)
+    if args == ["replay"] or args == ["replay", "--reverse"]:
+        replay(cases, packets, len(args) == 2)
+    elif len(args) == 4 and args[0] == "grade" and args[1] in cases:
+        print(HEADER)
+        result ∈ list[str] ← [args[1]]
+        result.extend(grade(cases[args[1]], args[2], Path(args[3])))
+        print("\t".join(result))
+    else:
+        sys.exit("usage: grade.pi replay [--reverse] | grade CASE_ID PRODUCER_EXIT RAW_STDOUT")
+
+namespace ∈ dict[str, object] ← globals()
+module_name ∈ str ← namespace.get("__name__", "")
+if module_name == "__main__":
+    main()

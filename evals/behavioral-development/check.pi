@@ -2,6 +2,7 @@
 from builtins import AssertionError, list
 from pathlib import Path
 import shutil
+import review
 import subprocess
 import sys
 
@@ -77,4 +78,5 @@ for omitted in ["valid-lane-repeated", "shortcut-lane-repeated"]:
 controls.write_text(str("\n".join(rows)) + "\n")
 if replay(copy, "restored", empty, "") != forward:
     raise AssertionError("restored fixture disagreed")
+review.run(output)
 print("PASS 60 controls per order, 11 original shortcut matches, 8 rejected shortcuts, model trials 0")
