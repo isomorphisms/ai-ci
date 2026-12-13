@@ -299,6 +299,7 @@ isomorphisms/ib	main	src/IB/History.idric	follow	program	Keep the IB Idriç sour
 isomorphisms/ib	main	src/IB/Index.idric	follow	program	Keep the IB Idriç source valid under language changes.
 isomorphisms/ib	main	src/IB/Information.idric	follow	program	Keep the IB Idriç source valid under language changes.
 isomorphisms/ib	main	src/IB/Inspect.idric	follow	program	Keep the IB Idriç source valid under language changes.
+isomorphisms/ib	main	src/IB/LocalPageScript.idric	review-only	source-awaiting-owner-review	December 8, 2026 discovery. Review the inline page script consumer and its Fieldmouse dependency before assigning migration or execution obligations.
 isomorphisms/ib	main	src/IB/LongViewTask.idric	follow	program	Keep the IB Idriç source valid under language changes.
 isomorphisms/ib	main	src/IB/Occurrence.idric	follow	program	Keep the IB Idriç source valid under language changes.
 isomorphisms/ib	main	src/IB/PaintBudget.idric	follow	program	Keep the renderer-neutral typed paint-budget selection current.
