@@ -43,10 +43,13 @@ namespaces, actual resumed Activities, a charcoal root pixel and light ink
 inside the application canvas, excluding system-bar icons. This rejects a blank
 launch window without pretending to read sensor values or establish accuracy.
 
-The shared bootstrap stages the published portable `bin/grease` launcher with
-SHA256 `37088097c36a2f82cf45aaea9392e4a4cf16155fecb9da87d08a9c7fb4d92e4a`
-beside the unchanged qualified host engine. Consumer checks invoke that canonical
-entrypoint; the underlying engine name remains package material. GitHub's fixed
-composite-step interpreter is used only for these fixed bootstrap commands.
-The canonical entrypoint locally passes frame positive/white rejection,
-native/XML token mutations and the exact integer Idriç contrast replay.
+The Pasteboard, Chord Changes and instrument launch checks use the same
+source-built Grease as the lifecycle observer. Before each launch on a fresh
+emulator, `admit-system-mode.grease` checks the service reply and the active
+resource configuration. The night pass requires both `Night mode: yes` and
+`-night`. A second daytime capture cannot establish night coverage. The
+observer checks the return to day mode before writing the final receipt.
+Use the `no.system-mode`, `yes.system-mode` and `restored.system-mode`
+directories to distinguish a failed mode change from an application defect.
+The runtime record is uploaded separately. A new run still needs all signed
+APK inputs at their recorded digests.

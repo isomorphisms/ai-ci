@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - charcoal/observe-pasteboard.grease
+      - charcoal/admit-system-mode.grease
+      - .github/actions/android-observer-grease/action.yml
       - charcoal/check-frame.grease
       - .github/workflows/charcoal-pasteboard.yml
   workflow_dispatch:
@@ -49,9 +51,6 @@ jobs:
             artifact: 13382136270
             apk: android/chordreader-x86_64.apk
             sha256: 73a56704f96fe967c623d2d73d0b5199b668ab5037ff2063328a8505d6205eb1
-    env:
-      ASAN_OPTIONS: detect_leaks=0
-      CHARCOAL_GREASE: ${{ github.workspace }}/grease/bin/grease
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -66,17 +65,9 @@ jobs:
           github-token: ${{ github.token }}
           path: candidate
       - run: echo '${{ matrix.sha256 }}  candidate/${{ matrix.apk }}' | sha256sum -c -
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          repository: dilapidated-shed/grease
-          run-id: 41253994123
-          artifact-ids: 13062637698
-          merge-multiple: true
-          github-token: ${{ github.token }}
-          path: grease
-      - name: Stage canonical Grease launcher and unchanged host engine
-        uses: ./.github/actions/charcoal-grease
-      - run: sudo sysctl vm.mmap_rnd_bits=28
+      - uses: ./.github/actions/android-observer-grease
+      - name: Bind the source-built observer runtime
+        run: printf 'CHARCOAL_GREASE=%s\n' "$GREASE" >> "$GITHUB_ENV"
       - run: sudo apt-get update
       - run: sudo apt-get install --no-install-recommends -y ripgrep ffmpeg
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -104,4 +95,10 @@ jobs:
         with:
           name: charcoal-${{ matrix.profile }}-API${{ matrix.api }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: ${{ runner.temp }}/charcoal-native
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: charcoal-runtime-${{ matrix.profile }}-API${{ matrix.api }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/android-observer-grease/
           if-no-files-found: warn
