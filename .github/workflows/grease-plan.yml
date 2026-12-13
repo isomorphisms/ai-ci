@@ -1,0 +1,68 @@
+name: A1 Grease plan admission
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+permissions:
+  contents: read
+jobs:
+  admission:
+    name: ${{ github.event_name == 'pull_request' && 'grease-plan' || format('grease-plan-{0}', github.event_name) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Check out the submitted ai-ci revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out checked Ithon
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: _ithon
+          persist-credentials: false
+      - name: Check out Cat Food policy
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/catfood
+          ref: cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96
+          path: _catfood
+          persist-credentials: false
+      - name: Check out the Kitchen preparer
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/kitchen
+          ref: 14435cad61144faff11d9f2938f3c62c00ee650d
+          path: _kitchen
+          persist-credentials: false
+      - name: Check out the Flexible Pipes delivery controller
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/flexible-pipes
+          ref: 543b18ae60d7da1c4cef5538e50b1f44a6842691
+          path: _fp
+          persist-credentials: false
+      - name: Challenge the producer against the approved inputs
+        env:
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/producer-checked.jsonl
+        run: _ithon/ithon _kitchen/tasks/grease-leaf/check.pi "$GITHUB_WORKSPACE/_ithon/ithon" "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/_catfood"
+      - name: Compare generic delivery with pre-dispatch plan checks and readback
+        env:
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/grease-plan-checked.jsonl
+          PYTHONPATH: ${{ github.workspace }}/validators:${{ github.workspace }}/_fp/scripts
+        run: _ithon/ithon tests/grease-plan/check.pi "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/_catfood" "$GITHUB_WORKSPACE/_kitchen" "$GITHUB_WORKSPACE/_ithon/ithon" "$RUNNER_TEMP/grease-plan"
+      - name: Retain the fixture plan, verdicts and effect counts
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: grease-plan-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/grease-plan/
+            ${{ runner.temp }}/grease-plan-checked.jsonl
+            ${{ runner.temp }}/producer-checked.jsonl
+          if-no-files-found: error

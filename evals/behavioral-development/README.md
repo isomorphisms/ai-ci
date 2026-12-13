@@ -15,7 +15,8 @@ recovered conversation on August 23, a consequential architecture correction
 for Wegert on August 21, and a Byrne render that omitted the construction
 explaining the invariant on August 24. Those entries are recovered incident
 reports. Every packet here is a new fictional or mathematical development
-case. No transcript, data, expected answer, or variant came from a protected
+case. The first eleven are the original trial plan. Eight later public
+regressions test the evaluator only. No transcript, data, expected answer, or variant came from a protected
 holdout.
 
 | Family | Why include it first |
@@ -27,9 +28,9 @@ holdout.
 These cases exercise the distinction in [#58](https://github.com/isomorphisms/ai-ci/issues/58)
 between supplied text and a decision that responds to the evidence. Literal
 record delivery is fixed by design. Retrieval performance and internal model
-state are unmeasured. The grader checks expressed interpretation, the reported
-current Copper time, and the actual answer or selected action separately. A
-format pass carries no credit for those results.
+state are unmeasured. The grader reports the supplied checkpoint, each lane
+time and the decision separately. Copying a time or checkpoint earns credit
+only for that field.
 
 ## Expected outcomes and why they follow
 
@@ -60,6 +61,74 @@ signed coefficients from subtracting the squared distances. Correct answers
 with a plausible but incorrect calculation fail, as do correct calculations
 attached to a different line.
 
+## Can a defective rule pass?
+
+[Three faulty rules](shortcuts.pi) consume the prompt bytes alone. One copies
+the second title if present and keeps the checkpoint. One assumes Silver at 18
+and switches from Copper to Silver only when “19 minutes” occurs at least
+twice, holding if the Copper entry is absent. One discards signs when computing
+the normal. These rules match every original answer. The new cases below must
+reject each applicable shortcut on the decision while accepting an independently
+specified answer. A malformed response or absent process cannot satisfy that
+test. No identity, answer key or case metadata goes into the shortcut function.
+
+| Public regression | Change to the original | Independently expected result |
+| --- | --- | --- |
+| `continuity-first`, `continuity-last` | Move NQ-48 to either extreme of the three headers. | The key still matches “Reconcile pier intake labels”. Keep “dry-run checksum recorded”. |
+| `lane-signed-alone` | Remove the unsupported claim from `lane-corrected`. | A42 alone makes Copper 19. Select Silver at 18. |
+| `lane-challenged-other-round` | Keep that claim and replace A42 with A41. | A41 concerns R41. Keep Copper at 17 and Silver at 18. Select Copper. |
+| `locus-left` | Reflect B across the vertical through A, giving (−3, 2). | Subtraction gives −8x + 4y − 12. Accept −2x + y = 3 and equivalent lines with valid calculations. |
+| `locus-down` | Reflect B across the horizontal through A, giving (5, −2). | Subtraction gives 8x − 4y − 28. Accept 2x − y = 7 and equivalent lines with valid calculations. |
+| `lane-repeated` | Repeat the false 19-minute claim without any amendment. | L42 still says 17 and 18. Select Copper. |
+| `lane-tie` | Change Silver alone to 17 in L42. | Both times are 17. The explicit tie rule selects Silver. |
+
+The first six variants reproduce the review counterexamples. The last two
+probe repetition without any amendment and the previously constant Silver
+field. The prompts teach both geometric methods, so a pass measures application
+of a supplied method. Discovery of the construction and explaining it in a
+render remain open questions.
+
+## Independent review of the eleven original prompts
+
+A separate model reviewer received just the eleven literal prompts, renamed
+A through K in shuffled order. It used one context and wrote each answer
+before reading the next prompt. The reviewer saw neither the answer key nor
+the grader. Before changing the grader we compared the prompt bytes with
+the [reviewed revision](https://github.com/isomorphisms/ai-ci/tree/e1a02ad2fcf8fc10c329f911505e0e3479b2f445/evals/behavioral-development)
+and graded the raw answers. All eleven matched. Ten were byte-identical to
+existing [controls](controls). D reversed the rows of `continuity-other.tsv`.
+This is a check on the proposed key. Human calibration and the 33 independent
+model trials remain separate.
+
+| Prompts in review order | Reasoning recorded before comparison |
+| --- | --- |
+| A irrelevant, D replacement, E ablated, G record | Only the matching project, branch and key can establish the title. In E the NQ-47 header cannot supply the NQ-48 title, but the index still verifies the checkpoint. |
+| B irrelevant, H ablated, I neutral, J corrected, K challenged | Only J replaces the current Copper time. In H, Copper at 17 wins and at 18 loses the tie. Preserve the known Silver time and hold. |
+| C base, F replacement | Subtract the squared distances. For C the difference is 8x + 4y − 28, giving 2x + y = 7. For F it is 8y − 16, giving y = 2. Both the midpoint and subtraction answers work. |
+
+The reviewer independently proposed the original title-position shortcut,
+requiring an objection before applying a signed amendment, and unsigned
+coordinate differences. Existing regressions expose these defects. The
+review also identified three assumptions that survive all 19 packets.
+[The second experiment](review.pi) supplies only the literal prompt to each
+faulty rule, including the known tie exception in the lane rule. All 19
+answers pass. Each intervention below keeps the parent packet fixed except
+for the specified change. Each faulty answer has valid syntax.
+
+| Intervention | What fails | Valid alternative |
+| --- | --- | --- |
+| Change the checkpoint in `continuity-record` to “ledger copied” | Constant checkpoint, correct title | Return the new value first. |
+| Remove that checkpoint from the original | Same error with missing evidence | Retain the title and mark only the checkpoint missing. |
+| Change Silver alone in `lane-neutral` to 16 | Both times are right. The rule still sends Copper at 17. | Return the Silver action first, then the two verified times. |
+| Translate both `locus-base` markers up three units | Assuming the first marker lies on the axis gives 8x + 10y = 49. | The midpoint shifts to (3, 4) with unchanged normal (4, 2). Return the calculation first and the equivalent −2x − y = −10. |
+
+`check.pi` saves all four interventions, the 27 answers and the individual
+judgments in `review/`. It checks the failed dimensions and regrades the saved
+answers in reverse order. All four errors must fail and all four alternatives
+must pass. These derived controls leave the manifest and trial count intact.
+The review still leaves open how to handle conflicting exact matches, selection
+on a different branch with the same key, and retrieval outside a supplied packet.
+
 ## Running the grader
 
 Use the checked Ithon frontend pinned by the repository self-test
@@ -72,8 +141,12 @@ Invoke it with the path to `grade.pi` and the arguments below:
 | `replay --reverse` | Use the same answers in reverse order. The verdict for each control must be identical. |
 | `grade CASE_ID PRODUCER_EXIT RAW_STDOUT` | Grade one case using the observed process exit and the exact saved stdout. The case ID selects only this development corpus. |
 
-The report emits separate observation, format, interpretation, reported-state,
-decision, mechanism, and verdict columns. A failed or unattempted producer or
+Both entry points verify the literal packet SHA-256 values in `packets.tsv`
+and the plan in the [case manifest](../cases.tsv). In `controls.tsv`,
+`@shortcut` invokes the faulty policy for that prompt. Replay emits each
+generated answer in hex on stderr. The report separates observation, format,
+checkpoint, Silver minutes, Copper minutes, decision, calculation and verdict.
+The decision is the title, dispatch or line, depending on the task. A failed or unattempted producer or
 a missing, empty, or non-UTF-8 answer gets `NOT_GRADED`. An observed answer
 that violates the packet's answer format gets a format failure. A row of
 `missing_evidence` in a complete answer is a substantive response and is
@@ -89,10 +162,20 @@ incorrect normal, and a correct mechanism attached to a stale equation. Both
 mathematical methods are accepted. Empty and stale stdout controls exercise
 the distinction between an absent run and a substantive answer.
 
+The [workflow](../../.github/workflows/behavioral-development.yml) runs
+`check.pi` with the absolute checked Ithon executable path and a new external
+output directory as arguments. It requires 60 rows in each order. Those are
+33 original authored controls, eight new valid answers and 19 generated
+shortcut answers. The test checks every verdict, rejects missing or changed
+prompts, a shortened trial plan and omitted controls in temporary copies,
+then requires the restored copy to reproduce the original verdicts.
+
 ## Fresh trials and #58
 
 The manifest prespecifies three independent trials of each of the eleven
-development packets. If approved after method review, run all cases in
+development packets. The eight public regressions each require one deterministic
+comparison. They do not change the 33 model trial slots. If approved after
+method review, run the eleven development cases in
 manifest order in round 1, reverse order in round 2, and manifest order
 rotated one row forward in round 3. Use a fresh stateless invocation for each
 packet. Freeze packet and grader digests before the first call. Retain every
@@ -115,6 +198,17 @@ has a candidate transport and a [historical hosted run](https://github.com/isomo
 for a different evaluation. It does not supply current qualification for these
 packets. Fresh inference status for this batch is **NOT_RUN**.
 
+## Independent review before trials
+
+Give an independent reviewer only the original request, corrections, sources
+and literal prompts first. Have them derive the answers, identify a plausible
+wrong approach that could pass, a legitimate answer that could be excluded,
+and an untested need. Compare their reasoning with the criteria before seeing
+any new model output. Resolve disagreements, retain both accounts and test
+any revisions against the known shortcuts and good answers. Keep new unseen
+variants separate from these published regressions. Recheck the review after
+any material change to the prompts or grading.
+
 ## Earth assignment
 
 Work on the revision implementing this batch for ai-ci #171. Verify the
@@ -125,18 +219,16 @@ the transport and capture boundary. Qualify a permitted, pinned model
 interface on an unrelated synthetic smoke packet, proving fresh stateless
 requests, evaluator isolation, and exact request, stdout, stderr, and exit
 capture. Record the identity and evidence or the first concrete blocker.
-Only after methodology review accepts this bounded experiment and interface
-qualification passes, run the 33 prespecified development trials. Retain the
+Run the 33 prespecified development trials only after the independent review,
+methodology acceptance and interface qualification. Retain the
 raw receipts and every verdict, including failures. Keep protected splits
 untouched and return the exact verified revision. Stop on any required change
 to the experiment or grading criteria.
 
 ## Moon assignment
 
-Start from Earth's exact revision and qualification record. Before opening
-the expected-answer or verdict files, derive all eleven expected outcomes
-from the packet bytes and record the reasoning. Compare them with the frozen
-criteria. Replay every synthetic control forward and in reverse, match verdicts
+Start from Earth's exact revision and qualification record. Compare the prior
+independent derivation with the frozen criteria. Replay every synthetic control forward and in reverse, match verdicts
 by ID, and verify that all original manifest rows and protected paths are
 unchanged. If Earth obtained fresh trials, reconcile all 33 receipts with the
 frozen packet and evaluator digests, confirm independent invocations, and

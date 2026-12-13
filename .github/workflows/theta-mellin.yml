@@ -1,0 +1,61 @@
+name: Theta Mellin curve and scale
+on:
+  pull_request:
+    paths:
+      - .github/workflows/theta-mellin.yml
+      - video/mellin.pi
+      - video/test-mellin.pi
+      - video/mellin.md
+      - video/action.yml
+      - src/aici_video.c
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  comparison:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out the submitted revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out the retained consumer episode
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphismes/yt-shorts
+          ref: f680838bc4016ac3f7a9e1c65f2f4c4cc7216b66
+          path: _episode
+          persist-credentials: false
+      - name: Check out checked Ithon
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: 74ab6d6044b07b76a910978437a34a6b5ac6acda
+          path: _ithon
+          persist-credentials: false
+      - name: Install the media probes
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Compile the original comparison with ICK and verify the source MP4
+        uses: isomorphisms/ai-ci/video@3fba9b5c742377e82ba95d14a5e1181a3d0ac0fe
+        with:
+          contract: _episode/theta/mellin-scaling/video.contract.tsv
+          root: _episode/theta/mellin-scaling
+      - name: Compare verdicts for the same original and altered encodings
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/mellin-checked.jsonl
+        run: _ithon/ithon video/test-mellin.pi "$GITHUB_WORKSPACE/_ithon/ithon" "$GITHUB_WORKSPACE/_episode/theta/mellin-scaling" "$RUNNER_TEMP/mellin" "$RUNNER_TEMP/aici-video"
+      - name: Keep measured widths, diagnostics and verdicts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: mellin-comparison-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/mellin/*.tsv
+            ${{ runner.temp }}/mellin/*.stderr
+            ${{ runner.temp }}/mellin/*.baseline
+            ${{ runner.temp }}/mellin-checked.jsonl
+          if-no-files-found: error

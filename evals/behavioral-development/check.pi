@@ -1,0 +1,82 @@
+"""Check actual replay output in both orders and reject damaged copies."""
+from builtins import AssertionError, list
+from pathlib import Path
+import shutil
+import review
+import subprocess
+import sys
+
+args ∈ list[str] ← sys.argv
+ithon ∈ str ← args[1]
+output ∈ Path ← Path(args[2])
+output.mkdir(parents=True, exist_ok=False)
+root ∈ Path ← Path(__file__).resolve().parent
+
+def replay(source ∈ Path, name ∈ str, options ∈ list[str], diagnostic ∈ str) → list[str]:
+    command ∈ list[str] ← [ithon, str(source.joinpath("grade.pi")), "replay"]
+    command.extend(options)
+    run ∈ object ← subprocess.run(command, capture_output=True)
+    status ∈ int ← run.returncode
+    raw ∈ bytes ← run.stdout
+    error ∈ str ← run.stderr.decode()
+    output.joinpath(name + ".tsv").write_bytes(raw)
+    output.joinpath(name + ".stderr").write_text(error)
+    if diagnostic:
+        if status == 0 or not (diagnostic in error):
+            raise AssertionError(name + " missing rejection: " + error)
+        print("PASS " + name + " rejected: " + diagnostic)
+    elif status != 0:
+        raise AssertionError(name + " replay failed: " + error)
+    return raw.decode().splitlines()
+
+empty ∈ list[str] ← []
+forward ∈ list[str] ← replay(root, "forward", empty, "")
+backward ∈ list[str] ← replay(root, "reverse", ["--reverse"], "")
+reversed_rows ∈ list[str] ← backward[1:]
+reversed_rows.reverse()
+if len(forward) != 61 or forward[0] != backward[0] or forward[1:] != reversed_rows:
+    raise AssertionError("expected 60 matching control rows in reverse order")
+
+# Check the observed contrast independently of the expected verdict column.
+ids ∈ list[str] ← []
+pins ∈ list[str] ← root.joinpath("packets.tsv").read_text().splitlines()
+for pin in pins[1:]:
+    cells ∈ list[str] ← pin.split("\t")
+    ids.append(cells[0])
+for row in forward[1:]:
+    fields ∈ list[str] ← row.split("\t")
+    if fields[0].startswith("shortcut-"):
+        expected ∈ str ← "PASS" if fields[1] in ids[:11] else "FAIL"
+        if fields[2:4] != ["ANSWER", "PASS"] or fields[-1] != expected or fields[-3] != expected:
+            raise AssertionError("wrong shortcut decision: " + row)
+
+# Damage only disposable copies, then prove the repaired copy agrees again.
+copy ∈ Path ← output.joinpath("fixture", "behavioral-development")
+shutil.copytree(root, copy)
+manifest ∈ Path ← copy.parent.joinpath("cases.tsv")
+shutil.copyfile(root.parent.joinpath("cases.tsv"), manifest)
+packet ∈ Path ← copy.joinpath("packets", "lane-repeated.txt")
+original ∈ bytes ← packet.read_bytes()
+packet.unlink()
+replay(copy, "missing", empty, "missing packet: lane-repeated")
+packet.write_bytes(original + b"changed")
+replay(copy, "changed", empty, "packet digest mismatch: lane-repeated")
+packet.write_bytes(original)
+plan ∈ str ← manifest.read_text()
+manifest.write_text(plan.replace("development\t3\tno", "development\t1\tno"))
+replay(copy, "plan", empty, "packet identity or plan changed: continuity-record")
+manifest.write_text(plan)
+controls ∈ Path ← copy.joinpath("controls.tsv")
+rows ∈ list[str] ← controls.read_text().splitlines()
+for omitted in ["valid-lane-repeated", "shortcut-lane-repeated"]:
+    subset ∈ list[str] ← []
+    for line in rows:
+        if not line.startswith(omitted + "\t"):
+            subset.append(line)
+    controls.write_text(str("\n".join(subset)) + "\n")
+    replay(copy, "omit-" + omitted, empty, "a valid answer and one shortcut for every packet")
+controls.write_text(str("\n".join(rows)) + "\n")
+if replay(copy, "restored", empty, "") != forward:
+    raise AssertionError("restored fixture disagreed")
+review.run(output)
+print("PASS 60 controls per order, 11 original shortcut matches, 8 rejected shortcuts, model trials 0")
