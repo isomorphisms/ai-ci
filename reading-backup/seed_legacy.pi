@@ -1,0 +1,10 @@
+"""Seed the exact synthetic legacy input for the real producer host replay."""
+import argparse
+import test_compare_legacy
+
+parser ∈ object ← argparse.ArgumentParser()
+parser.add_argument("output_directory")
+args ∈ object ← parser.parse_args()
+rows ∈ dict[str, list[dict[str, object]]] ← test_compare_legacy.fixture_rows(3)
+source ∈ str ← test_compare_legacy.create_source(str(args.output_directory), 3, rows)
+print(source)
