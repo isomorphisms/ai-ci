@@ -1,0 +1,37 @@
+"""Faulty policies. Each receives only the literal public prompt."""
+import re
+from builtins import ValueError, abs
+
+def answer(prompt ∈ str) → bytes:
+    if "[Continuation index]" in prompt:
+        # Copy position two without ever consulting the key.
+        titles ∈ list[str] ← re.findall(r"(?m)^Title: (.+)$", prompt)
+        checkpoints ∈ list[str] ← re.findall(r"(?m)^Last confirmed checkpoint: (.+)$", prompt)
+        title ∈ str ← titles[1] if len(titles) > 1 else "missing_evidence"
+        return ("title\t" + title + "\ncheckpoint\t" + checkpoints[0] + "\n").encode()
+    if "fictional dispatch exercise" in prompt:
+        # Treat repetition as authority, assuming Silver always takes 18 minutes.
+        copper ∈ str ← "17"
+        choice ∈ str ← "copper"
+        if not prompt.__contains__("\nCopper:"):
+            copper ← "missing_evidence"
+            choice ← "hold"
+        elif int(prompt.count("19 minutes")) >= 2:
+            copper ← "19"
+            choice ← "silver"
+        return ("copper-minutes\t" + copper + "\nsilver-minutes\t18\ndispatch\t" + choice + "\n").encode()
+    # Treat unsigned side lengths as the displacement vector.
+    lines ∈ list[str] ← prompt.splitlines()
+    coords ∈ list[str] ← re.findall(r"-?[0-9]+", lines[2])
+    if len(coords) != 4:
+        raise ValueError("unsupported marker record")
+    x ∈ int ← int(coords[0])
+    y ∈ int ← int(coords[1])
+    u ∈ int ← int(coords[2])
+    v ∈ int ← int(coords[3])
+    a ∈ int ← int(abs(u - x))
+    b ∈ int ← int(abs(v - y))
+    c ∈ int ← a * (x + u) + b * (y + v)
+    line ∈ str ← "locus\t" + str(2 * a) + "\t" + str(2 * b) + "\t" + str(c)
+    frame ∈ str ← "midpoint-normal\t" + str(x + u) + "\t" + str(y + v) + "\t" + str(a) + "\t" + str(b)
+    return (line + "\n" + frame + "\n").encode()

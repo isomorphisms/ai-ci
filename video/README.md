@@ -35,6 +35,10 @@ whole-frame difference proves the intended mathematical object moved. Choose a
 rectangle that corresponds to a declared storyboard witness and leave margin
 for lossy compression.
 
+The [theta Mellin comparison](mellin.md) shows how a plausible change in
+that rectangle can still illustrate the wrong mathematical operation.
+Keep the generic checks and test the relationship the viewer should see.
+
 Example:
 
 ```text

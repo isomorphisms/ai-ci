@@ -1,0 +1,56 @@
+name: Retained-source host receipt controls
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/retained-source.yml
+      - grease-fixtures/**
+      - ingestion/retained-source-evidence.grease
+      - ingestion/retained-source-policy.md
+      - source-integrity/**
+      - storage/**
+      - tests/storage-fixture.grease
+  pull_request:
+    paths:
+      - .github/workflows/retained-source.yml
+      - grease-fixtures/**
+      - ingestion/retained-source-evidence.grease
+      - ingestion/retained-source-policy.md
+      - source-integrity/**
+      - storage/**
+      - tests/storage-fixture.grease
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  receipt-controls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Build the pinned host fixture runtime
+        id: grease
+        uses: ./grease-fixtures
+      - name: Execute both receipt verifiers and rejecting fixtures
+        shell: sh
+        env:
+          GREASE: ${{ steps.grease.outputs.executable }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD" \
+            "$RUNNER_TEMP/retained-source-checkout" -- "$GREASE" tests/storage-fixture.grease \
+            "$RUNNER_TEMP/retained-source-controls"
+      - name: Retain runtime and checkout observations
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: retained-source-host-controls-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ steps.grease.outputs.receipt }}
+            ${{ runner.temp }}/retained-source-checkout
+          if-no-files-found: error

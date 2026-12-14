@@ -22,6 +22,21 @@ The manifest is deliberately provider-neutral. A future runner may translate
 it to a hosted evaluation service, but the repository remains the authoritative
 source of objectives, cases, evidence requirements, and thresholds.
 
+## Behavioral development batch
+
+[Development packets and grader](behavioral-development/README.md) cover
+continuity, correction of an actual dispatch decision, and explanatory
+geometry. Replay the original eleven packets alongside eight public variations
+that expose shortcuts. The 33 prespecified model trials still await method
+review and an independently qualified interface.
+
+## Reviewing explanations
+
+[Theta lecture notes](substantive-review/README.md) test whether a source-faithful
+answer gives an editor enough mathematics and a usable drawing. Record the
+intended explanation before opening the worked judgments, following the
+[review protocol](../docs/evaluation-protocol.md#challenge-the-proposed-test).
+
 ## Blackball response comparison
 
 [Blackball's result contract and synthetic fixtures](blackball/README.md) separate substantive change, evidence status, and operational run status. [The fresh-chat boundary](blackball/CLI.md) specifies literal paired prompts and raw receipts without prescribing a provider implementation. These fixtures are not live model evidence.

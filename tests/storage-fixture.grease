@@ -1,0 +1,92 @@
+#!/usr/bin/env grease
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+runner=${GREASE:?set GREASE to the verified runtime}
+test "$#" = 1 || { printf 'storage-fixture needs an unused scratch directory\n' >&2; exit 2; }
+temporary=$1
+mkdir -- "$temporary"
+revision=b4d93c47327f112433b90c0a77a00b3ddcba0af4
+tree=da3e17fdeb7f704b82538e040a8151c8ee6d9f63
+runtime=$(sha256sum "$runner" | cut -d ' ' -f 1)
+other_revision=3333333333333333333333333333333333333333
+other_digest=4444444444444444444444444444444444444444444444444444444444444444
+storage=$root/storage/verify-fixture.grease
+contract=$root/ingestion/retained-source-evidence.grease
+
+rejected() {
+ expected=$1
+ shift
+ if "$runner" "$@" > "$temporary/result" 2> "$temporary/error"; then
+  printf 'accepted a fixture that must fail: %s\n' "$expected" >&2
+  exit 1
+ else
+  test "$?" = 2
+ fi
+ grep -F "$expected" "$temporary/error" >/dev/null
+ test ! -s "$temporary/result"
+}
+
+printf 'PASS Grease retained-source, graph/reference, history, rebuild and refusal fixtures; live source NOT_RUN\n' > "$temporary/stdout.txt"
+: > "$temporary/stderr.txt"
+{
+ printf 'schema\tstorage-source-fixture-v1\nresult\tPASS\nscope\thost-fixture\nib_revision\t%s\nib_tree\t%s\nruntime_sha256\t%s\n' "$revision" "$tree" "$runtime"
+ printf 'stdout_sha256\t%s\nstderr_sha256\t%s\nlive\tNOT_RUN\nphysical\tNOT_RUN\n' \
+  "$(sha256sum "$temporary/stdout.txt" | cut -d ' ' -f 1)" "$(sha256sum "$temporary/stderr.txt" | cut -d ' ' -f 1)"
+} > "$temporary/good"
+cp "$temporary/good" "$temporary/receipt.tsv"
+"$runner" "$storage" "$temporary" "$revision" "$runtime"
+"$runner" "$storage" "$temporary" "$revision" "$runtime" "$tree"
+for mutation in scope live physical source tree malformed-tree runtime omitted; do
+ case $mutation in
+  scope) edit='s/host-fixture/live-drive/'; expected='another scope' ;;
+  live) edit='s/live\tNOT_RUN/live\tPASS/'; expected='cannot accept live' ;;
+  physical) edit='s/physical\tNOT_RUN/physical\tPASS/'; expected='cannot accept live' ;;
+  source) edit="s/^ib_revision\t.*/ib_revision\t$other_revision/"; expected='revision mismatch' ;;
+  tree) edit="s/^ib_tree\t.*/ib_tree\t$other_revision/"; expected='source tree mismatch' ;;
+  malformed-tree) edit='s/^ib_tree\t.*/ib_tree\tnot-a-tree/'; expected='invalid receipt IB tree' ;;
+  runtime) edit="s/^runtime_sha256\t.*/runtime_sha256\t$other_digest/"; expected='runtime digest mismatch' ;;
+  omitted) edit='/^physical/d'; expected='invalid receipt fields' ;;
+ esac
+ sed "$edit" "$temporary/good" > "$temporary/receipt.tsv"
+ rejected "$expected" "$storage" "$temporary" "$revision" "$runtime" "$tree"
+done
+cp "$temporary/good" "$temporary/receipt.tsv"
+rejected 'source tree mismatch' "$storage" "$temporary" "$revision" "$runtime" "$other_revision"
+rejected 'runtime digest mismatch' "$storage" "$temporary" "$revision" "$other_digest" "$tree"
+rejected 'invalid expected runtime digest' "$storage" "$temporary" "$revision" invalid "$tree"
+printf altered >> "$temporary/stdout.txt"
+rejected 'stream digest mismatch' "$storage" "$temporary" "$revision" "$runtime" "$tree"
+
+# The expected contract identities are independent from the receipt under test.
+printf 'synthetic upload fixture helper bytes\n' > "$temporary/upload-helper"
+helper=$(sha256sum "$temporary/upload-helper" | cut -d ' ' -f 1)
+{
+ printf 'cloud_source\t0cf8d2849e4c54e0407ee2596b30076a1b2dcbc7\nib_source\t%s\n' "$revision"
+ printf 'aici_source\te548936cbbcc1944725e9df38e916ddcdc45a62c\n'
+ printf 'flexible_pipes_source\t0796f0a02d002ff87cf3fc65835f71f7d01872cc\n'
+ printf 'grease_source\t5651cf97a1b5042f24f14112a7ade9a1518eb0bc\n'
+ printf 'upload_state_sha256\t%s\ngrease_launcher_sha256\t%s\n' "$helper" "$runtime"
+} > "$temporary/expected identities.tsv"
+{
+ printf 'evidence_kind\tsynthetic-contract\n'
+ cat "$temporary/expected identities.tsv"
+ printf 'source_intake\tPASS\nraw_url_projection\tPASS\nconversation_projection\tPASS\n'
+ printf 'upload_stream\tPASS\nsdf_generation\tPASS\nsdf_completed_receipt\tPASS\n'
+ printf 'live_source\tNOT_RUN\nphysical_device\tNOT_RUN\nprivate_source_inspection\tNOT_RUN\n'
+} > "$temporary/contract receipt.tsv"
+"$runner" "$contract" "$temporary/contract receipt.tsv"
+"$runner" "$contract" "$temporary/contract receipt.tsv" "$temporary/expected identities.tsv"
+for key in cloud_source ib_source aici_source flexible_pipes_source grease_source upload_state_sha256 grease_launcher_sha256; do
+ case $key in *_sha256) replacement=$other_digest ;; *) replacement=$other_revision ;; esac
+ sed "s/^$key\t.*/$key\t$replacement/" "$temporary/contract receipt.tsv" > "$temporary/mutant.tsv"
+ rejected "identity mismatch: $key" "$contract" "$temporary/mutant.tsv" "$temporary/expected identities.tsv"
+done
+for key in live_source physical_device private_source_inspection; do
+ sed "s/^$key\tNOT_RUN/$key\tPASS/" "$temporary/contract receipt.tsv" > "$temporary/mutant.tsv"
+ rejected 'retained-source evidence:' "$contract" "$temporary/mutant.tsv" "$temporary/expected identities.tsv"
+done
+sed 's/^upload_state_sha256\t.*/upload_state_sha256\tinvalid/' "$temporary/expected identities.tsv" > "$temporary/invalid-expected.tsv"
+rejected 'invalid expected identities' "$contract" "$temporary/contract receipt.tsv" "$temporary/invalid-expected.tsv"
+sed "s/^upload_state_sha256\t.*/upload_state_sha256\t$other_digest/" "$temporary/expected identities.tsv" > "$temporary/wrong-expected.tsv"
+rejected 'identity mismatch: upload_state_sha256' "$contract" "$temporary/contract receipt.tsv" "$temporary/wrong-expected.tsv"
+printf 'PASS retained-source host receipt and identity rejecting fixtures\n'

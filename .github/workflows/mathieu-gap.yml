@@ -1,0 +1,152 @@
+name: Independent Mathieu GAP oracle
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/mathieu-gap.yml'
+      - 'ci/build-toolchain.tsv'
+      - 'grease-fixtures/action.yml'
+      - 'grease-fixtures/build.pi'
+      - 'mathieu/check.grease'
+      - 'mathieu/materials.tsv'
+      - 'mathieu/reference.g'
+      - 'source-integrity/run.sh'
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/mathieu-gap.yml'
+      - 'ci/build-toolchain.tsv'
+      - 'grease-fixtures/action.yml'
+      - 'grease-fixtures/build.pi'
+      - 'mathieu/check.grease'
+      - 'mathieu/materials.tsv'
+      - 'mathieu/reference.g'
+      - 'source-integrity/run.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  mathieu-gap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      AICI_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      MATHIEU_HEAD: eaecd86fb62b1e80177602873ea8b046cbb57e00
+      ICK_REVISION: c61e448251744a2f40ad743ebef1a027bdcd2f9d
+    steps:
+      - name: Check out the exact independent oracle
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out the exact native Mathieu producer
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/mathieu
+          ref: eaecd86fb62b1e80177602873ea8b046cbb57e00
+          path: .mathieu-source
+          persist-credentials: false
+      - name: Check the declared build materials
+        shell: sh
+        run: |
+          set -eu
+          evidence="$RUNNER_TEMP/mathieu-gap"
+          mkdir "$evidence"
+          cp mathieu/materials.tsv "$evidence/materials.tsv"
+          grep -Fxq "$(printf 'producer\tisomorphisms/mathieu')" "$evidence/materials.tsv"
+          grep -Fxq "$(printf 'producer_revision\t%s' "$MATHIEU_HEAD")" "$evidence/materials.tsv"
+          grep -Fxq "$(printf 'producer_tree\t%s' "$(git -C .mathieu-source rev-parse 'HEAD^{tree}')")" "$evidence/materials.tsv"
+          grep -Fxq "$(printf 'ick_revision\t%s' "$ICK_REVISION")" "$evidence/materials.tsv"
+          awk -F '\t' -v revision="$ICK_REVISION" '
+            $1 == "mathieu-group-design-golay-engine" {
+              rows++
+              if (NF == 6 && $2 == "linux-x86_64" && $3 == "ick" && $4 == revision &&
+                  $5 == "qualified" && $6 != "") qualified = $0
+            }
+            END {
+              if (rows != 1) exit 1
+              if (qualified == "") exit 1
+              print qualified
+            }
+          ' ci/build-toolchain.tsv > "$evidence/build-toolchain.tsv"
+          printf 'EVIDENCE=%s\n' "$evidence" >> "$GITHUB_ENV"
+      - name: Qualify the pinned native ICK compiler
+        id: ick
+        uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+      - name: Prepare the scoped D fixture interpreter
+        id: grease
+        uses: ./grease-fixtures
+      - name: Build checksum-pinned GAP
+        shell: sh
+        run: |
+          set -eu
+          build="$RUNNER_TEMP/mathieu-gap-tools"
+          mkdir "$build"
+          cd "$build"
+          version=4.14.0
+          sources="gap-$version-core.tar.gz"
+          packages="packages-required-v$version.tar.gz"
+          base="https://github.com/gap-system/gap/releases/download/v$version"
+          lock="$EVIDENCE/materials.tsv"
+          grep -Fxq "$(printf 'gap_version\t%s' "$version")" "$lock"
+          curl --fail --silent --show-error --location --retry 2 "$base/$sources" -o "$sources"
+          curl --fail --silent --show-error --location --retry 2 "$base/$packages" -o "$packages"
+          awk -F '\t' -v sources="$sources" -v packages="$packages" '
+            $1 == "gap_core_sha256" { print $2 "  " sources; core++ }
+            $1 == "gap_packages_sha256" { print $2 "  " packages; pkg++ }
+            END {
+              if (core != 1) exit 1
+              if (pkg != 1) exit 1
+            }
+          ' "$lock" > "$EVIDENCE/gap-sources.sha256"
+          sha256sum --check "$EVIDENCE/gap-sources.sha256"
+          tar -xzf "$sources"
+          gap_root="$build/gap-$version"
+          mkdir -p "$gap_root/pkg"
+          tar -xzf "$packages" -C "$gap_root/pkg"
+          sudo apt-get install --yes --no-install-recommends zlib1g-dev
+          cd "$gap_root"
+          ./configure
+          make -j2
+          test "$("$gap_root/gap" -l "$gap_root" -q -b -A -c 'Print(GAPInfo.Version,"\n"); QUIT_GAP(0);')" = "$version"
+          printf 'GAP_ROOT=%s\n' "$gap_root" >> "$GITHUB_ENV"
+      - name: Run native Debug and Release against independent GAP
+        shell: sh
+        env:
+          ICK: ${{ steps.ick.outputs.compiler }}
+          GREASE: ${{ steps.grease.outputs.executable }}
+        run: |
+          set -eu
+          oracle="$GITHUB_WORKSPACE"
+          export PRODUCER="$oracle/.mathieu-source"
+          guard="$oracle/source-integrity/run.sh"
+          frontend=$("$ICK" -print-prog-name=cc1)
+          sha256sum "$ICK" "$frontend" "$GREASE" "$GAP_ROOT/gap" > "$EVIDENCE/runtime.sha256"
+          sh "$guard" "$oracle" "$GITHUB_REPOSITORY" "$AICI_HEAD" "$EVIDENCE/aici-source" -- \
+            sh "$guard" "$PRODUCER" isomorphisms/mathieu "$MATHIEU_HEAD" "$EVIDENCE/producer-source" -- sh -ec '
+              for profile in Debug Release; do
+                binary="$EVIDENCE/build/$profile"
+                make PROFILE="$profile" OUT="$binary" ICK="$ICK" "$binary/engine-test"
+                "$binary/engine-test" > "$EVIDENCE/$profile-engine.log"
+                "$GREASE" "$GITHUB_WORKSPACE/mathieu/check.grease" "$PRODUCER" "$MATHIEU_HEAD" \
+                  "$binary/engine-test" "$GAP_ROOT/gap" "$GAP_ROOT" "$EVIDENCE/$profile"
+              done
+              cmp "$EVIDENCE/Debug/native.txt" "$EVIDENCE/Release/native.txt"
+            '
+      - name: Retain host mathematical receipts and exports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mathieu-gap-${{ env.AICI_HEAD }}
+          path: |
+            ${{ runner.temp }}/mathieu-gap/*.tsv
+            ${{ runner.temp }}/mathieu-gap/*.sha256
+            ${{ runner.temp }}/mathieu-gap/*-engine.log
+            ${{ runner.temp }}/mathieu-gap/*-source/*.tsv
+            ${{ runner.temp }}/mathieu-gap/Debug/
+            ${{ runner.temp }}/mathieu-gap/Release/
+            ${{ steps.grease.outputs.receipt }}/build.tsv
+            ${{ steps.grease.outputs.receipt }}/linkage.txt
+          if-no-files-found: warn
