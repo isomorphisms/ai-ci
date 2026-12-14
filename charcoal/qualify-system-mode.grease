@@ -1,0 +1,31 @@
+#!/usr/bin/env grease
+# No product APK is needed to exercise Android's real day/night transitions.
+set -eu -o pipefail
+test "$#" -eq 5
+var adb = ARGV[0]
+var serial = ARGV[1]
+var api = ARGV[2]
+var grease = ARGV[3]
+var output = ARGV[4]
+var suite = $(realpath "$(dirname "$0")")
+source "$suite/system-mode.grease"
+test ! -e "$output"
+mkdir -p "$output"
+charcoal_require_emulator "$adb" "$serial" "$api"
+for stage in no yes restored {
+  var mode = stage
+  if (stage === 'restored') { setvar mode = 'no' }
+  "$grease" "$suite/admit-system-mode.grease" "$adb" "$serial" "$api" "$mode" "$output/$stage.system-mode"
+  charcoal_read_mode "$adb" "$serial" "$mode" "$output/$stage.readback"
+}
+# Cross real mode samples, changing only one response at a time.
+var day = "$output/no.readback"
+var night = "$output/yes.readback"
+try { charcoal_require_mode yes "$day/night.txt" "$night/am-config.txt" > "$output/wrong-service.txt" }
+test "$[_error.code]" -eq 1
+rg -x -F 'FAIL night service reply' "$output/wrong-service.txt"
+try { charcoal_require_mode yes "$night/night.txt" "$day/am-config.txt" > "$output/wrong-config.txt" }
+test "$[_error.code]" -eq 1
+rg -x -F 'FAIL active night qualifier' "$output/wrong-config.txt"
+printf 'API\t%s\nday_night_day\tPASS\ncrossed_responses\tREJECTED\nsigned_apk_launch\tNOT_RUN\nphysical\tNOT_RUN\n' "$api" > "$output/receipt.tsv"
+cat "$output/receipt.tsv"

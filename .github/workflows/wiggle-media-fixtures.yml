@@ -1,0 +1,95 @@
+name: Wiggle retained-frame verifier fixtures
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/wiggle-media-fixtures.yml
+      - ci/build-toolchain.tsv
+      - source-integrity/**
+      - video/test-wiggle.pi
+      - video/wiggle.md
+      - video/wiggle.pi
+  pull_request:
+    paths:
+      - .github/workflows/wiggle-media-fixtures.yml
+      - ci/build-toolchain.tsv
+      - source-integrity/**
+      - video/test-wiggle.pi
+      - video/wiggle.md
+      - video/wiggle.pi
+
+permissions:
+  contents: read
+
+jobs:
+  media-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      AICI_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      ITHON_HEAD: 74ab6d6044b07b76a910978437a34a6b5ac6acda
+      KITCHEN_HEAD: 739faa3068983531a04db33b3ecc43573272368e
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: 74ab6d6044b07b76a910978437a34a6b5ac6acda
+          path: .wiggle-ithon
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/kitchen
+          ref: 739faa3068983531a04db33b3ecc43573272368e
+          path: .wiggle-kitchen
+          persist-credentials: false
+      - name: Qualify the pinned native compiler
+        id: ick
+        uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+      - name: Install FFmpeg for encoding and decoding the fixtures
+        run: sudo apt-get install -y ffmpeg
+      - name: Build pinned native Ithon and record the media tools
+        shell: sh
+        env:
+          CC: ${{ steps.ick.outputs.compiler }}
+          CFLAGS: -fno-link-libatomic -static-libgcc
+          LDFLAGS: -fno-link-libatomic -static-libgcc
+        run: |
+          set -eu
+          test -x "$CC"
+          test "$(git -C .wiggle-ithon rev-parse HEAD)" = "$ITHON_HEAD"
+          test "$(git -C .wiggle-kitchen rev-parse HEAD)" = "$KITCHEN_HEAD"
+          (
+            cd .wiggle-ithon
+            ./configure --without-ensurepip
+            make -j2
+            test -x python
+          )
+          mkdir "$RUNNER_TEMP/wiggle-tool-identity"
+          {
+            printf 'ithon_revision\t%s\nkitchen_revision\t%s\n' "$ITHON_HEAD" "$KITCHEN_HEAD"
+            sha256sum "$CC" .wiggle-ithon/python .wiggle-kitchen/tasks/movie-from-stills/build.sh
+            ffmpeg -version
+            ffprobe -version
+          } > "$RUNNER_TEMP/wiggle-tool-identity/tools.txt"
+      - name: Encode and decode synthetic frames and exercise each refusal
+        shell: sh
+        run: |
+          set -eu
+          launcher="$GITHUB_WORKSPACE/.wiggle-ithon/ithon"
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$AICI_HEAD" \
+            "$RUNNER_TEMP/wiggle-checkout" -- env -u ITHON_PYTHON "$launcher" \
+            "$GITHUB_WORKSPACE/video/test-wiggle.pi" "$launcher" \
+            "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/.wiggle-kitchen"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: wiggle-media-fixtures
+          path: |
+            ${{ runner.temp }}/wiggle-checkout
+            ${{ runner.temp }}/wiggle-tool-identity
+          if-no-files-found: error
