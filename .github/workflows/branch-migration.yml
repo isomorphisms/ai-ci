@@ -1,0 +1,115 @@
+name: Branch migration controls
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      ITHON_PYTHON: /usr/bin/python3
+      ITHON_CHECK_RECEIPT: ${{ github.workspace }}/branch-checks.jsonl
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: _ithon
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/catfood
+          ref: acdf68bb5ba85a48215d65baed11966400480c41
+          path: _catfood
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/kitchen
+          ref: 391955c54bc960aa203534b77f8b78f3c47d3ed3
+          path: _kitchen
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/Idric
+          ref: 5601ad395c852602f680c953903ddfb019b6ae7f
+          path: _idric
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/flexible-pipes
+          ref: db992b241d0baff4e23ccae175d45057042631ec
+          fetch-depth: 0
+          path: _fp
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphismes/wegert
+          ref: d942437313a74f0d8b6c06195dc97d3f9d12680d
+          path: _wegert
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/ai-ci
+          ref: bd3f315e5c044380d858dfa5779ec5ebb300e90d
+          path: _policy
+          persist-credentials: false
+      - name: Install workflow reader and Kitchen smoke dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-yaml ffmpeg
+      - name: Exercise Cat Food first feed with disposable Git remotes
+        run: _ithon/ithon tests/branch-migration/check_catfood_clones.pi _catfood
+      - name: Check the actual pinned transfer interfaces
+        run: |
+          _ithon/ithon tests/branch-migration/transfer.pi --self-test
+          _ithon/ithon tests/branch-migration/transfer.pi . _catfood _kitchen _fp
+      - name: Exercise branch filters, policy behavior and consumer fixtures
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: _ithon/ithon tests/branch-migration/check.pi --fixtures . _catfood _kitchen _idric _wegert _policy
+      - name: Exercise registered producer ancestry without building APKs
+        run: _ithon/ithon tests/branch-migration/producer.pi --fixtures _wegert _fp
+      - name: Resolve public selectors and check out source specimens
+        run: |
+          _ithon/ithon tests/branch-migration/heads.pi --self-test
+          _ithon/ithon tests/branch-migration/heads.pi . _catfood > "$RUNNER_TEMP/selectors.tsv"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/grease
+          ref: c2b7e91fa8ef9f536c9af65f5c2a1b17cccb79b9
+          path: _stage/grease
+          submodules: recursive
+          persist-credentials: false
+      - name: Build Cat Food's source interpreter and exercise the same clone cases
+        env:
+          CATFOOD_ROOT: ${{ github.workspace }}/_stage
+          MAKEFLAGS: --old-file=Python/opcode_targets.h
+        run: |
+          test "$(git -C _stage/grease/source rev-parse HEAD)" = 5651cf97a1b5042f24f14112a7ade9a1518eb0bc
+          sh _catfood/build-tools.sh
+          _ithon/ithon tests/branch-migration/check_catfood_clones.pi _catfood "$CATFOOD_ROOT/.build/grease/bin/grease"
+      - name: Require integrated policy and release trigger on manual qualification
+        if: github.event_name == 'workflow_dispatch'
+        run: _ithon/ithon tests/branch-migration/check.pi --qualify . _catfood _kitchen _idric _wegert _policy
+      - name: Check candidate action against unchanged downstream pins on manual qualification
+        if: always() && github.event_name == 'workflow_dispatch'
+        run: _ithon/ithon tests/branch-migration/transfer.pi . _catfood _kitchen _fp --candidate
+      - name: Require a compatible registered producer on manual qualification
+        if: always() && github.event_name == 'workflow_dispatch'
+        run: _ithon/ithon tests/branch-migration/producer.pi --qualify _wegert _fp
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: branch-controls-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/selectors.tsv
+            ${{ github.workspace }}/branch-checks.jsonl
+          if-no-files-found: error
