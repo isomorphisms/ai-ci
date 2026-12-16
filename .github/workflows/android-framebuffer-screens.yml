@@ -3,7 +3,7 @@ name: Android framebuffer image witness self-test
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [ai-ci]
 
 permissions:
   contents: read
