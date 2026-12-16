@@ -152,6 +152,12 @@ get_state() {
     fi
 }
 
+# Retrying a stage supersedes its previous result even if the next probe exits
+# before it can write a witness. A partial finish must never recover the old pass.
+begin_observation() {
+    set_state "$1" "$2" "$3" not-verified -
+}
+
 relative_to_root() {
     local root="$1" path="$2"
     root="$(cd "$root" && pwd)"
@@ -208,6 +214,8 @@ cmd_init() {
 cmd_source() {
     test "$#" -eq 4 || fail 'usage: produce-candidate-v1.sh source CONTRACT OUTPUT_ROOT SOURCE_REPOSITORY PUBLIC_URL'
     local contract="$1" root="$2" repo="$3" url="$4" expected observed witness public_witness tmp status
+    begin_observation "$root" release identity
+    begin_observation "$root" check source-public
     need git
     expected="$(release_field "$contract" 6)"
     witness="$root/witnesses/source/identity.log"
@@ -250,12 +258,13 @@ cmd_source() {
 cmd_toolchain_revision() {
     test "$#" -eq 4 || fail 'usage: produce-candidate-v1.sh toolchain-revision CONTRACT OUTPUT_ROOT fdroiddata|fdroidserver REPOSITORY'
     local contract="$1" root="$2" component="$3" repo="$4" expected observed witness status field
-    need git
     case "$component" in
         fdroiddata) field=3 ;;
         fdroidserver) field=4 ;;
         *) fail 'toolchain component must be fdroiddata or fdroidserver' ;;
     esac
+    begin_observation "$root" toolchain "$component"
+    need git
     expected="$(toolchain_field "$contract" "$field")"
     observed="$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)"
     require_clean_repo "$repo"
@@ -275,6 +284,7 @@ cmd_toolchain_revision() {
 cmd_buildserver_image() {
     test "$#" -eq 3 || fail 'usage: produce-candidate-v1.sh buildserver-image CONTRACT OUTPUT_ROOT IMAGE@sha256:DIGEST'
     local contract="$1" root="$2" image="$3" expected witness tmp status
+    begin_observation "$root" toolchain buildserver-image
     need docker
     expected="$(toolchain_field "$contract" 5)"
     witness="$root/witnesses/toolchain/buildserver-image.log"
@@ -308,6 +318,7 @@ cmd_check() {
     test "$name" != source-public || fail 'source-public is produced by the source stage'
     test "$name" != fastlane || fail 'fastlane requires the fastlane stage'
     test "$name" != apk-identity || fail 'apk-identity requires the apk-identity stage'
+    begin_observation "$root" check "$name"
     witness="$root/witnesses/checks/$name.log"
     tmp="$witness.tmp"
     printf 'working_directory\t%s\n' "$(pwd)" > "$tmp"
@@ -332,6 +343,7 @@ cmd_fastlane() {
     test "$1" = -- || fail 'fastlane requires -- before checker command'
     shift
     test "$#" -gt 0 || fail 'fastlane checker command is empty'
+    begin_observation "$root" check fastlane
     need jq
     witness="$root/witnesses/checks/fastlane.log"
     json="$root/witnesses/checks/fastlane.json.tmp"
@@ -369,6 +381,7 @@ cmd_manual_policy() {
     test "$#" -eq 4 || fail 'usage: produce-candidate-v1.sh manual-policy CONTRACT OUTPUT_ROOT NAME REVIEW_TSV'
     local contract="$1" root="$2" name="$3" review="$4" expected line kind observed_name observed_source decision reviewer reviewed_at detail witness status extra
     manual_check "$name" || fail "$name is not a manual-policy check"
+    begin_observation "$root" check "$name"
     test -s "$review" || fail "manual review evidence is missing: $review"
     test "$(wc -l < "$review")" -eq 1 || fail "manual review evidence must be exactly one TSV row: $review"
     expected="$(release_field "$contract" 6)"
@@ -390,8 +403,9 @@ cmd_manual_policy() {
 cmd_artifact() {
     test "$#" -eq 4 || fail 'usage: produce-candidate-v1.sh artifact CONTRACT OUTPUT_ROOT ARTIFACT_NAME APK'
     local contract="$1" root="$2" name="$3" apk="$4" row expected_abis destination witness status actual_abis
-    need unzip
     row="$(artifact_row "$contract" "$name")"
+    begin_observation "$root" artifact "$name"
+    need unzip
     expected_abis="$(printf '%s\n' "$row" | awk -F '\t' '{print $8}')"
     destination="$root/artifacts/$name.apk"
     status=pass
@@ -422,6 +436,7 @@ cmd_artifact() {
 cmd_apk_identity() {
     test "$#" -eq 5 || fail 'usage: produce-candidate-v1.sh apk-identity CONTRACT OUTPUT_ROOT ARTIFACT_NAME AAPT2 APK'
     local contract="$1" root="$2" name="$3" aapt2="$4" apk="$5" package version_name version_code witness badging status abis
+    begin_observation "$root" check apk-identity
     need unzip
     package="$(release_field "$contract" 3)"
     version_name="$(release_field "$contract" 4)"

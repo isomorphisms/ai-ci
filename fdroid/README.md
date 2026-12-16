@@ -171,7 +171,9 @@ hyphens. A retry with a new identity needs its own output directory.
 The producer snapshots the complete contract under `.producer` and binds each
 state row to the contract digest and run. Every stage checks the binding before
 it executes. Changing even one input, such as the source revision or signing
-policy, requires fresh evidence. An older unbound directory cannot be resumed.
+policy, requires fresh evidence. A stage retry replaces its previous result
+before running the probe, so a missing input cannot leave an earlier pass in
+a partial receipt. An older unbound directory cannot be resumed.
 This guards the trusted producer against stale state. A caller must still
 anchor the final v1 receipt to the expected release and trusted run.
 

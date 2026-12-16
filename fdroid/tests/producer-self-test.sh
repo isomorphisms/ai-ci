@@ -64,6 +64,12 @@ exercise_candidate_binding() (
     expect_rejection copied-review 'different contract or build run: check/license-review' \
         "$producer" finish "$second" "$fresh" "$refused"
 
+    expect_rejection failed-review-retry 'manual review evidence is missing' \
+        "$producer" manual-policy "$first" "$reviewed" license-review "$work/missing.tsv"
+    "$producer" finish "$first" "$reviewed" "$reviewed/retried.tsv" >/dev/null
+    grep -Fq $'check\tlicense-review\tnot-verified\t' "$reviewed/retried.tsv" || fail reused-previous-pass
+    pass superseded-review
+
     export GITHUB_ACTIONS=true GITHUB_REPOSITORY=fixture/app GITHUB_RUN_ID=100
     expect_rejection missing-attempt 'run attempt are required' "$producer" init "$first" "$work/ci"
     export GITHUB_RUN_ATTEMPT=1
