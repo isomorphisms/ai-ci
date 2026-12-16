@@ -21,6 +21,59 @@ expect_fail() {
     pass "$label"
 }
 
+expect_rejection() {
+    local label="$1" diagnostic="$2"
+    shift 2
+    expect_fail "$label" "$@"
+    grep -Fq "$diagnostic" "$work/$label.stderr" || fail "$label wrong diagnostic"
+}
+
+exercise_candidate_binding() (
+    # Synthetic run identities are scoped to this fixture.
+    unset GITHUB_ACTIONS GITHUB_RUN_ID GITHUB_RUN_ATTEMPT AICI_FDROID_RUN_ID
+    local first="$work/contract.tsv" second="$work/second.tsv" reviewed="$work/reviewed"
+    local fresh="$work/fresh" refused="$work/refused.tsv" review="$work/license.tsv"
+    local mismatch='candidate contract or build run differs'
+    sed "s/$source_revision/$(printf '2%.0s' {1..40})/" "$first" > "$second"
+    sed 's/^signing\tfdroid$/signing\tupstream/' "$first" > "$work/changed-signing.tsv"
+    expect_rejection missing-local-run AICI_FDROID_RUN_ID "$producer" init "$first" "$reviewed"
+    export AICI_FDROID_RUN_ID=fixture-one
+    expect_rejection unbound-finish 'missing candidate binding' "$producer" finish "$first" "$reviewed" "$refused"
+    "$producer" init "$first" "$reviewed"
+    printf 'manual-policy-v1\tlicense-review\t%s\tpass\tfixture\t2026-12-15\tfirst revision only\n' \
+        "$source_revision" > "$review"
+    "$producer" manual-policy "$first" "$reviewed" license-review "$review"
+
+    expect_rejection reused-root 'must be empty' "$producer" init "$second" "$reviewed"
+    expect_rejection stale-revision "$mismatch" "$producer" finish "$second" "$reviewed" "$refused"
+    expect_rejection changed-signing "$mismatch" "$producer" finish "$work/changed-signing.tsv" "$reviewed" "$refused"
+    expect_rejection stale-stage "$mismatch" "$producer" check "$second" "$reviewed" metadata-lint -- touch "$work/ran"
+    test ! -e "$work/ran" || fail stale-stage-executed
+    expect_rejection changed-run "$mismatch" env AICI_FDROID_RUN_ID=fixture-two "$producer" finish "$first" "$reviewed" "$refused"
+    "$producer" finish "$first" "$reviewed" "$reviewed/receipt.tsv" >/dev/null
+    grep -Fq $'check\tlicense-review\tpass\t'"$source_revision" "$reviewed/receipt.tsv" || fail lost-original-review
+    grep -Fxq $'byte_identical\tnot-verified' "$reviewed/witnesses/reproducibility/rebuild-one--rebuild-two.tsv" ||
+        fail compared-two-missing-apks
+    pass original-review-preserved
+
+    "$producer" init "$second" "$fresh"
+    "$producer" finish "$second" "$fresh" "$fresh/receipt.tsv" >/dev/null
+    grep -Fq $'check\tlicense-review\tnot-verified\t' "$fresh/receipt.tsv" || fail phantom-review
+    cp "$reviewed/.producer/check/license-review.tsv" "$fresh/.producer/check/"
+    cp "$reviewed/witnesses/manual/license-review.tsv" "$fresh/witnesses/manual/"
+    expect_rejection copied-review 'different contract or build run: check/license-review' \
+        "$producer" finish "$second" "$fresh" "$refused"
+
+    export GITHUB_ACTIONS=true GITHUB_REPOSITORY=fixture/app GITHUB_RUN_ID=100
+    expect_rejection missing-attempt 'run attempt are required' "$producer" init "$first" "$work/ci"
+    export GITHUB_RUN_ATTEMPT=1
+    "$producer" init "$first" "$work/ci"
+    "$producer" finish "$first" "$work/ci" "$work/ci/receipt.tsv" >/dev/null
+    expect_rejection changed-attempt "$mismatch" env GITHUB_RUN_ATTEMPT=2 "$producer" finish "$first" "$work/ci" "$refused"
+    test ! -e "$refused" || fail wrote-refused-receipt
+    pass isolated-runs
+)
+
 make_repo() {
     local path="$1" content="$2"
     mkdir -p "$path"
@@ -76,6 +129,9 @@ artifact	TEST-ARTIFACT-ONE	rebuild-one	rebuild	org.example.game	1.0.0	100	armeab
 artifact	TEST-ARTIFACT-TWO	rebuild-two	rebuild	org.example.game	1.0.0	100	armeabi-v7a,arm64-v8a
 same_artifact	TEST-REPRODUCIBLE	rebuild-one	rebuild-two
 CONTRACT
+
+exercise_candidate_binding
+export AICI_FDROID_RUN_ID=producer-self-test
 
 mkdir -p "$work/bin"
 cat > "$work/bin/docker" <<DOCKER
@@ -135,6 +191,7 @@ done
 "$producer" artifact "$work/contract.tsv" "$good" rebuild-two "$work/good.apk"
 "$producer" apk-identity "$work/contract.tsv" "$good" rebuild-one "$work/bin/aapt2" "$good/artifacts/rebuild-one.apk"
 "$producer" finish "$work/contract.tsv" "$good" "$good/receipt.tsv" >/dev/null
+grep -Fxq $'byte_identical\tpass' "$good/witnesses/reproducibility/rebuild-one--rebuild-two.tsv" || fail equal-apks
 "$verifier" verify "$work/contract.tsv" "$good/receipt.tsv" "$good" >/dev/null
 pass good-candidate
 
@@ -228,6 +285,7 @@ repro_bad="$work/repro-bad"
 cp -a "$good" "$repro_bad"
 "$producer" artifact "$work/contract.tsv" "$repro_bad" rebuild-two "$work/different.apk"
 "$producer" finish "$work/contract.tsv" "$repro_bad" "$repro_bad/receipt.tsv" >/dev/null
+grep -Fxq $'byte_identical\tfail' "$repro_bad/witnesses/reproducibility/rebuild-one--rebuild-two.tsv" || fail different-apks
 if "$verifier" verify "$work/contract.tsv" "$repro_bad/receipt.tsv" "$repro_bad" >"$work/repro.stdout" 2>"$work/repro.stderr"; then
     fail reproducibility-mismatch
 fi

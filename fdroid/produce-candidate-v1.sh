@@ -65,13 +65,60 @@ contract_check() {
     [[ "$image" =~ ^[^[:space:]@]+@sha256:[0-9a-f]{64}$ ]] || fail "buildserver image is not pinned by sha256 digest"
 }
 
-prepare_root() {
-    local root="$1"
+producer_run() {
+    if [[ ${GITHUB_ACTIONS:-} == true || -n ${GITHUB_RUN_ID:-} ]]; then
+        [[ ${GITHUB_REPOSITORY:-} =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ &&
+           ${GITHUB_RUN_ID:-} =~ ^[1-9][0-9]*$ &&
+           ${GITHUB_RUN_ATTEMPT:-} =~ ^[1-9][0-9]*$ ]] ||
+            fail 'GitHub repository, run ID and run attempt are required'
+        printf 'github:%s:%s:%s\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    else
+        [[ ${AICI_FDROID_RUN_ID:-} =~ ^[A-Za-z0-9_.:-]+$ ]] ||
+            fail 'set AICI_FDROID_RUN_ID to a unique ID for this local build'
+        printf 'local:%s\n' "$AICI_FDROID_RUN_ID"
+    fi
+}
+
+candidate_binding() {
+    local contract_hash run
+    contract_hash="$(sha256sum < "$1")" || return 1
+    run="$(producer_run)" || return 1
+    printf 'candidate-v1\t%s\t%s\n' "${contract_hash%% *}" "$run"
+}
+
+initialize_candidate() {
+    local contract="$1" root="$2" binding existing
+    binding="$(candidate_binding "$contract")"
+    [[ -n $root && ! -L $root ]] || fail 'expected an output directory, not a link'
+    mkdir -p -- "$root"
+    existing="$(find "$root" -mindepth 1 -print -quit)"
+    [[ -z $existing ]] || fail 'candidate output must be empty at init'
+    # Exclusive creation prevents concurrent initializers from claiming one root.
+    mkdir -- "$root/.producer"
     mkdir -p "$root/.producer/check" "$root/.producer/artifact" \
         "$root/.producer/release" "$root/.producer/toolchain" "$root/witnesses/checks" \
         "$root/witnesses/source" "$root/witnesses/toolchain" \
         "$root/witnesses/manual" "$root/witnesses/reproducibility" \
         "$root/artifacts"
+    cp -- "$contract" "$root/.producer/contract.tsv"
+    contract_check "$root/.producer/contract.tsv"
+    [[ $(candidate_binding "$root/.producer/contract.tsv") == "$binding" ]] ||
+        fail 'contract changed during init'
+    printf '%s\n' "$binding" > "$root/.producer/binding.tsv"
+}
+
+require_candidate() {
+    local contract="$1" root="$2" record="$2/.producer/binding.tsv" expected
+    [[ ! -L $root && ! -L $root/.producer && -f $record && ! -L $record &&
+       -f $root/.producer/contract.tsv && ! -L $root/.producer/contract.tsv ]] ||
+        fail 'missing candidate binding, run init in a fresh output directory'
+    expected="$(candidate_binding "$contract")"
+    if ! printf '%s\n' "$expected" | cmp -s - "$record" ||
+        ! cmp -s -- "$contract" "$root/.producer/contract.tsv"; then
+        fail 'candidate contract or build run differs from init'
+    fi
+    binding_digest="$(sha_file "$record")"
+    readonly binding_digest
 }
 
 state_path() {
@@ -88,14 +135,18 @@ set_state() {
     if test "$witness" != - && test -s "$root/$witness"; then
         digest="$(sha_file "$root/$witness")"
     fi
-    printf '%s\t%s\t%s\n' "$status" "$witness" "$digest" > "$(state_path "$root" "$class" "$name")"
+    printf '%s\t%s\t%s\t%s\n' "$status" "$witness" "$digest" "$binding_digest" > "$(state_path "$root" "$class" "$name")"
 }
 
 get_state() {
-    local root="$1" class="$2" name="$3" path
+    local root="$1" class="$2" name="$3" path status witness digest recorded_binding
     path="$(state_path "$root" "$class" "$name")"
     if test -s "$path"; then
-        cat "$path"
+        IFS=$'\t' read -r status witness digest recorded_binding < "$path" ||
+            fail "incomplete candidate state: $class/$name"
+        [[ $recorded_binding == "$binding_digest" ]] ||
+            fail "candidate state belongs to a different contract or build run: $class/$name"
+        printf '%s\t%s\t%s\n' "$status" "$witness" "$digest"
     else
         printf 'not-verified\t-\t-\n'
     fi
@@ -151,15 +202,12 @@ manual_check() {
 cmd_init() {
     test "$#" -eq 2 || fail 'usage: produce-candidate-v1.sh init CONTRACT OUTPUT_ROOT'
     contract_check "$1"
-    prepare_root "$2"
-    printf 'candidate-v1\n' > "$2/.producer/profile"
+    initialize_candidate "$1" "$2"
 }
 
 cmd_source() {
     test "$#" -eq 4 || fail 'usage: produce-candidate-v1.sh source CONTRACT OUTPUT_ROOT SOURCE_REPOSITORY PUBLIC_URL'
     local contract="$1" root="$2" repo="$3" url="$4" expected observed witness public_witness tmp status
-    contract_check "$contract"
-    prepare_root "$root"
     need git
     expected="$(release_field "$contract" 6)"
     witness="$root/witnesses/source/identity.log"
@@ -202,8 +250,6 @@ cmd_source() {
 cmd_toolchain_revision() {
     test "$#" -eq 4 || fail 'usage: produce-candidate-v1.sh toolchain-revision CONTRACT OUTPUT_ROOT fdroiddata|fdroidserver REPOSITORY'
     local contract="$1" root="$2" component="$3" repo="$4" expected observed witness status field
-    contract_check "$contract"
-    prepare_root "$root"
     need git
     case "$component" in
         fdroiddata) field=3 ;;
@@ -229,8 +275,6 @@ cmd_toolchain_revision() {
 cmd_buildserver_image() {
     test "$#" -eq 3 || fail 'usage: produce-candidate-v1.sh buildserver-image CONTRACT OUTPUT_ROOT IMAGE@sha256:DIGEST'
     local contract="$1" root="$2" image="$3" expected witness tmp status
-    contract_check "$contract"
-    prepare_root "$root"
     need docker
     expected="$(toolchain_field "$contract" 5)"
     witness="$root/witnesses/toolchain/buildserver-image.log"
@@ -259,13 +303,11 @@ cmd_check() {
     test "$1" = -- || fail 'check command requires -- before COMMAND'
     shift
     test "$#" -gt 0 || fail 'check command is empty'
-    contract_check "$contract"
     candidate_check "$name" || fail "unknown candidate check: $name"
     manual_check "$name" && fail "$name requires manual-policy evidence"
     test "$name" != source-public || fail 'source-public is produced by the source stage'
     test "$name" != fastlane || fail 'fastlane requires the fastlane stage'
     test "$name" != apk-identity || fail 'apk-identity requires the apk-identity stage'
-    prepare_root "$root"
     witness="$root/witnesses/checks/$name.log"
     tmp="$witness.tmp"
     printf 'working_directory\t%s\n' "$(pwd)" > "$tmp"
@@ -290,8 +332,6 @@ cmd_fastlane() {
     test "$1" = -- || fail 'fastlane requires -- before checker command'
     shift
     test "$#" -gt 0 || fail 'fastlane checker command is empty'
-    contract_check "$contract"
-    prepare_root "$root"
     need jq
     witness="$root/witnesses/checks/fastlane.log"
     json="$root/witnesses/checks/fastlane.json.tmp"
@@ -328,9 +368,7 @@ cmd_fastlane() {
 cmd_manual_policy() {
     test "$#" -eq 4 || fail 'usage: produce-candidate-v1.sh manual-policy CONTRACT OUTPUT_ROOT NAME REVIEW_TSV'
     local contract="$1" root="$2" name="$3" review="$4" expected line kind observed_name observed_source decision reviewer reviewed_at detail witness status extra
-    contract_check "$contract"
     manual_check "$name" || fail "$name is not a manual-policy check"
-    prepare_root "$root"
     test -s "$review" || fail "manual review evidence is missing: $review"
     test "$(wc -l < "$review")" -eq 1 || fail "manual review evidence must be exactly one TSV row: $review"
     expected="$(release_field "$contract" 6)"
@@ -352,8 +390,6 @@ cmd_manual_policy() {
 cmd_artifact() {
     test "$#" -eq 4 || fail 'usage: produce-candidate-v1.sh artifact CONTRACT OUTPUT_ROOT ARTIFACT_NAME APK'
     local contract="$1" root="$2" name="$3" apk="$4" row expected_abis destination witness status actual_abis
-    contract_check "$contract"
-    prepare_root "$root"
     need unzip
     row="$(artifact_row "$contract" "$name")"
     expected_abis="$(printf '%s\n' "$row" | awk -F '\t' '{print $8}')"
@@ -386,8 +422,6 @@ cmd_artifact() {
 cmd_apk_identity() {
     test "$#" -eq 5 || fail 'usage: produce-candidate-v1.sh apk-identity CONTRACT OUTPUT_ROOT ARTIFACT_NAME AAPT2 APK'
     local contract="$1" root="$2" name="$3" aapt2="$4" apk="$5" package version_name version_code witness badging status abis
-    contract_check "$contract"
-    prepare_root "$root"
     need unzip
     package="$(release_field "$contract" 3)"
     version_name="$(release_field "$contract" 4)"
@@ -425,7 +459,7 @@ combined_toolchain() {
     local root="$1" witness="$root/witnesses/toolchain/buildserver.log" component row status=pass part part_status part_witness digest rank
     : > "$witness"
     for component in fdroiddata fdroidserver buildserver-image; do
-        row="$(get_state "$root" toolchain "$component")"
+        row="$(get_state "$root" toolchain "$component")" || return 1
         IFS=$'\t' read -r part_status part_witness part_digest <<< "$row"
         if test "$part_witness" != - && test -s "$root/$part_witness"; then
             digest="$(sha_file "$root/$part_witness")"
@@ -446,7 +480,7 @@ combined_toolchain() {
 
 row_for_state() {
     local root="$1" class="$2" name="$3" state status witness recorded_digest observed_digest
-    state="$(get_state "$root" "$class" "$name")"
+    state="$(get_state "$root" "$class" "$name")" || return 1
     IFS=$'\t' read -r status witness recorded_digest <<< "$state"
     if test "$witness" = - || ! test -s "$root/$witness"; then
         witness="$(write_missing_witness "$root" "$class-$name")"
@@ -466,9 +500,7 @@ emit_row() {
 cmd_finish() {
     test "$#" -eq 3 || fail 'usage: produce-candidate-v1.sh finish CONTRACT OUTPUT_ROOT RECEIPT'
     local contract="$1" root="$2" receipt="$3" source package version_name version_code data server image signing release_state tool_state name state status witness digest row abis code left right left_state right_state left_digest right_digest repro
-    contract_check "$contract"
-    prepare_root "$root"
-    need sha256sum
+    local left_status right_status comparison
     source="$(release_field "$contract" 6)"
     package="$(release_field "$contract" 3)"
     version_name="$(release_field "$contract" 4)"
@@ -521,29 +553,35 @@ cmd_finish() {
         test "$kind" = same_artifact || continue
         left_state="$(row_for_state "$root" artifact "$left")"
         right_state="$(row_for_state "$root" artifact "$right")"
-        IFS=$'\t' read -r _ _ left_digest <<< "$left_state"
-        IFS=$'\t' read -r _ _ right_digest <<< "$right_state"
+        IFS=$'\t' read -r left_status _ left_digest <<< "$left_state"
+        IFS=$'\t' read -r right_status _ right_digest <<< "$right_state"
+        comparison=not-verified
+        if [[ $left_status == pass && $right_status == pass ]]; then
+            if [[ $left_digest == "$right_digest" ]]; then comparison=pass; else comparison=fail; fi
+        elif [[ $left_status == fail || $right_status == fail ]]; then
+            comparison=fail
+        fi
         repro="$root/witnesses/reproducibility/$left--$right.tsv"
         {
             printf 'left\t%s\t%s\n' "$left" "$left_digest"
             printf 'right\t%s\t%s\n' "$right" "$right_digest"
-            if test "$left_digest" = "$right_digest"; then printf 'byte_identical\tpass\n'; else printf 'byte_identical\tfail\n'; fi
+            printf 'byte_identical\t%s\n' "$comparison"
         } > "$repro"
     done < "$contract"
     printf '%s\n' "$receipt"
 }
 
 case "${1:-}" in
-    init) shift; cmd_init "$@" ;;
-    source) shift; cmd_source "$@" ;;
-    toolchain-revision) shift; cmd_toolchain_revision "$@" ;;
-    buildserver-image) shift; cmd_buildserver_image "$@" ;;
-    check) shift; cmd_check "$@" ;;
-    fastlane) shift; cmd_fastlane "$@" ;;
-    manual-policy) shift; cmd_manual_policy "$@" ;;
-    artifact) shift; cmd_artifact "$@" ;;
-    apk-identity) shift; cmd_apk_identity "$@" ;;
-    finish) shift; cmd_finish "$@" ;;
+    init) shift; cmd_init "$@"; exit ;;
+    source) stage=cmd_source ;;
+    toolchain-revision) stage=cmd_toolchain_revision ;;
+    buildserver-image) stage=cmd_buildserver_image ;;
+    check) stage=cmd_check ;;
+    fastlane) stage=cmd_fastlane ;;
+    manual-policy) stage=cmd_manual_policy ;;
+    artifact) stage=cmd_artifact ;;
+    apk-identity) stage=cmd_apk_identity ;;
+    finish) stage=cmd_finish ;;
     *)
         cat >&2 <<'USAGE'
 usage: produce-candidate-v1.sh COMMAND ...
@@ -552,3 +590,8 @@ USAGE
         exit 2
         ;;
 esac
+
+# Every stage reads the verified snapshot, including finish and partial receipts.
+[[ $# -ge 3 ]] || fail 'expected COMMAND CONTRACT OUTPUT_ROOT'
+require_candidate "$2" "$3"
+"$stage" "$3/.producer/contract.tsv" "${@:3}"
