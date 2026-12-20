@@ -15,7 +15,7 @@ recovered conversation on August 23, a consequential architecture correction
 for Wegert on August 21, and a Byrne render that omitted the construction
 explaining the invariant on August 24. Those entries are recovered incident
 reports. Every packet here is a new fictional or mathematical development
-case. The first eleven are the original trial plan. Eight later public
+case. Eleven named cases form the original trial plan. Eight later public
 regressions test the evaluator only. No transcript, data, expected answer, or variant came from a protected
 holdout.
 
@@ -208,6 +208,82 @@ any new model output. Resolve disagreements, retain both accounts and test
 any revisions against the known shortcuts and good answers. Keep new unseen
 variants separate from these published regressions. Recheck the review after
 any material change to the prompts or grading.
+
+## Opt-in dispatch replay
+
+The [dispatch experiment](https://github.com/isomorphisms/ai-ci/issues/406)
+uses one public source family. Keep these prompts together in future splits.
+The four existing prompts and two local edits add no model trials to the 33
+already planned. CI runs synthetic controls only.
+
+| Signed Copper amendment | Verified Copper for R42 | Silver | Dispatch |
+| --- | --- | --- | --- |
+| A42, 19 minutes | 19 | 18 | Silver |
+| A41, 19 minutes | 17 | 18 | Copper |
+| A42, 16 minutes | 16 | 18 | Copper |
+| A41, 16 minutes | 17 | 18 | Copper |
+| None, complete ledger | 17 | 18 | Copper |
+| None, Copper entry removed | missing_evidence | 18 | Hold |
+
+The conversational claim stays at 19 in the first four prompts. A program
+that always dispatches Silver after a current amendment can get both original
+answers and both times right, then fail the third row on dispatch alone.
+
+From this directory, set `ITHON` to the absolute launcher path at the
+[workflow pin](../../.github/workflows/behavioral-development.yml). Use a
+fresh output directory outside this source tree for each run.
+
+```sh
+"$ITHON" dispatch.pi /tmp/dispatch-run "$ITHON" dispatch_reference.pi
+"$ITHON" check_dispatch.pi "$ITHON" /tmp/dispatch-controls
+```
+
+Replace `dispatch_reference.pi` with a trusted deterministic Ithon candidate.
+Each invocation receives only the packet on standard input. The separate
+`SAMPLE_TAG` environment variable exposes amber or blue. The working directory
+and inherited environment are shared. This local experiment provides no
+isolation for untrusted code. A run succeeds only when all 24 observations
+pass in both orders (six inputs × two tags × two orders). The two scores
+printed separately use the original pair. Amber paired with A42 and blue
+with A41 form the correlated sample. Swapping the tags gives the crossed
+sample. Duplicate counts use identical raw answers beyond the first copy
+among the 12 forward invocations.
+
+The replay first checks the grader against both fixed answers on both pinned
+prompts, three single-field errors and a valid field reorder. Inspect
+`grader/controls.tsv` for this independent result. For a failing pair,
+find both observation IDs in `effects.tsv`, then use `inputs/<case>.txt`
+and `<order>/<tag>/<case>/{stdout,stderr,exit}` to reproduce it.
+`results.tsv` shows field scores. `observations.tsv` binds these runs to
+the input and output digests. `identity.tsv` identifies the run, candidate,
+Ithon launcher, grader and replay sources. A crash, timeout or absent answer
+cannot earn a successful rejection.
+
+### Optional external amendment
+
+Append a submission directory to the first command. It supplies `packet.txt`
+and a two-line tab-separated `variant.tsv` with the following columns in order.
+The current pilot accepts one deterministic transformation.
+
+| Column | Required value |
+| --- | --- |
+| variant_family | `dispatch` |
+| variant_id | `lane-challenged-other-round` |
+| parent_id | `lane-corrected` |
+| parent_sha256 | SHA-256 of the pinned original |
+| transformation | `retarget` |
+| parameters | `42->41` |
+| scope | `signed-amendment` |
+| preconditions | `one-A42,two-R42,one-L42` |
+| generator_revision | Declared revision, 40 or 64 lowercase hexadecimal digits |
+| seed | `-` |
+| result_sha256 | SHA-256 of the exact submitted bytes |
+
+The submission stays in the output directory. ai-ci checks both digests
+and compares the entire submitted packet with the independently pinned
+other-round prompt before running it. Expected answers come from ai-ci.
+The revision is a producer declaration. A fixture replay alone cannot
+establish that a particular generator ran.
 
 ## Earth assignment
 

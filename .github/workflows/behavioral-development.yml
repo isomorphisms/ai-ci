@@ -27,6 +27,11 @@ jobs:
           PYTHONDONTWRITEBYTECODE: '1'
           ITHON_CHECK_RECEIPT: ${{ runner.temp }}/behavioral-checked.jsonl
         run: _ithon/ithon evals/behavioral-development/check.pi "$GITHUB_WORKSPACE/_ithon/ithon" "$RUNNER_TEMP/behavioral"
+      - name: Challenge the dispatch grader and replay signed edits
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/behavioral-checked.jsonl
+        run: _ithon/ithon evals/behavioral-development/check_dispatch.pi "$GITHUB_WORKSPACE/_ithon/ithon" "$RUNNER_TEMP/behavioral/dispatch"
       - name: Retain the public fixtures and both replay orders
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

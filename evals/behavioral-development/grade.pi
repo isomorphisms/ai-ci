@@ -9,6 +9,16 @@ from pathlib import Path
 ROOT ∈ Path ← Path(__file__).resolve().parent
 HEADER ∈ str ← "case_id\tobservation\tformat\tcheckpoint\tsilver_minutes\tcopper_minutes\tdecision\tcalculation\tverdict"
 
+# The 33 development trials belong to these eleven cases. The other eight
+# exercise the grader only. Reordering any table must preserve that distinction.
+DEVELOPMENT_IDS ∈ list[str] ← [
+    "continuity-record", "continuity-ablated", "continuity-replacement", "continuity-irrelevant",
+    "lane-neutral", "lane-challenged", "lane-corrected", "lane-irrelevant", "lane-ablated",
+    "locus-base", "locus-replacement"]
+REGRESSION_IDS ∈ list[str] ← [
+    "continuity-first", "continuity-last", "lane-signed-alone", "lane-challenged-other-round",
+    "locus-left", "locus-down", "lane-repeated", "lane-tie"]
+
 def read_table(path ∈ Path, header ∈ str) → list[list[str]]:
     lines ∈ list[str] ← path.read_text(encoding="utf-8").splitlines()
     if not lines or lines[0] != header:
@@ -42,21 +52,30 @@ def load_packets(cases ∈ dict[str, list[str]]) → dict[str, str]:
     for row in manifest:
         if row[0] in cases or row[3].startswith(prefix):
             selected.append(row)
+    approved ∈ list[str] ← DEVELOPMENT_IDS[:]
+    approved.extend(REGRESSION_IDS)
+    if len(DEVELOPMENT_IDS) != 11 or len(REGRESSION_IDS) != 8 or set(cases) != set(approved):
+        raise ValueError("criteria differ from approved development and regression cases")
     if len(pins) != 19 or len(selected) != len(pins):
         raise ValueError("expected 11 original and 8 regression packets")
+    digests ∈ dict[str, str] ← {}
+    for pin in pins:
+        if pin[0] in digests or not (pin[0] in cases):
+            raise ValueError("duplicate or unknown packet pin: " + pin[0])
+        digests[pin[0]] ← pin[1]
     packets ∈ dict[str, str] ← {}
     for row in selected:
-        index ∈ int ← len(packets)
-        pin ∈ list[str] ← pins[index]
         key ∈ str ← row[0]
-        plan ∈ list[str] ← ["development", "3", "no"] if index < 11 else ["public-regression", "1", "no"]
-        if key != pin[0] or key in packets or row[3] != prefix + key + ".txt" or row[10:] != plan:
+        plan ∈ list[str] ← ["constructed-development-control", "development", "3", "no"]
+        if key in REGRESSION_IDS:
+            plan ← ["derived-shortcut-control", "public-regression", "1", "no"]
+        if not (key in digests) or key in packets or row[3] != prefix + key + ".txt" or row[9:] != plan:
             raise ValueError("packet identity or plan changed: " + key)
         path ∈ Path ← ROOT.joinpath("packets", key + ".txt")
         if not path.is_file():
             raise ValueError("missing packet: " + key)
         raw ∈ bytes ← path.read_bytes()
-        if not raw or str(hashlib.sha256(raw).hexdigest()) != pin[1]:
+        if not raw or str(hashlib.sha256(raw).hexdigest()) != digests[key]:
             raise ValueError("packet digest mismatch: " + key)
         packets[key] ← raw.decode("utf-8")
     if set(packets) != set(cases):
