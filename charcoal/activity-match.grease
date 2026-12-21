@@ -6,18 +6,20 @@ proc charcoal_require_resumed(file, package, activity) {
       shortened = full;
       if (index(activity, package ".") == 1)
         shortened = package "/." substr(activity, length(package) + 2);
-      found = 0;
     }
     /^[[:space:]]*(mResumedActivity|topResumedActivity)[=:]/ {
-      for (i = 2; i <= NF; ++i) {
-        token = $i;
-        sub(/[},]$/, "", token);
-        if ($(i-1) == "u0" && (token == full || token == shortened)) {
-          print $0;
-          found = 1;
-        }
-      }
+      # On the single-display fixture all resumed records must agree.
+      # Match the owner of the record, never a later component in its text.
+      record = $0;
+      sub(/^[[:space:]]*(mResumedActivity|topResumedActivity)[=:][[:space:]]*/, "");
+      token = $3;
+      sub(/[},]$/, "", token);
+      if ($1 !~ /^ActivityRecord[{][^}]+$/ || $2 != "u0" ||
+          (token != full && token != shortened)) bad = 1;
     }
-    END { exit !found }
+    END {
+      if (bad || !length(record)) exit 1;
+      print record;
+    }
   ' "$file"
 }

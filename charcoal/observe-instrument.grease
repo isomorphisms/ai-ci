@@ -52,7 +52,7 @@ for mode in no yes {
   charcoal_read_mode "$adb" "$serial" "$mode" "$output/$mode.after-capture"
   "$adb" -s "$serial" shell dumpsys activity activities > "$output/activity-after-$mode.txt"
   charcoal_require_resumed "$output/activity-after-$mode.txt" "$package" android.app.NativeActivity
-  "$runtime" "$suite/check-frame.grease" "$ffmpeg" "$output/instrument-$mode.png" "$output/instrument-$mode.frame.txt"
+  "$runtime" "$suite/check-frame.grease" "$ffmpeg" "$output/instrument-$mode.png" "$output/instrument-$mode.frame.txt" launch
   "$ffmpeg" -nostdin -hide_banner -i "$output/instrument-$mode.png" \
     -vf 'crop=1:1:2:200,format=rgb24' -frames:v 1 -f rawvideo "$output/root-$mode.rgb" > "$output/root-$mode.decode.txt" 2>&1
   od -An -tu1 "$output/root-$mode.rgb" > "$output/root-$mode.txt"

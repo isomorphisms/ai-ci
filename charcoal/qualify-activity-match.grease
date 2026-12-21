@@ -5,6 +5,8 @@ var root = ARGV[0]
 var output = ARGV[1]
 mkdir -p "$output"
 source "$root/charcoal/activity-match.grease"
+printf '    topResumedActivity=ActivityRecord{64808fd u0 org.isomorphisms.fastchat.diskstreaming.arena/android.app.NativeActivity t8}\n' > "$output/fastchat.txt"
+charcoal_require_resumed "$output/fastchat.txt" org.isomorphisms.fastchat.diskstreaming.arena android.app.NativeActivity
 printf '    topResumedActivity=ActivityRecord{64808fd u0 com.isomorphisms.pasteboard/android.app.NativeActivity t8}\n' > "$output/full.txt"
 charcoal_require_resumed "$output/full.txt" com.isomorphisms.pasteboard android.app.NativeActivity
 printf '    mResumedActivity: ActivityRecord{123 u0 com.isomorphisms.pasteboard/android.app.NativeActivityOther t8}\n' > "$output/prefix.txt"
@@ -19,9 +21,15 @@ printf '    topResumedActivity=ActivityRecord{123 u0 com.stevenfoerster.porthole
 printf '    mLastPausedActivity: ActivityRecord{123 u0 com.stevenfoerster.porthole/.ui.MainActivity t8}\n' > "$output/stale.txt"
 printf '    topResumedActivity=null\n' > "$output/null.txt"
 printf '    topResumedActivity=ActivityRecord{123 u10 com.stevenfoerster.porthole/.ui.MainActivity t8}\n' > "$output/wrong-user.txt"
-for label in wrong-package wrong-class wrong-user stale null {
+cat "$output/short.txt" "$output/long.txt" > "$output/agree.txt"
+charcoal_require_resumed "$output/agree.txt" com.stevenfoerster.porthole com.stevenfoerster.porthole.ui.MainActivity
+cat "$output/short.txt" "$output/wrong-package.txt" > "$output/conflict.txt"
+cat "$output/wrong-user.txt" "$output/short.txt" > "$output/conflict-reversed.txt"
+printf '    topResumedActivity=ActivityRecord{123 u0 com.other/.ui.MainActivity t8} u0 com.stevenfoerster.porthole/.ui.MainActivity\n' > "$output/trailing.txt"
+for label in wrong-package wrong-class wrong-user stale null conflict conflict-reversed trailing {
   try { charcoal_require_resumed "$output/$label.txt" com.stevenfoerster.porthole com.stevenfoerster.porthole.ui.MainActivity > "$output/$label.observed.txt" }
   test "$[_error.code]" -eq 1
 }
 printf 'activity_identity\tPASS\nfull_and_short\tPASS\nwrong_package\tREJECTED\nwrong_class\tREJECTED\nwrong_user\tREJECTED\nstale\tREJECTED\nnull\tREJECTED\n' > "$output/receipt.tsv"
+printf 'fastchat\tPASS\nclass_prefix\tREJECTED\nconflicting_foreground\tREJECTED\ntrailing_component\tREJECTED\n' >> "$output/receipt.tsv"
 cat "$output/receipt.tsv"

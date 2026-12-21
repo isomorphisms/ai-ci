@@ -14,3 +14,9 @@ try { "$grease" "$directory/check-frame.grease" "$ffmpeg" "$output/light.png" "$
 if (_error.code !== 1) { echo 'FAIL screenshot guard did not reject white frame' >&2; exit 1 }
 rg -x -F 'FAIL charcoal screenshot: less than 80 percent dark pixels' "$output/refused.txt"
 echo 'PASS dark screenshot and targeted white-background rejection'
+"$ffmpeg" -nostdin -hide_banner -f lavfi -i color=c=0x212121:s=480x960 -frames:v 1 "$output/launch.png" > "$output/generate-launch.txt" 2>&1
+"$grease" "$directory/check-frame.grease" "$ffmpeg" "$output/launch.png" "$output/launch.txt" launch
+try { "$grease" "$directory/check-frame.grease" "$ffmpeg" "$output/good.png" "$output/small.txt" launch > "$output/wrong-size.txt" 2>&1 }
+if (_error.code !== 1) { echo 'FAIL launch guard accepted undersized image' >&2; exit 1 }
+rg -x -F 'FAIL charcoal launch screenshot: expected one 480x960 PNG' "$output/wrong-size.txt"
+echo 'PASS launch geometry and targeted undersized-frame rejection'
