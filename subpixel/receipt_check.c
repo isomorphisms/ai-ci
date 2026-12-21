@@ -41,8 +41,9 @@ static void field_line(char *buffer, size_t size, const char *field,
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3) {
-        fputs("usage: receipt-check RECEIPT EXPECTED_IKEFILE_IDENTITY\n", stderr);
+    if (argc != 3 && argc != 4) {
+        fputs("usage: receipt-check RECEIPT EXPECTED_IKEFILE_IDENTITY [ABSOLUTE_GREASE_RUNNER]\n",
+              stderr);
         return 2;
     }
     const char *identity = argv[2];
@@ -51,6 +52,8 @@ int main(int argc, char **argv) {
     for (const char *c = identity + 7; *c; ++c)
         if (!(('0' <= *c && *c <= '9') || ('a' <= *c && *c <= 'f')))
             error("malformed identity");
+    const char *runner = argc == 4 ? argv[3] : "POSIX-system()";
+    if (argc == 4 && runner[0] != '/') error("expected absolute runner path");
 
     FILE *input = fopen(argv[1], "rb");
     if (!input) error("cannot open receipt");
@@ -63,8 +66,10 @@ int main(int argc, char **argv) {
     require_line(input, line, "selected target");
     field_line(line, sizeof line, "ikefile_identity_hex", identity);
     require_line(input, line, "Ikefile digest");
-    require_line(input, "recipe_runner_mode\tposix-system", "runner mode");
-    field_line(line, sizeof line, "recipe_runner_identity_hex", "POSIX-system()");
+    require_line(input, argc == 4 ? "recipe_runner_mode\texternal-source-file"
+                                 : "recipe_runner_mode\tposix-system",
+                 "runner mode");
+    field_line(line, sizeof line, "recipe_runner_identity_hex", runner);
     require_line(input, line, "recipe runner identity");
     if (snprintf(line, sizeof line, "rule\t0\t%s", hex_target) >= (int)sizeof line)
         error("rule overflow");

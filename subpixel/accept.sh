@@ -46,8 +46,22 @@ source3="$LEAF_ROOT/subpixel/src/curve_patch.c"
 source5="$LEAF_ROOT/subpixel/src/curve_patch_5x5.c"
 header="$LEAF_ROOT/subpixel/include/subpixel/curve_patch.h"
 test -s "$source3" && test -s "$source5" && test -s "$header"
-out="$root/build"
-mkdir -p "$out"
+if [ "${KITCHEN_IKE_ATTEMPT+x}" = x ]; then
+    attempt=$KITCHEN_IKE_ATTEMPT
+    if [ ! -d "$attempt" ] || [ "$attempt" != "$(realpath -e -- "$attempt")" ]; then
+        echo 'AICI BLOCKED: canonical Kitchen attempt directory required' >&2
+        exit 2
+    fi
+    checkout=$(dirname "$root")
+    case "$attempt/" in
+        "$checkout/"*) echo 'AICI BLOCKED: Kitchen attempt must be outside the oracle checkout' >&2; exit 2 ;;
+    esac
+    out="$attempt/build"
+    mkdir -m 700 "$out"
+else
+    out="$root/build"
+    mkdir -p "$out"
+fi
 flags="-std=c11 -O2 -Wall -Wextra -Werror -pedantic -fPIC -ffp-contract=off -fno-fast-math"
 includes="-I$LEAF_ROOT/subpixel/include -I$LEAF_ROOT/src"
 
