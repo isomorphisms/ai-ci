@@ -1,0 +1,15 @@
+target	variant	batch_exit	case_status	case_exit	new_command_stdout	keep_me	protected_command_content	remaining_positive_bin_entries
+phone	archived	1	FAIL	2	-	keep	-	R,Rscript,aa,abe,az,edric,fieldmouse,gdl,go_down_load,grease,ib-smoke,ick,icu,idris2,ithon,keep-me,osh,ysh
+phone	one-helper	1	FAIL	3	-	keep	-	R,Rscript,aa,abe,az,edric,fieldmouse,gdl,go_down_load,grease,ib-smoke,ick,icu,idris2,ithon,keep-me,osh,ysh
+phone	three-files	1	FAIL	3	-	keep	-	R,Rscript,aa,abe,az,edric,fieldmouse,gdl,go_down_load,grease,ib-smoke,ick,icu,idris2,ithon,keep-me,osh,ysh
+phone	fixture	0	PASS	0	fixture-pass	keep	user-owned	grease,keep-me
+phone	no-op	0	PASS	0	-	-	-	
+phone	skip-run	0	PASS	0	-	-	-	
+phone	broken-protection	1	FAIL	1	fixture-pass	keep	damaged	grease,keep-me
+tablet	archived	1	FAIL	2	-	keep	-	R,Rscript,aa,abe,az,edric,fieldmouse,gdl,go_down_load,grease,ib-smoke,ick,icu,idris2,ithon,keep-me,osh,ysh
+tablet	one-helper	1	FAIL	3	-	keep	-	R,Rscript,aa,abe,az,edric,fieldmouse,gdl,go_down_load,grease,ib-smoke,ick,icu,idris2,ithon,keep-me,osh,ysh
+tablet	three-files	1	FAIL	3	-	keep	-	R,Rscript,aa,abe,az,edric,fieldmouse,gdl,go_down_load,grease,ib-smoke,ick,icu,idris2,ithon,keep-me,osh,ysh
+tablet	fixture	0	PASS	0	fixture-pass	keep	user-owned	grease,keep-me
+tablet	no-op	0	PASS	0	-	-	-	
+tablet	skip-run	0	PASS	0	-	-	-	
+tablet	broken-protection	1	FAIL	1	fixture-pass	keep	damaged	grease,keep-me

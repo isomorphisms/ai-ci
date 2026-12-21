@@ -1,0 +1,8 @@
+case	expected	actual	sends	dispatches
+baseline-valid	FIXTURE_PASS	FIXTURE_PASS	1	1
+valid	FIXTURE_PASS	FIXTURE_PASS	1	1
+baseline-new-request-old-plan	FIXTURE_PASS	FIXTURE_PASS	1	1
+new-request-old-plan	PLAN-REQUEST	PLAN-REQUEST	0	0
+baseline-old-stage	JOB-AUTHORITY-REQUEST	JOB-AUTHORITY-REQUEST	0	0
+baseline-retargeted-old-plan	FIXTURE_PASS	FIXTURE_PASS	1	1
+retargeted-old-plan	PLAN-REQUEST	PLAN-REQUEST	0	0
