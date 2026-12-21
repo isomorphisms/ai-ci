@@ -1,0 +1,16 @@
+stage	status	scope
+host-declaration-oracle	PASS	3 valid profiles, 7 expected refusals, literal expected rows
+host-runtime-policy-model	PASS	5 transition properties; no Android runtime
+compiler-typecheck	NOT_RUN	no Idriç/Chez compiler installed
+contradictory-typecheck	NOT_RUN	negative source prepared
+compiled-host-execution	NOT_RUN	Idriç CLI and plan source uncompiled
+native-x86_64-representation	PASS	ELF read-only LOAD .rodata symbol and code inspection
+native-x86_64-execution	PASS	70 rows, bounds, pointer identity, copy isolation; 0/0 vs 2/140 allocation/copy counters
+native-aarch64-representation	PASS	Clang freestanding Android-target ELF .rodata, bounds check and byte load
+native-aarch64-execution	NOT_RUN	no Android loader or target execution
+manual-offline-dex-oracle	PASS	1308-byte fixed fixture; independent byte checks, all 70 values, payload mutant refused
+independent-baksmali-decode	NOT_RUN	no assembler/disassembler JAR
+idric-direct-dex-emission	NOT_RUN	no prepared compiler/backend toolchain
+art-loaded-and-executed	NOT_RUN	no ADB/ART
+installed-app-readiness	NOT_RUN	no app changes or APK
+physical-c67-display-and-input	NOT_RUN	no device

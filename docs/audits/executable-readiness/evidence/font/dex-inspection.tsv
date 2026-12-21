@@ -1,0 +1,9 @@
+dex_bytes	1308
+array_code_bytes	94
+array_payload_bytes	70
+row_code_bytes	720
+array_new_array_instructions	1
+array_fill_array_data_instructions	1
+row_new_array_instructions	0
+row_fill_array_data_instructions	0
+all_70_values	PASS

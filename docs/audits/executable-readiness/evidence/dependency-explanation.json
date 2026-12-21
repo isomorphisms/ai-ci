@@ -1,0 +1,272 @@
+{
+  "reader": {
+    "platform": {
+      "phase": "first",
+      "path": [
+        "shell",
+        "platform"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "font": {
+      "phase": "first",
+      "path": [
+        "shell",
+        "font"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "shell": {
+      "phase": "first",
+      "path": [
+        "shell"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "lua": {
+      "phase": "after",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "render_chart",
+        "checked_restore",
+        "application",
+        "lua"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "checked_dex": {
+      "phase": "after",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "render_chart",
+        "checked_restore",
+        "application",
+        "checked_dex"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "application": {
+      "phase": "after",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "render_chart",
+        "checked_restore",
+        "application"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "checked_restore": {
+      "phase": "after",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "render_chart",
+        "checked_restore"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "render_chart": {
+      "phase": "after",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "render_chart"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "chart_view": {
+      "phase": "after",
+      "path": [
+        "chart_actions",
+        "chart_view"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "chart_actions": {
+      "phase": "after",
+      "path": [
+        "chart_actions"
+      ],
+      "preference": "after",
+      "reason": "root or transitive prerequisite"
+    },
+    "dictionary": {
+      "phase": "demand",
+      "path": null,
+      "preference": "demand",
+      "reason": "explicit on demand"
+    }
+  },
+  "reader-override": {
+    "platform": {
+      "phase": "first",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "render_chart",
+        "checked_restore",
+        "application",
+        "lua",
+        "platform"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "font": {
+      "phase": "first",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "font"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "shell": {
+      "phase": "demand",
+      "path": null,
+      "preference": "infer",
+      "reason": "unused by earlier roots; default on demand"
+    },
+    "lua": {
+      "phase": "first",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "render_chart",
+        "checked_restore",
+        "application",
+        "lua"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "checked_dex": {
+      "phase": "first",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "render_chart",
+        "checked_restore",
+        "application",
+        "checked_dex"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "application": {
+      "phase": "first",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "render_chart",
+        "checked_restore",
+        "application"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "checked_restore": {
+      "phase": "first",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "render_chart",
+        "checked_restore"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "render_chart": {
+      "phase": "first",
+      "path": [
+        "chart_actions",
+        "chart_view",
+        "render_chart"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "chart_view": {
+      "phase": "first",
+      "path": [
+        "chart_actions",
+        "chart_view"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "chart_actions": {
+      "phase": "first",
+      "path": [
+        "chart_actions"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "dictionary": {
+      "phase": "demand",
+      "path": null,
+      "preference": "demand",
+      "reason": "explicit on demand"
+    }
+  },
+  "cli": {
+    "arguments": {
+      "phase": "first",
+      "path": [
+        "write_answer",
+        "answer",
+        "parse",
+        "arguments"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "parse": {
+      "phase": "first",
+      "path": [
+        "write_answer",
+        "answer",
+        "parse"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "answer": {
+      "phase": "first",
+      "path": [
+        "write_answer",
+        "answer"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "write_answer": {
+      "phase": "first",
+      "path": [
+        "write_answer"
+      ],
+      "preference": "infer",
+      "reason": "root or transitive prerequisite"
+    },
+    "diagnostics": {
+      "phase": "demand",
+      "path": null,
+      "preference": "demand",
+      "reason": "explicit on demand"
+    }
+  }
+}

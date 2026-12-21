@@ -1,0 +1,19 @@
+
+evidence/font/libfont-aarch64.so:	file format elf64-littleaarch64
+
+Disassembly of section .text:
+
+00000000000042b0 <font_rows>:
+    42b0: d503201f     	nop
+    42b4: 10fdfda0     	adr	x0, 0x268 <font_data>
+    42b8: d65f03c0     	ret
+
+00000000000042bc <font_row>:
+    42bc: 7101141f     	cmp	w0, #0x45
+    42c0: 540000a8     	b.hi	0x42d4 <font_row+0x18>
+    42c4: d503201f     	nop
+    42c8: 10fdfd08     	adr	x8, 0x268 <font_data>
+    42cc: 38604900     	ldrb	w0, [x8, w0, uxtw]
+    42d0: d65f03c0     	ret
+    42d4: 12800000     	mov	w0, #-0x1               // =-1
+    42d8: d65f03c0     	ret

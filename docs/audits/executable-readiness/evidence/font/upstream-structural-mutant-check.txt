@@ -1,0 +1,4 @@
+DEX magic/version       PASS (035)
+DEX header/layout       PASS
+DEX SHA-1 signature     PASS
+DEX Adler-32 checksum   PASS

@@ -1,0 +1,5 @@
+construction-is-not-observation	PASS
+stale-generation-refused	PASS
+restore-failure-disabled	PASS
+chart-action-after-validation	PASS
+dictionary-on-demand	PASS

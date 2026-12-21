@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "android-NDK/dex/idric/tests/dex/readiness-font/inspect_fixture.py", line 32, in <module>
+    assert b[payload+8:payload+8+len(expected)]==expected
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
