@@ -43,7 +43,15 @@ namespaces, actual resumed Activities, a charcoal root pixel and light ink
 inside the application canvas, excluding system-bar icons. This rejects a blank
 launch window without pretending to read sensor values or establish accuracy.
 
-The shared bootstrap stages the published portable `bin/grease` launcher with
+The [launch observers](launch-observers.md) use source-built Grease. Both
+workflows retain the exact source snapshots, check user 0 and the resumed
+component on both sides of each capture, and require the service and active
+resource qualifier to agree. Inspect `no.system-mode`, `yes.system-mode` and
+the corresponding `*.after-capture` directories for the readings. A successful
+receipt also requires a separate day-mode readback in `restored.readback`.
+These pinned APK samples do not qualify a new producer build.
+
+Workflows using `charcoal-grease` stage the published portable `bin/grease` launcher with
 SHA256 `37088097c36a2f82cf45aaea9392e4a4cf16155fecb9da87d08a9c7fb4d92e4a`
 beside the unchanged qualified host engine. Consumer checks invoke that canonical
 entrypoint; the underlying engine name remains package material. GitHub's fixed

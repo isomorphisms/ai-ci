@@ -9,10 +9,10 @@ proc charcoal_require_resumed(file, package, activity) {
       found = 0;
     }
     /^[[:space:]]*(mResumedActivity|topResumedActivity)[=:]/ {
-      for (i = 1; i <= NF; ++i) {
+      for (i = 2; i <= NF; ++i) {
         token = $i;
         sub(/[},]$/, "", token);
-        if (token == full || token == shortened) {
+        if ($(i-1) == "u0" && (token == full || token == shortened)) {
           print $0;
           found = 1;
         }

@@ -1,0 +1,138 @@
+name: Cat Food native Ithon fixtures
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/catfood-native-ithon-fixtures.yml
+      - catfood-workbench/verify-ithon.grease
+      - catfood-workbench/self-test-ithon.grease
+      - ci/build-toolchain.tsv
+      - grease-fixtures/**
+      - source-integrity/**
+  pull_request:
+    paths:
+      - .github/workflows/catfood-native-ithon-fixtures.yml
+      - catfood-workbench/verify-ithon.grease
+      - catfood-workbench/self-test-ithon.grease
+      - ci/build-toolchain.tsv
+      - grease-fixtures/**
+      - source-integrity/**
+
+permissions:
+  contents: read
+
+jobs:
+  catfood-native-ithon:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      ITHON_REPOSITORY: dilapidated-shed/ithon
+      ITHON_REVISION: 74ab6d6044b07b76a910978437a34a6b5ac6acda
+      ITHON_SOURCE: ${{ github.workspace }}/.native-ithon-source
+      ICK_REVISION: c61e448251744a2f40ad743ebef1a027bdcd2f9d
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out the exact Cat Food native Ithon source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: 74ab6d6044b07b76a910978437a34a6b5ac6acda
+          path: .native-ithon-source
+          persist-credentials: false
+      - name: Build the pinned partial Grease fixture runtime
+        id: grease
+        uses: ./grease-fixtures
+      - name: Select the qualified native ICK compiler
+        id: ick
+        uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+      - name: Set fixture paths for this runner
+        shell: sh
+        run: |
+          printf '%s\n' "ITHON_BUILD=$RUNNER_TEMP/catfood-ithon-build" \
+            "ITHON_BUILD_EVIDENCE=$RUNNER_TEMP/catfood-ithon-producer" >> "$GITHUB_ENV"
+      - name: Build and test the pinned native Ithon source
+        shell: sh
+        env:
+          CC: ${{ steps.ick.outputs.compiler }}
+          CFLAGS: -fno-link-libatomic -static-libgcc
+          LDFLAGS: -fno-link-libatomic -static-libgcc
+        run: |
+          test -x "$CC"
+          awk -F '\t' -v revision="$ICK_REVISION" '
+            $1 == "catfood-native-ithon-host-fixture" {
+              rows++
+              if ($2 == "linux-x86_64" && $3 == "ick" && $4 == revision &&
+                  $5 == "qualified" && NF == 6 && $6 != "") qualified++
+            }
+            END { exit !(rows == 1 && qualified == 1) }
+          ' ci/build-toolchain.tsv
+          mkdir "$ITHON_BUILD_EVIDENCE"
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD" \
+            "$ITHON_BUILD_EVIDENCE/verifier-source" -- \
+            sh "$GITHUB_WORKSPACE/source-integrity/run.sh" "$ITHON_SOURCE" "$ITHON_REPOSITORY" "$ITHON_REVISION" \
+              "$ITHON_BUILD_EVIDENCE/producer-source" -- sh -ec '
+                printf "toolchain\tick\nick_revision\t%s\n" "$ICK_REVISION" > "$ITHON_BUILD_EVIDENCE/build.tsv"
+                sha256sum "$CC" > "$ITHON_BUILD_EVIDENCE/compiler.sha256"
+                "$CC" --version > "$ITHON_BUILD_EVIDENCE/compiler.version"
+                mkdir "$ITHON_BUILD"
+                cd "$ITHON_BUILD"
+                "$ITHON_SOURCE/configure" --with-pydebug > "$ITHON_BUILD_EVIDENCE/configure.log" 2>&1
+                configured_cc=$(sed -n "s/^CC=[[:space:]]*//p" Makefile)
+                test "$configured_cc" = "$CC"
+                make -j2 > "$ITHON_BUILD_EVIDENCE/build.log" 2>&1
+                ./python -m test -v test_ithon_syntax > "$ITHON_BUILD_EVIDENCE/syntax.log" 2>&1
+                grep -Fx "Total tests: run=11" "$ITHON_BUILD_EVIDENCE/syntax.log"
+                grep -Fx "Result: SUCCESS" "$ITHON_BUILD_EVIDENCE/syntax.log"
+                ./python -c "x ← 42; assert x == 42"
+                executable=$(sha256sum < ./python)
+                printf "%s\n" "${executable%% *}" > "$ITHON_BUILD_EVIDENCE/executable.sha256"
+              '
+      - name: Exercise native Ithon source checking, streams and refusals
+        shell: sh
+        env:
+          GREASE: ${{ steps.grease.outputs.executable }}
+          GREASE_RECEIPT: ${{ steps.grease.outputs.receipt }}
+        run: |
+          grease_expected=$(awk -F '\t' '
+            $1 == "executable_sha256" { value = $2; matches++ }
+            END { if (matches != 1) exit 1; print value }
+          ' "$GREASE_RECEIPT/build.tsv")
+          grease_observed=$(sha256sum < "$GREASE")
+          test "${grease_observed%% *}" = "$grease_expected"
+          ITHON_SHA256=$(cat "$ITHON_BUILD_EVIDENCE/executable.sha256")
+          export ITHON_SHA256
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD" \
+            "$RUNNER_TEMP/catfood-ithon-verifier-source" -- \
+            sh "$GITHUB_WORKSPACE/source-integrity/run.sh" "$ITHON_SOURCE" "$ITHON_REPOSITORY" "$ITHON_REVISION" \
+              "$RUNNER_TEMP/catfood-ithon-runtime-source" -- sh -ec '
+                verify="$GITHUB_WORKSPACE/catfood-workbench/verify-ithon.grease"
+                controls="$GITHUB_WORKSPACE/catfood-workbench/self-test-ithon.grease"
+                native="$ITHON_BUILD/python"
+                first="$RUNNER_TEMP/catfood-ithon-cases"
+                second="$RUNNER_TEMP/catfood-ithon-repeat"
+                timeout 60 "$GREASE" "$verify" "$native" "$ITHON_SHA256" "$first"
+                timeout 60 "$GREASE" "$verify" "$native" "$ITHON_SHA256" "$second"
+                diff -r "$first" "$second"
+                timeout 60 "$GREASE" "$controls" "$GREASE" "$verify" "$native" \
+                  > "$RUNNER_TEMP/catfood-ithon-controls.tsv"
+                cat "$RUNNER_TEMP/catfood-ithon-controls.tsv"
+              '
+      - name: Retain producer and independent fixture observations
+        if: always() && steps.grease.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: catfood-ithon-fixtures-${{ github.event_name }}-${{ env.EXPECTED_HEAD }}
+          path: |
+            ${{ steps.grease.outputs.receipt }}
+            ${{ env.ITHON_BUILD_EVIDENCE }}
+            ${{ runner.temp }}/catfood-ithon-verifier-source
+            ${{ runner.temp }}/catfood-ithon-runtime-source
+            ${{ runner.temp }}/catfood-ithon-cases
+            ${{ runner.temp }}/catfood-ithon-repeat
+            ${{ runner.temp }}/catfood-ithon-controls.tsv
+          if-no-files-found: error

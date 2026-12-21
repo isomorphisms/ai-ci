@@ -18,11 +18,16 @@ Idriç checkout itself:
 bash sms/run-cross-repository.sh ../Idric-Net ../az ../Idric
 ```
 
-The CI workflow checks out the configured moving branches whenever it runs.
-`sms/build/current-head-receipt.tsv` records every requested ref, resolved SHA,
-clean/dirty state, stage result, and first failure. A failed prerequisite leaves
-later stages as `SKIP`; it is never relabeled as an independent downstream
-failure.
+The workflow resolves the [SMS lane manifest](../idric/current-heads-v1.tsv)
+once and checks out those exact commits. The acceptance lane follows ai-ci main
+for scheduled runs. A push uses its event commit and a pull request uses its
+exact head. The runner verifies each checkout's GitHub origin, commit and
+tracked source before starting the build.
+
+`sms/build/current-head-receipt.tsv` version 2 records the receipt owner, each
+verified requested ref and resolved SHA, tracked-source status, stage results
+and the first failure. Later stages remain `SKIP` after a failed prerequisite.
+The hosted artifact also retains the branch selections and checkout snapshots.
 
 Idric-Net owns SMS meanings and the deterministic request parser. `az` owns the
 command-line/filesystem service state and fake transport used by this receipt.

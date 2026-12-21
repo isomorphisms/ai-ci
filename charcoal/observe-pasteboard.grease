@@ -10,6 +10,8 @@ var runtime = ARGV[4]
 var output = ARGV[5]
 var api = ARGV[6]
 var suite = $(realpath "$(dirname "$0")")
+source "$suite/activity-match.grease"
+source "$suite/system-mode.grease"
 var package = 'com.isomorphisms.pasteboard'
 var activity = 'android.app.NativeActivity'
 var source = 'e3b018bfa12cd1d33cfd8ee4934ef3ce688c2a66'
@@ -33,26 +35,28 @@ var component = "$package/$activity"
 var ffmpeg = $(command -v ffmpeg)
 test ! -e "$output"
 mkdir -p "$output"
-"$adb" -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r' | rg -x 1
-test "$("$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" = "$api"
-"$adb" -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r' | rg -x x86_64
+charcoal_require_emulator "$adb" "$serial" "$api"
 "$sdk/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" > "$output/signer.txt"
 rg -x -F 'Signer #1 certificate SHA-256 digest: de9b1d47c5a65e6d46a204b79dd9ee566b9d3c9832ba81ebc4213d3392e92ff9' "$output/signer.txt"
 "$adb" -s "$serial" shell pm list packages "$package" > "$output/namespace-before.txt"
 try { rg -x -F "package:$package" "$output/namespace-before.txt" }
 if (_error.code !== 1) { echo 'FAIL independent visual test requires a fresh namespace' >&2; exit 1 }
 "$adb" -s "$serial" install "$apk" > "$output/install.txt"
+rg -x -F Success "$output/install.txt"
+"$adb" -s "$serial" install -r "$apk" > "$output/replacement.txt"
+rg -x -F Success "$output/replacement.txt"
 # Fixed logical geometry makes the empty-board sample positions explicit.
 "$adb" -s "$serial" shell wm size 480x960
 "$adb" -s "$serial" shell wm density 160
 for mode in no yes {
-  "$adb" -s "$serial" shell cmd uimode night "$mode" > "$output/night-$mode.txt"
+  "$runtime" "$suite/admit-system-mode.grease" "$adb" "$serial" "$api" "$mode" "$output/$mode.system-mode"
+  cp "$output/$mode.system-mode/night.txt" "$output/night-$mode.txt"
   "$adb" -s "$serial" shell am force-stop "$package"
   "$adb" -s "$serial" shell am start -W -n "$component" > "$output/start-$mode.txt"
   var resumed = false
   for attempt in @(seq 1 20) {
     "$adb" -s "$serial" shell dumpsys activity activities > "$output/activity-$mode.txt"
-    try { rg '(mResumedActivity|topResumedActivity)' "$output/activity-$mode.txt" | rg -F "$component" }
+    try { charcoal_require_resumed "$output/activity-$mode.txt" "$package" "$activity" }
     if (_error.code === 0) { setvar resumed = true; break }
     sleep 0.2
   }
@@ -75,6 +79,9 @@ for mode in no yes {
   "$adb" -s "$serial" shell pidof "$package" > "$output/pid-$mode.txt"
   rg -x '[1-9][0-9]*' "$output/pid-$mode.txt"
   "$adb" -s "$serial" exec-out screencap -p > "$output/canvas-$mode.png"
+  charcoal_read_mode "$adb" "$serial" "$mode" "$output/$mode.after-capture"
+  "$adb" -s "$serial" shell dumpsys activity activities > "$output/activity-after-$mode.txt"
+  charcoal_require_resumed "$output/activity-after-$mode.txt" "$package" "$activity"
   "$runtime" "$suite/check-frame.grease" "$ffmpeg" "$output/canvas-$mode.png" "$output/canvas-$mode.frame.txt"
   "$ffmpeg" -nostdin -hide_banner -i "$output/canvas-$mode.png" \
     -vf 'crop=1:1:2:200,format=rgb24' -frames:v 1 -f rawvideo "$output/root-$mode.rgb" > "$output/root-$mode.decode.txt" 2>&1
@@ -86,6 +93,8 @@ for mode in no yes {
   rg -x ' *3[1-5] +3[1-5] +3[1-5] *' "$output/root-$mode.txt"
   rg -x "$control_rgb" "$output/card-$mode.txt"
 }
-"$adb" -s "$serial" shell cmd uimode night no > "$output/night-restored.txt"
+"$runtime" "$suite/admit-system-mode.grease" "$adb" "$serial" "$api" no "$output/restored.system-mode"
+cp "$output/restored.system-mode/night.txt" "$output/night-restored.txt"
+charcoal_read_mode "$adb" "$serial" no "$output/restored.readback"
 sha256sum "$apk" > "$output/apk.sha256"
 printf 'source\t%s\nAPI\t%s\nboth_system_modes\tPASS\nreal_resumed_Activity\tPASS\nempty_scene_root_and_control_pixels\tPASS\nfunctional_suite_producer_run\t%s\nstartup_transition_sequence\tNOT_RUN\nrotation\tNOT_RUN\nphysical_C67\tNOT_RUN\n' "$source" "$api" "$functional_run" > "$output/receipt.tsv"

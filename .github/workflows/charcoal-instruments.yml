@@ -3,16 +3,23 @@ on:
   pull_request:
     paths:
       - charcoal/observe-instrument.grease
+      - charcoal/admit-system-mode.grease
+      - charcoal/system-mode.grease
+      - charcoal/activity-match.grease
+      - source-integrity/run.sh
+      - .github/actions/android-observer-grease/action.yml
       - charcoal/check-frame.grease
       - .github/workflows/charcoal-instruments.yml
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
+env:
+  EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
   canvas:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -100,7 +107,7 @@ jobs:
           - api: 29
             target: default
             profile: ambient
-            repository: isomorphisms/ambient-light
+            repository: Ashtray-Archer/ambient-light
             producer: 41951906524
             artifact: 13382326987
             apk: ambient-light-x86_64.apk
@@ -110,7 +117,7 @@ jobs:
           - api: 34
             target: google_apis
             profile: ambient
-            repository: isomorphisms/ambient-light
+            repository: Ashtray-Archer/ambient-light
             producer: 41951906524
             artifact: 13382326987
             apk: ambient-light-x86_64.apk
@@ -120,7 +127,7 @@ jobs:
           - api: 29
             target: default
             profile: proximity
-            repository: isomorphisms/Android-proximity-sensor
+            repository: Ashtray-Archer/Android-proximity-sensor
             producer: 41959502810
             artifact: 13384706447
             apk: distribution/proximity-x86_64.apk
@@ -130,16 +137,13 @@ jobs:
           - api: 34
             target: google_apis
             profile: proximity
-            repository: isomorphisms/Android-proximity-sensor
+            repository: Ashtray-Archer/Android-proximity-sensor
             producer: 41959502810
             artifact: 13384706447
             apk: distribution/proximity-x86_64.apk
             sha256: 6ef3965b05077f7d9647819f5204041dcd2f17619ba73a7c61300e2229e8b5f5
             package: org.isomorphisms.proximity
             source: 1721c30c6c0ce82d2fa37a42344c0447a11a85dd
-    env:
-      ASAN_OPTIONS: detect_leaks=0
-      CHARCOAL_GREASE: ${{ github.workspace }}/grease/bin/grease
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -154,17 +158,7 @@ jobs:
           github-token: ${{ github.token }}
           path: candidate
       - run: echo '${{ matrix.sha256 }}  candidate/${{ matrix.apk }}' | sha256sum -c -
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          repository: dilapidated-shed/grease
-          run-id: 41253994123
-          artifact-ids: 13062637698
-          merge-multiple: true
-          github-token: ${{ github.token }}
-          path: grease
-      - name: Stage canonical Grease launcher and unchanged host engine
-        uses: ./.github/actions/charcoal-grease
-      - run: sudo sysctl vm.mmap_rnd_bits=28
+      - uses: ./.github/actions/android-observer-grease
       - run: sudo apt-get update
       - run: sudo apt-get install --no-install-recommends -y ripgrep ffmpeg
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -183,15 +177,23 @@ jobs:
           emulator-options: -no-window -no-audio -no-snapshot -no-boot-anim -memory 2048 -gpu swiftshader_indirect
           disable-animations: true
           script: >
-            "$CHARCOAL_GREASE" charcoal/observe-instrument.grease
+            sh "$GITHUB_WORKSPACE/source-integrity/run.sh" "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD"
+            "$RUNNER_TEMP/observer-source" -- "$GREASE" charcoal/observe-instrument.grease
             "$ANDROID_HOME/platform-tools/adb" emulator-5554 "$ANDROID_HOME"
-            "$GITHUB_WORKSPACE/candidate/${{ matrix.apk }}" "$CHARCOAL_GREASE"
+            "$GITHUB_WORKSPACE/candidate/${{ matrix.apk }}" "$GREASE"
             "$RUNNER_TEMP/charcoal-instrument" "${{ matrix.api }}" "${{ matrix.package }}" "${{ matrix.source }}"
             "${{ matrix.producer }}" "${{ matrix.profile }}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: charcoal-${{ matrix.profile }}-API${{ matrix.api }}-${{ github.event.pull_request.head.sha || github.sha }}
-          path: ${{ runner.temp }}/charcoal-instrument
-          if-no-files-found: warn
-
+          path: |
+            ${{ runner.temp }}/charcoal-instrument
+            ${{ runner.temp }}/observer-source
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: charcoal-runtime-${{ matrix.profile }}-API${{ matrix.api }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/android-observer-grease/
+          if-no-files-found: error
