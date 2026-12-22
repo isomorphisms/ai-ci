@@ -1,0 +1,186 @@
+"""Read-only consumer of Flexible Pipes cache objects and an independently restored ZIP."""
+import csv
+import io
+import os
+import re
+import sys
+import zipfile
+from builtins import ValueError, OSError, SystemExit, list, set
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlsplit, urldefrag
+
+import formats
+from history_index import sha
+
+captures ∈ str ← "source_id\tarchive_timestamp_utc\toriginal_url\tarchive_url\tbytes\tsha256\tarchive_source"
+catalog ∈ str ← "key\tunit\tname\tkind\tlocator\tformat\tcaptured_utc\tbytes\tsha256\ttext_sha256\textraction\trelative_stem\tsource\tresolved"
+receipt ∈ str ← "source_id\turl\tsha256\tstatus"
+dossier ∈ list[str] ← ["teaching", "portfolio", "embedded", "combined", "research", "cv"]
+
+
+def require(ok ∈ bool, reason ∈ str) → None:
+    if not ok:
+        raise ValueError(reason)
+
+
+def table(data ∈ bytes, header ∈ str) → list[dict[str, str]]:
+    lines ∈ list[str] ← data.decode("utf-8").splitlines()
+    require(bool(lines) and lines[0] == header, "wrong_columns")
+    width ∈ int ← len(header.split("\t"))
+    for line in lines:
+        require(len(line.split("\t")) == width, "bad_row")
+    require(len(lines) > 1, "empty_selection")
+    return list(csv.DictReader(lines, delimiter="\t", quoting=csv.QUOTE_NONE))
+
+
+def regular(path ∈ Path, limit ∈ int, missing ∈ str) → bytes:
+    require(bool(path.is_file()) and not path.is_symlink(), missing)
+    with path.open("rb") as stream:
+        data ∈ bytes ← stream.read(limit + 1)
+    require(len(data) <= limit, "size_limit")
+    return data
+
+
+def valid_url(value ∈ str) → bool:
+    url ∈ object ← urlsplit(value)
+    return bool(url.hostname and not url.username and not url.password and not re.search(r"[\x00-\x20]", value) and value.startswith(("http://", "https://")))
+
+
+def selection(paired ∈ bool, ledger ∈ bytes) → list[dict[str, str]]:
+    rows ∈ list[dict[str, str]] ← table(ledger, captures if paired else catalog)
+    chosen ∈ list[dict[str, str]] ← []
+    seen ∈ dict[str, bool] ← {}
+    for row in rows:
+        if not paired and not dossier.__contains__(row["kind"]):
+            continue
+        if paired:
+            row["source"] ← row["original_url"]
+            row["format"] ← "pdf"
+            stamp ∈ str ← row["archive_timestamp_utc"]
+            require(bool(re.fullmatch(r"[0-9]{14}", stamp)), "archive_timestamp")
+            datetime.strptime(stamp, "%Y%m%d%H%M%S")
+            require(row["archive_url"] == "https://web.archive.org/web/" + stamp + "id_/" + row["source"] and bool(row["archive_source"]), "archive_identity")
+            row["member"] ← row["sha256"]
+            row["object"] ← row["sha256"]
+        else:
+            require(valid_url(row["resolved"]) and bool(row["key"]), "resolved_identity")
+            if urlsplit(row["source"]).path.lower().endswith(".pdf") or urlsplit(row["resolved"]).path.lower().endswith(".pdf"):
+                require(row["format"] == "pdf", "expected_pdf")
+            require(bool(datetime.fromisoformat(row["captured_utc"]).tzinfo), "capture_time")
+            row["source_id"] ← row["key"] + "/" + row["kind"] + "/" + str(sha(row["source"].encode()))
+            row["object"] ← sha(urldefrag(row["source"]).url.strip().encode())
+            extension ∈ str ← ".html.txt" if row["format"] == "html" else "." + row["format"]
+            row["member"] ← row["relative_stem"] + extension
+        require(valid_url(row["source"]) and bool(row["source_id"]), "source_identity")
+        require(not seen.__contains__(row["source_id"]), "duplicate_source")
+        seen[row["source_id"]] ← True
+        require(bool(re.fullmatch("[0-9a-f]{64}", row["sha256"])), "missing_digest")
+        require(bool(re.fullmatch("[1-9][0-9]{0,7}", row["bytes"])) and int(row["bytes"]) <= 32000000, "invalid_size")
+        require(bool(re.fullmatch(r"[A-Za-z0-9_-]+", row["source_id"])) or not paired, "invalid_id")
+        require(["pdf", "html", "doc", "docx"].__contains__(row["format"]), "unsupported_format")
+        chosen.append(row)
+    require(bool(chosen), "empty_selection")
+    return chosen
+
+
+def paired_receipt(data ∈ bytes, rows ∈ list[dict[str, str]]) → None:
+    observed ∈ dict[str, dict[str, str]] ← {}
+    for entry in table(data, receipt):
+        require(not observed.__contains__(entry["source_id"]), "duplicate_receipt")
+        observed[entry["source_id"]] ← entry
+    for row in rows:
+        key ∈ str ← row["source_id"]
+        require(bool(observed.get(key)), "omitted_source")
+        require(observed[key]["url"] == row["archive_url"], "receipt_source")
+        require(observed[key]["status"] == "verified", "unverified_receipt")
+        require(observed[key]["sha256"] == row["sha256"], "receipt_digest")
+    require(len(observed) == len(rows), "unexpected_source")
+
+
+def wayne_receipt(root ∈ Path, row ∈ dict[str, str]) → None:
+    status ∈ str ← row["format"]
+    if status == "doc" or status == "docx":
+        status ← "other"
+    fields ∈ list[str] ← [row["source"], row["resolved"], status, row["sha256"], row["bytes"], row["captured_utc"]]
+    record ∈ bytes ← regular(Path(root, row["object"] + ".tsv"), 65536, "missing_source_receipt")
+    require(record == bytes((str("\t".join(fields)) + "\n").encode()), "source_receipt")
+
+
+def restore(path ∈ Path, digest ∈ str, location ∈ str, root ∈ Path) → object:
+    require(bool(re.fullmatch("[0-9a-f]{64}", digest)), "missing_storage_digest")
+    require(not path.resolve().is_relative_to(root.resolve()), "same_cache")
+    require(bool(path.is_file()) and not path.is_symlink(), "missing_archive")
+    if Path(location).is_absolute():
+        # The consumer chooses the durable store independently of the candidate.
+        target ∈ Path ← Path(location, digest + ".zip")
+        require(str(path.resolve()) == str(target) and not target.is_symlink(), "storage_identity")
+    else:
+        require(bool(re.fullmatch("libfile_[A-Za-z0-9_-]+@[0-9]+", location)), "storage_identity")
+        file_id ∈ str ← os.getxattr(path, "user.library-file-id").decode()
+        version ∈ str ← os.getxattr(path, "user.library-file-version").decode()
+        require(file_id + "@" + version == location, "storage_identity")
+    data ∈ bytes ← regular(path, 512000000, "missing_archive")
+    require(str(sha(data)) == digest, "archive_digest")
+    archive ∈ object ← zipfile.ZipFile(io.BytesIO(data))
+    names ∈ list[str] ← archive.namelist()
+    require(len(set(names)) == len(names), "duplicate_member")
+    return archive
+
+
+def member(archive ∈ object, name ∈ str, limit ∈ int) → bytes:
+    require(bool(archive.namelist().__contains__(name)), "missing_member")
+    entry ∈ object ← archive.getinfo(name)
+    require(int(entry.file_size) <= limit, "member_size")
+    require(((int(entry.external_attr) >> 16) & 61440) != 40960, "linked_member")
+    return archive.read(entry)
+
+
+def verify(args ∈ list[str]) → None:
+    require(len(args) == 5 or len(args) == 8, "usage")
+    require(args[1] == "paired" or args[1] == "wayne", "unknown_profile")
+    paired ∈ bool ← args[1] == "paired"
+    ledger ∈ bytes ← regular(Path(args[2]), 16000000, "missing_ledger")
+    require(str(sha(ledger)) == args[3], "ledger_digest")
+    rows ∈ list[dict[str, str]] ← selection(paired, ledger)
+    evidence ∈ Path ← Path(args[4])
+    root ∈ Path ← evidence.parent if paired else evidence
+    failed ∈ int ← 0
+    print("selection", args[1], args[3], len(rows), sep="\t")
+    for row in rows:
+        try:
+            body ∈ bytes ← regular(Path(root, row["object"]), 32000000, "missing_object")
+            require(len(body) == int(row["bytes"]), "object_length")
+            require(str(sha(body)) == row["sha256"], "object_digest")
+            formats.validate(row["format"], body)
+            if not paired:
+                wayne_receipt(root, row)
+        except (ValueError, OSError) as error:
+            print("rejected", row["source_id"], str(error), sep="\t")
+            failed ← failed + 1
+    require(failed == 0, "cache_rejected")
+    log ∈ bytes ← b""
+    if paired:
+        log ← regular(evidence, 16000000, "missing_receipt")
+        paired_receipt(log, rows)
+    print("cache_checked", len(rows), sep="\t")
+    require(len(args) == 8, "storage_unverified")
+    with restore(Path(args[5]), args[6], args[7], root) as archive:
+        name ∈ str ← "captures.tsv" if paired else "documents.tsv"
+        require(member(archive, name, 16000000) == ledger, "stored_ledger")
+        if paired:
+            require(member(archive, "receipt.tsv", 16000000) == log, "stored_receipt")
+        for item in rows:
+            payload ∈ bytes ← member(archive, item["member"], 32000000)
+            require(len(payload) == int(item["bytes"]), "readback_length")
+            require(str(sha(payload)) == item["sha256"], "readback_digest")
+            print("readback", item["source_id"], item["format"], len(payload), item["sha256"], sep="\t")
+    backend ∈ str ← "filesystem" if Path(args[7]).is_absolute() else "library"
+    print("PASS", args[1], len(rows), args[3], args[6], backend, sha(args[7].encode()), sep="\t")
+
+
+try:
+    verify(sys.argv)
+except (ValueError, OSError, zipfile.BadZipFile) as problem:
+    print("NOT_ACCEPTED", str(problem), sep="\t")
+    raise SystemExit(1)

@@ -1,0 +1,256 @@
+"""Offline mutation tests. The actual paired importer runs before the reader."""
+from builtins import AssertionError, list, dict
+from pathlib import Path
+import csv
+import hashlib
+import io
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+from pypdf import PdfWriter
+from docx import Document
+
+args ∈ list[str] ← sys.argv
+ithon ∈ str ← str(Path(args[1]).resolve())
+fp ∈ Path ← Path(args[2]).resolve()
+verifier ∈ str ← str(Path(args[0]).resolve().with_name("verify.pi"))
+
+
+def digest(data ∈ bytes) → str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def pdf() → bytes:
+    writer ∈ object ← PdfWriter()
+    writer.add_blank_page(width=200, height=300)
+    writer.add_metadata({"/Title": secrets.token_hex(12)})
+    buf ∈ object ← io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
+def store(folder ∈ Path, files ∈ dict[str, bytes]) → Path:
+    archive ∈ Path ← Path(folder, "new.zip")
+    with zipfile.ZipFile(archive, "x") as out:
+        keys ∈ list[str] ← list(files)
+        for key in keys:
+            out.writestr(key, files[key])
+    final ∈ Path ← Path(folder, digest(archive.read_bytes()) + ".zip")
+    return archive.replace(final)
+
+
+def check(name ∈ str, command ∈ list[str], reason ∈ str) → None:
+    result ∈ object ← subprocess.run(command, capture_output=True, text=True, timeout=60)
+    output ∈ str ← result.stdout
+    expected ∈ int ← 0 if reason == "PASS" else 1
+    observed ∈ bool ← bool(output.__contains__("\t" + reason + "\n"))
+    if expected == 0:
+        observed ← bool(output.startswith("selection\t") and output.__contains__("\nPASS\t") and int(output.count("\nreadback\t")) == 3)
+    if int(result.returncode) != expected or not observed:
+        raise AssertionError(name + "\n" + output + str(result.stderr))
+    if expected == 1 and output.__contains__("PASS\t"):
+        raise AssertionError(name)
+    print("ok", name, reason, sep="\t")
+
+
+def paired(work ∈ Path) → None:
+    teaching ∈ Path ← Path(work, "fp/scripts/teaching")
+    shutil.copytree(Path(fp, "scripts/teaching"), teaching, ignore=shutil.ignore_patterns("__pycache__", "wayne"))
+    shutil.copytree(Path(fp, "scripts/philosophy/curricula"), Path(work, "fp/scripts/philosophy/curricula"))
+    ledger ∈ Path ← Path(teaching, "captures.tsv")
+    original ∈ bytes ← ledger.read_bytes()
+    if digest(original) != "1fbc3d239eee3603b783fb5e749ca186d522c7c9094a2063532632a3f50cb4cd":
+        raise AssertionError("unexpected capture selection")
+    imports ∈ Path ← Path(work, "input")
+    imports.mkdir()
+    raw ∈ str ← original.decode()
+    captures ∈ list[dict[str, str]] ← list(csv.DictReader(raw.splitlines(), delimiter="\t"))
+    for row in captures:
+        payload ∈ bytes ← pdf()
+        Path(imports, row["source_id"]).write_bytes(payload)
+        raw ← raw.replace(row["sha256"], digest(payload)).replace("\t" + row["bytes"] + "\t", "\t" + str(len(payload)) + "\t")
+    ledger.write_text(raw)
+    cache ∈ Path ← Path(work, "cache")
+    subprocess.run([str(sys.executable), str(Path(teaching, "paired/cache.py")), str(cache), "--import-dir", str(imports), "--person", "tilson"], check=True)
+    shutil.rmtree(imports)
+    logs ∈ list[Path] ← list(cache.glob("*.tsv"))
+    log ∈ Path ← logs[0]
+    evidence ∈ bytes ← log.read_bytes()
+    rows ∈ list[dict[str, str]] ← list(csv.DictReader(evidence.decode().splitlines(), delimiter="\t"))
+    if len(rows) != 3:
+        raise AssertionError("wrong fixture selection")
+    files ∈ dict[str, bytes] ← {"captures.tsv": ledger.read_bytes(), "receipt.tsv": evidence}
+    for entry in rows:
+        files[entry["sha256"]] ← Path(cache, entry["sha256"]).read_bytes()
+    folder ∈ Path ← Path(work, "store")
+    folder.mkdir()
+    saved ∈ Path ← store(folder, files)
+    base ∈ list[str] ← [ithon, verifier, "paired", str(ledger), digest(ledger.read_bytes()), str(log)]
+    full ∈ list[str] ← base.copy()
+    full.extend([str(saved), str(saved.stem), str(folder)])
+    check("import exited, inputs gone, cold read", full, "PASS")
+    check("producer alone", base, "storage_unverified")
+    ledger.write_text("url\nhttps://example.org/teaching.pdf\n")
+    changed ∈ list[str] ← full.copy()
+    changed[4] ← digest(ledger.read_bytes())
+    check("URL only", changed, "wrong_columns")
+    check("changed selection", full, "ledger_digest")
+    ledger.write_text(raw.replace(rows[0]["sha256"], ""))
+    changed[4] ← digest(ledger.read_bytes())
+    check("missing digest", changed, "missing_digest")
+    ledger.write_text(raw.replace("id_/", "if_/"))
+    changed[4] ← digest(ledger.read_bytes())
+    check("wrong archive replay", changed, "archive_identity")
+    ledger.write_bytes(original)
+    actual ∈ list[str] ← full.copy()
+    actual[4] ← digest(original)
+    check("real metadata without the three objects", actual, "missing_object")
+    ledger.write_text(raw)
+    lines ∈ list[bytes] ← evidence.splitlines(keepends=True)
+    log.write_bytes(b"".join(lines[:-1]))
+    check("omitted obligation", full, "omitted_source")
+    log.write_bytes(evidence + lines[1])
+    check("duplicate evidence", full, "duplicate_receipt")
+    log.write_bytes(evidence.replace(b"https://", b"http://"))
+    check("wrong source", full, "receipt_source")
+    log.write_bytes(evidence.replace(b"verified", b"needs_review"))
+    check("unreviewed", full, "unverified_receipt")
+    key ∈ str ← rows[0]["sha256"]
+    item ∈ Path ← Path(cache, key)
+    body ∈ bytes ← files[key]
+    log.write_bytes(evidence.replace(key.encode(), rows[1]["sha256"].encode()))
+    check("wrong receipt digest", full, "receipt_digest")
+    log.unlink()
+    check("missing receipt", full, "missing_receipt")
+    log.write_bytes(evidence)
+    item.unlink()
+    check("receipt without cache object", full, "missing_object")
+    item.symlink_to(saved)
+    check("object link", full, "missing_object")
+    item.unlink()
+    item.write_bytes(body[:-3])
+    check("short download", full, "object_length")
+    item.write_bytes(b"")
+    check("zero bytes", full, "object_length")
+    item.write_bytes(b"!" + body[1:])
+    check("same size substitution", full, "object_digest")
+    item.write_bytes(body)
+    # Even if length, digest and the producer's 'verified' field all agree.
+    for bad in [b"<html><body>try later</body></html>", b"%PDF-1.7\ntruncated", b"%PDF-1.7\njunk\n%%EOF\n"]:
+        replacement ∈ str ← digest(bad)
+        Path(cache, replacement).write_bytes(bad)
+        revised ∈ str ← raw.replace(key, replacement).replace(str(len(body)) + "\t" + replacement, str(len(bad)) + "\t" + replacement)
+        ledger.write_text(revised)
+        log.write_bytes(evidence.replace(key.encode(), replacement.encode()))
+        changed[4] ← digest(ledger.read_bytes())
+        check("malformed body " + str(len(bad)), changed, "unreadable_pdf" if bad.endswith(b"%%EOF\n") else "invalid_pdf")
+    ledger.write_text(raw)
+    log.write_bytes(evidence)
+    changed ← full.copy()
+    changed[8] ← str(work)
+    check("wrong storage root", changed, "storage_identity")
+    changed[8] ← "filesystem"
+    check("unbound local copy", changed, "storage_identity")
+    # These attributes exercise local identity binding only. No remote service in CI.
+    os.setxattr(saved, "user.library-file-id", b"libfile_fixture")
+    os.setxattr(saved, "user.library-file-version", b"2")
+    changed[8] ← "libfile_fixture@1"
+    check("stale restore", changed, "storage_identity")
+    changed[8] ← "libfile_fixture@2"
+    check("restored file identity", changed, "PASS")
+    duplicate ∈ Path ← Path(cache, str(saved.name))
+    shutil.copyfile(saved, duplicate)
+    changed[6] ← str(duplicate)
+    changed[8] ← str(cache)
+    check("producer directory as storage", changed, "same_cache")
+    saved.write_bytes(b"bad")
+    check("changed stored package", full, "archive_digest")
+    saved.unlink()
+    check("missing storage", full, "missing_archive")
+    for fault in ["missing_member", "readback_length", "readback_digest", "stored_ledger", "stored_receipt"]:
+        broken ∈ dict[str, bytes] ← files.copy()
+        if fault == "missing_member":
+            broken.pop(key)
+        elif fault == "readback_length":
+            broken[key] ← body[:-1]
+        elif fault == "readback_digest":
+            broken[key] ← b"!" + body[1:]
+        elif fault == "stored_ledger":
+            broken["captures.tsv"] ← original
+        else:
+            broken["receipt.tsv"] ← b""
+        different ∈ Path ← store(folder, broken)
+        changed ← full.copy()
+        changed[6] ← str(different)
+        changed[7] ← str(different.stem)
+        check(fault, changed, fault)
+    if len(args) == 4:
+        # Keep a synthetic passing twin for the composite action in this job.
+        replay ∈ Path ← store(folder, files)
+        with Path(args[3]).open("a") as outputs:
+            print("ledger=" + str(ledger), file=outputs)
+            print("ledger_sha256=" + digest(ledger.read_bytes()), file=outputs)
+            print("evidence=" + str(log), file=outputs)
+            print("readback=" + str(replay), file=outputs)
+            print("archive_sha256=" + str(replay.stem), file=outputs)
+            print("store=" + str(folder), file=outputs)
+
+
+def wayne(work ∈ Path) → None:
+    folder ∈ Path ← Path(work, "store")
+    cache ∈ Path ← Path(work, "wayne")
+    cache.mkdir()
+    ledger ∈ Path ← Path(work, "documents.tsv")
+    header ∈ str ← "key\tunit\tname\tkind\tlocator\tformat\tcaptured_utc\tbytes\tsha256\ttext_sha256\textraction\trelative_stem\tsource\tresolved\n"
+    timestamp ∈ str ← "2026-12-22T12:30:00+00:00"
+    word ∈ object ← Document()
+    word.add_paragraph("Public CV")
+    buf ∈ object ← io.BytesIO()
+    word.save(buf)
+    bodies ∈ dict[str, bytes] ← {"html": b"<!DOCTYPE html><html><body>My teaching</body></html>", "pdf": pdf(), "docx": buf.getvalue()}
+    kinds ∈ dict[str, str] ← {"html": "teaching", "pdf": "research", "docx": "cv"}
+    for fault in ["PASS", "source_receipt", "expected_pdf", "unreadable_docx", "invalid_html", "missing_source_receipt", "missing_member", "empty_selection"]:
+        content ∈ str ← header
+        files ∈ dict[str, bytes] ← {}
+        for kind in ["html", "pdf", "docx"]:
+            source ∈ str ← "https://example.edu/faculty/" + kind
+            data ∈ bytes ← bodies[kind]
+            if kind == "html" and fault == "expected_pdf":
+                source ← source + ".pdf"
+            if kind == "html" and fault == "invalid_html":
+                data ← b"plain text"
+            if kind == "docx" and fault == "unreadable_docx":
+                data ← b"PK\x03\x04broken"
+            stem ∈ str ← "unit/author/" + digest(data)[:12]
+            role ∈ str ← "profile" if fault == "empty_selection" else kinds[kind]
+            content ← content + str("\t".join(["person", "unit", "name", role, "section", kind, timestamp, str(len(data)), digest(data), digest(b"text"), "method", stem, source, source])) + "\n"
+            Path(cache, digest(source.encode())).write_bytes(data)
+            status ∈ str ← "other" if kind == "docx" else kind
+            sidecar ∈ Path ← Path(cache, digest(source.encode()) + ".tsv")
+            resolved ∈ str ← source if fault != "source_receipt" else "https://example.edu/other"
+            sidecar.write_text(str("\t".join([source, resolved, status, digest(data), str(len(data)), timestamp])) + "\n")
+            if fault == "missing_source_receipt":
+                sidecar.unlink()
+            files[stem + ".txt"] ← b"text"
+            if kind != "html" or fault != "missing_member":
+                extension ∈ str ← ".html.txt" if kind == "html" else "." + kind
+                files[stem + extension] ← data
+        ledger.write_text(content)
+        files["documents.tsv"] ← ledger.read_bytes()
+        archive ∈ Path ← store(folder, files)
+        command ∈ list[str] ← [ithon, verifier, "wayne", str(ledger), digest(ledger.read_bytes()), str(cache), str(archive), str(archive.stem), str(folder)]
+        check("Wayne " + fault, command, fault)
+
+
+if len(args) == 4:
+    job ∈ Path ← Path(tempfile.mkdtemp()).resolve()
+    paired(job)
+    wayne(job)
+else:
+    with tempfile.TemporaryDirectory() as directory:
+        paired(Path(directory))
+        wayne(Path(directory))
