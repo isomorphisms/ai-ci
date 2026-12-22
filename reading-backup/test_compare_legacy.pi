@@ -1,0 +1,195 @@
+"""Independent migration comparison controls with a seeded reading library."""
+import copy
+import hashlib
+import io
+import json
+import sqlite3
+import tarfile
+import tempfile
+import zipfile
+import compare_legacy
+import verify
+from pathlib import Path
+from builtins import ValueError, list, dict, setattr
+
+TXT ∈ bytes ← b"Stable reading progress.\n"
+EPUB ∈ bytes ← b"Example small imported EPUB bytes\x00\x01"
+DOCS ∈ dict[str, bytes] ← {"files/epubs/novel.txt": TXT, "files/epubs/algebra.epub": EPUB}
+APP ∈ str ← "/data/user/0/org.isomorphisms.remindmetoread/"
+COLUMNS ∈ dict[str, list[str]] ← compare_legacy.TABLES
+STRING_COLUMNS ∈ list[str] ← ["title", "author", "epub_path", "source_uri", "source_sha1",
+                               "label", "sha1", "filename", "raw_position"]
+
+
+def fixture_rows(version ∈ int) → dict[str, list[dict[str, object]]]:
+    books ∈ list[dict[str, object]] ← [
+        {"id": 1, "title": "Novel", "author": "Reader", "kind": 2,
+         "epub_path": APP + "files/epubs/novel.txt", "source_uri": "content://expired/novel",
+         "source_sha1": hashlib.sha1(TXT).hexdigest(), "chapter": 0, "scroll_y": 21,
+         "char_offset": 12, "content_length": 25, "current_page": 0, "total_pages": 0,
+         "added_ms": 3, "last_read_ms": 32, "total_seconds": 19, "reading_since_ms": 0},
+        {"id": 2, "title": "Algebra", "author": "Math", "kind": 0,
+         "epub_path": APP + "files/epubs/algebra.epub", "source_uri": None,
+         "source_sha1": hashlib.sha1(EPUB).hexdigest(), "chapter": 2, "scroll_y": 4,
+         "char_offset": 6, "content_length": 0, "current_page": 0, "total_pages": 0,
+         "added_ms": 2, "last_read_ms": 50, "total_seconds": 15, "reading_since_ms": 0},
+        {"id": 3, "title": "Paper", "author": "Writer", "kind": 1,
+         "epub_path": None, "source_uri": None, "source_sha1": None, "chapter": 0,
+         "scroll_y": 0, "char_offset": 0, "content_length": 0, "current_page": 41,
+         "total_pages": 300, "added_ms": 1, "last_read_ms": 60, "total_seconds": 38,
+         "reading_since_ms": 0},
+    ]
+    sessions ∈ list[dict[str, object]] ← [
+        {"id": 1, "book_id": 1, "started_ms": 13, "ended_ms": 32, "seconds": 19},
+        {"id": 2, "book_id": 3, "started_ms": 22, "ended_ms": 60, "seconds": 38},
+    ]
+    bookmarks ∈ list[dict[str, object]] ← []
+    readera ∈ list[dict[str, object]] ← []
+    if version >= 2:
+        bookmarks.append({"id": 1, "book_id": 1, "chapter": 0, "char_offset": 12,
+                          "page": 0, "label": "later", "saved_ms": 40})
+    if version >= 3:
+        readera.append({"sha1": "ffffffffffffffffffffffffffffffffffffffff", "title": "External",
+                        "filename": "external.epub", "ratio": 0.4, "last_read_ms": 20,
+                        "raw_position": "pos/path", "imported_ms": 30})
+    return {"books": books, "sessions": sessions, "bookmarks": bookmarks, "readera_positions": readera}
+
+
+def create_sqlite(path ∈ str, version ∈ int, rows ∈ dict[str, list[dict[str, object]]]) → None:
+    connection ∈ object ← sqlite3.connect(path)
+    try:
+        connection.execute("PRAGMA user_version=" + str(version))
+        present_by_table ∈ dict[str, list[str]] ← {}
+        for table in COLUMNS:
+            if (table == "readera_positions" and version < 3) or (table == "bookmarks" and version < 2):
+                continue
+            present ∈ list[str] ← []
+            definitions ∈ list[str] ← []
+            for column in COLUMNS[table]:
+                if table == "books" and ((version < 2 and column in ["char_offset", "content_length"])
+                                         or (version < 3 and column in ["source_uri", "source_sha1"])):
+                    continue
+                present.append(column)
+                sql_type ∈ str ← "INTEGER"
+                if column == "ratio":
+                    sql_type ← "REAL"
+                elif column in STRING_COLUMNS:
+                    sql_type ← "TEXT"
+                definitions.append(column + " " + sql_type)
+            connection.execute("CREATE TABLE " + table + " (" + str(",".join(definitions)) + ")")
+            present_by_table[table] ← present
+        for table in present_by_table:
+            present ∈ list[str] ← present_by_table[table]
+            placeholders ∈ list[str] ← []
+            for column in present:
+                placeholders.append("?")
+            insert ∈ str ← ("INSERT INTO " + table + " (" + str(",".join(present)) + ") VALUES ("
+                              + str(",".join(placeholders)) + ")")
+            for row in rows[table]:
+                values ∈ list[object] ← []
+                for column in present:
+                    values.append(row[column])
+                connection.execute(insert, values)
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def add_tar_member(archive ∈ object, name ∈ str, payload ∈ bytes) → None:
+    item ∈ object ← tarfile.TarInfo(name)
+    setattr(item, "size", len(payload))
+    archive.addfile(item, io.BytesIO(payload))
+
+
+def create_source(root ∈ str, version ∈ int, rows ∈ dict[str, list[dict[str, object]]]) → str:
+    directory ∈ object ← Path(root)
+    sqlite_file ∈ str ← str(directory.joinpath("old.sqlite"))
+    create_sqlite(sqlite_file, version, rows)
+    tar_path ∈ str ← str(directory.joinpath("old.tar"))
+    sqlite_bytes ∈ bytes ← Path(sqlite_file).read_bytes()
+    with tarfile.open(tar_path, "w") as archive:
+        add_tar_member(archive, "databases/reading.sqlite", sqlite_bytes)
+        for path in DOCS:
+            add_tar_member(archive, path, DOCS[path])
+    return tar_path
+
+
+def rewrite_zip(filename ∈ str, database ∈ dict[str, list[dict[str, object]]],
+                docs ∈ dict[str, bytes]) → None:
+    payloads ∈ dict[str, bytes] ← {"database.json": json.dumps(database, separators=(",", ":")).encode()}
+    payloads.update(docs)
+    declared ∈ list[dict[str, object]] ← []
+    for name in payloads:
+        data ∈ bytes ← payloads[name]
+        declared.append({"name": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+    manifest ∈ dict[str, object] ← {"format": "org.isomorphisms.remindmetoread.backup",
+                                    "version": 1, "files": declared}
+    with zipfile.ZipFile(filename, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for name in payloads:
+            archive.writestr(name, payloads[name])
+        archive.writestr("manifest.json", json.dumps(manifest))
+
+
+def emit(root ∈ str, version ∈ int, mutation ∈ str) → tuple[str, str]:
+    source_rows ∈ dict[str, list[dict[str, object]]] ← fixture_rows(version)
+    source ∈ str ← create_source(root, version, source_rows)
+    portable_rows ∈ dict[str, list[dict[str, object]]] ← copy.deepcopy(source_rows)
+    for row in portable_rows["books"]:
+        if version < 2:
+            row["char_offset"] ← 0
+            row["content_length"] ← 0
+        if version < 3:
+            row["source_sha1"] ← None
+        row["source_uri"] ← None
+        if row["kind"] != 1:
+            row["epub_path"] ← "books/" + str(row["id"]) + (".txt" if row["kind"] == 2 else ".epub")
+    docs ∈ dict[str, bytes] ← {"books/1.txt": TXT, "books/2.epub": EPUB}
+    if mutation == "changed-position":
+        first ∈ dict[str, object] ← portable_rows["books"][0]
+        first["char_offset"] ← int(first["char_offset"]) + 1
+    elif mutation == "dropped-session":
+        portable_rows["sessions"].pop()
+    elif mutation == "changed-book-bytes":
+        docs["books/1.txt"] ← docs["books/1.txt"] + b"appended"
+    elif mutation == "dropped-bookmark":
+        portable_rows["bookmarks"].clear()
+    elif mutation == "changed-readera":
+        portable_rows["readera_positions"][0]["raw_position"] ← "rewritten"
+    elif mutation == "unexpected-private-book":
+        with tarfile.open(source, "a") as archive:
+            add_tar_member(archive, "files/epubs/untracked.txt", b"xxx")
+    target ∈ str ← str(Path(root).joinpath("portable.zip"))
+    rewrite_zip(target, portable_rows, docs)
+    return (source, target)
+
+
+def self_test() → int:
+    for version in [1, 2, 3]:
+        with tempfile.TemporaryDirectory(prefix="aici-legacy-") as directory:
+            paths ∈ tuple[str, str] ← emit(str(directory), version, "")
+            proof ∈ dict[str, object] ← compare_legacy.compare(paths[0], paths[1])
+            rows ∈ dict[str, int] ← dict(proof["rows"])
+            assert proof["matched_book_files"] == 2
+            assert rows["bookmarks"] == (1 if version > 1 else 0)
+            assert rows["sessions"] == 2
+            assert rows["readera_positions"] == (1 if version > 2 else 0)
+            print("PASS legacy/v" + str(version))
+    expected ∈ dict[str, str] ← {
+        "changed-position": "changed books fields", "dropped-session": "lost or added sessions",
+        "changed-book-bytes": "converted bytes differ", "dropped-bookmark": "lost or added bookmarks",
+        "changed-readera": "changed readera_positions", "unexpected-private-book": "unreported private book",
+    }
+    for name in expected:
+        with tempfile.TemporaryDirectory(prefix="aici-legacy-") as directory:
+            paths ∈ tuple[str, str] ← emit(str(directory), 3, name)
+            if name != "unexpected-private-book":
+                verify.verify(paths[1])
+            rejected ∈ bool ← False
+            try:
+                compare_legacy.compare(paths[0], paths[1])
+            except ValueError as error:
+                assert expected[name] in str(error)
+                rejected ← True
+            assert rejected, "accepted broken migration " + name
+            print("PASS legacy/" + name)
+    return len(expected) + 3
