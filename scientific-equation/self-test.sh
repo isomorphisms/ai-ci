@@ -5,13 +5,18 @@ ib=$1
 self=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 test -x "${IB_SURFER_PROBE:-}"
 test -x "${IB_EXACT_SURFACE_POLICY:-}"
-tmp=$(mktemp -d)
+if test -n "${IB_ACCEPTANCE_WORKDIR:-}"; then
+  tmp=$IB_ACCEPTANCE_WORKDIR
+  mkdir "$tmp"
+else
+  tmp=$(mktemp -d)
+fi
 server_pid=''
 cleanup() {
   if test -n "$server_pid"; then
     kill "$server_pid" >/dev/null 2>&1 || true
   fi
-  rm -rf "$tmp"
+  if test -z "${IB_ACCEPTANCE_WORKDIR:-}"; then rm -rf "$tmp"; fi
 }
 trap cleanup EXIT HUP INT TERM
 port=$((21000 + ($$ % 17000)))
