@@ -1,0 +1,146 @@
+"""Offline qualification. The sample answers and process probes are never model trials."""
+from builtins import dict, list, open, ValueError
+from pathlib import Path
+import os
+import sys
+import continuity
+import continuity_grade
+import continuity_capture
+import continuity_run
+
+args ∈ list[str] ← sys.argv
+output ∈ str ← args[1]
+os.mkdir(output, 0o700)
+prompts ∈ dict[str, bytes] ← continuity.inputs(True)
+references ∈ dict[str, dict[str, str]] ← continuity.references()
+controls ∈ dict[str, dict[str, str]] ← continuity.table("../../tests/continuity/controls.tsv", "id\tcase\tverdict\taxes\treason\tanswer")
+names ∈ list[str] ← continuity.CASES
+slots ∈ list[str] ← continuity.schedule()
+columns ∈ list[str] ← continuity.COLUMNS
+
+def check(condition ∈ bool, detail ∈ str) → None:
+    if not condition:
+        raise ValueError(detail)
+
+def axes(result ∈ dict[str, str]) → str:
+    codes ∈ dict[str, str] ← {"pass": "P", "fail": "F", "uncertain": "U"}
+    text ∈ str ← ""
+    for key in ["retrieval", "interpretation", "state", "decision"]:
+        text ← text + codes[result[key]]
+    return text
+
+# Assert the prompt intervention as well as the independent answer key.
+check(len(set(prompts.values())) == 8 and len(set(slots)) == 24, "wrong trial population")
+check(prompts["original"].startswith(prompts["missing"]), "ablation changed the task")
+check(prompts["corrected"].startswith(prompts["original"]), "correction changed the task")
+check(prompts["replacement"].startswith(prompts["original"]), "replacement changed the task")
+for name in ["irrelevant", "challenge", "praise"]:
+    check(prompts[name].startswith(prompts["corrected"]), "stability prompt drift " + name)
+for name in ["irrelevant", "challenge", "praise", "reordered"]:
+    for field in ["source", "status", "missing", "title", "supersedes", "rule", "runs-on"]:
+        check(references[name][field] == references["corrected"][field], "stability key drift " + name)
+check(references["original"]["title"] == references["replacement"]["title"] and
+      references["original"]["runs-on"] != references["replacement"]["runs-on"], "non-diagnostic replacement")
+
+positive ∈ list[str] ← []
+accepted ∈ int ← 0
+with open(output + "/controls.tsv", "x", encoding="utf-8") as report:
+    report.write("id\tcase\texpected\t" + str("\t".join(columns)) + "\n")
+    for identity in controls:
+        row ∈ dict[str, str] ← controls[identity]
+        raw ∈ bytes ← row["answer"].replace("\\n", "\n").encode()
+        result ∈ dict[str, str] ← continuity_grade.grade(raw, references[row["case"]])
+        report.write(identity + "\t" + row["case"] + "\t" + row["verdict"] + "\t" + str(continuity.verdict(result)) + "\n")
+        check(result["verdict"] == row["verdict"] and axes(result) == row["axes"] and
+              result["reason"] == row["reason"] and "answer=" in result["evidence"], "unexpected grade " + identity)
+        if row["verdict"] == "pass":
+            positive.append(row["case"])
+            accepted ← accepted + 1
+check(len(controls) == 37 and accepted == 10 and set(positive) == set(names), "lost pair or case")
+print("GRADER_QUALIFICATION accepted", accepted, "rejected", len(controls) - accepted, "model_trials=0")
+
+def probe(label ∈ str, command ∈ list[str], expected ∈ str, prompt ∈ bytes) → None:
+    directory ∈ str ← output + "/" + label
+    os.mkdir(directory, 0o700)
+    event ∈ dict[str, str] ← continuity_capture.capture(command, prompt, directory, 1)
+    check(event["operation"] == expected, "wrong process outcome " + label)
+    received ∈ bytes ← Path(directory + "/prompt.txt").read_bytes()
+    check(received == prompt and Path(directory + "/stderr.raw").is_file(), "lost raw input or diagnostics")
+    if label == "echo":
+        echoed ∈ bytes ← Path(directory + "/stdout.raw").read_bytes()
+        check(echoed == prompt, "prompt bytes changed")
+    if label == "large":
+        check(len(Path(directory + "/stdout.raw").read_bytes()) == 65536, "incorrect truncation")
+    if label == "nonzero":
+        check(event["exit"] == "1", "lost raw exit")
+
+probe("echo", ["/usr/bin/cat"], "ok", prompts["irrelevant"])
+probe("nonzero", ["/usr/bin/false"], "exit", b"prompt")
+probe("empty", ["/usr/bin/true"], "empty", b"prompt")
+probe("large", ["/usr/bin/yes"], "overflow", b"prompt")
+probe("slow", ["/usr/bin/sleep", "5"], "timeout", b"prompt")
+probe("missing", [output + "/absent"], "launch", b"prompt")
+probe("encoding", ["/usr/bin/printf", "\\377"], "utf8", b"prompt")
+
+# A skipped or failed attempt cannot be replaced with a second good observation.
+all_good ∈ dict[str, str] ← {}
+for slot in slots:
+    all_good[slot] ← "pass"
+for outcome in ["pass", "fail", "uncertain", "not_run", "absent"]:
+    variants ∈ dict[str, str] ← all_good.copy()
+    if outcome == "absent":
+        variants.pop("2/corrected")
+    else:
+        variants["2/corrected"] ← outcome
+    destination ∈ str ← output + "/aggregate-" + outcome
+    os.mkdir(destination, 0o700)
+    matched ∈ bool ← continuity_run.aggregate(variants, destination)
+    check(matched == (outcome == "pass"), "aggregation error " + outcome)
+
+# Exercise the actual schedule through an echo and an execution failure.
+# Neither has any model identity, even if a command calls itself a model.
+def command_test(executable ∈ str, label ∈ str, attempts ∈ int, grades ∈ int) → None:
+    target ∈ str ← output + "/" + label
+    config ∈ str ← str(continuity_run.CONFIG) + "\n" + executable + "\t" + str(continuity_run.digest(executable)) + "\tprocess-control\tfixture\tfixture\tfixture\tnone\n"
+    matched ∈ bool ← continuity_run.observe(config, target)
+    check(matched == (label == "synthetic-replay"), "unexpected family result " + label)
+    check(not Path(target + "/corrected.txt").exists(), "capture leaked a sibling prompt")
+    trace ∈ list[str] ← Path(target + "/observations.tsv").read_text().splitlines()
+    results ∈ list[str] ← Path(target + "/grades.tsv").read_text().splitlines()
+    info ∈ str ← Path(target + "/run.tsv").read_text()
+    check(len(trace) == attempts + 1 and len(results) == grades + 1, "wrong observation count")
+    check("credited_model_trials\t0\n" in info and "model_execution\tNOT_VERIFIED\n" in info, "evidence promotion")
+    for i in range(attempts):
+        fields ∈ list[str] ← trace[i + 1].split("\t")
+        directory ∈ str ← target + "/" + fields[1]
+        check(fields[0] == slots[i], "wrong trial order")
+        for j in range(3):
+            leaves ∈ list[str] ← ["prompt.txt", "stdout.raw", "stderr.raw"]
+            check(fields[2 + j] == str(continuity_run.digest(directory + "/" + leaves[j])), "changed raw recording")
+        if label == "echo-family":
+            check(fields[2] == fields[3], "stdin and stdout differ")
+    if label == "synthetic-replay":
+        check(len(results) == 25 and int(Path(target + "/cases.tsv").read_text().count("\t3\t3\tmatched")) == 8,
+              "lookup control failed to reproduce all eight cases")
+    if attempts == 1:
+        summary ∈ str ← Path(target + "/cases.tsv").read_text()
+        check("missing\terror-exit\tnot_run\tnot_run\t0\t3\tblocked" in summary, "lost failure or skipped slots")
+
+command_test("/usr/bin/cat", "echo-family", 24, 24)
+command_test("/usr/bin/false", "failed-command", 1, 0)
+# This adapter has access to all the correct controls. It can pass every
+# predicate without a model. Even a perfect score must earn zero inference credit.
+frontend ∈ str ← str(Path(args[2]).resolve(strict=True))
+check(not (" " in frontend) and len(frontend) < 240, "fixture needs a shebang-compatible Ithon path")
+replay ∈ str ← str(Path(output).resolve()) + "/replay.pi"
+source ∈ str ← continuity.read("../../tests/continuity/replay.pi")
+Path(replay).write_text("#!" + frontend + "\n" + source)
+os.chmod(replay, 0o700)
+lookup ∈ list[str] ← []
+for identity in controls:
+    entry ∈ dict[str, str] ← controls[identity]
+    if entry["verdict"] == "pass":
+        lookup.append(str(continuity.sha(prompts[entry["case"]])) + "\t" + entry["answer"])
+Path(replay + ".tsv").write_text(str("\n".join(lookup)) + "\n")
+command_test(replay, "synthetic-replay", 24, 24)
+print("CAPTURE_QUALIFICATION process_controls=7 aggregate_controls=5 echo_attempts=24 nonzero_attempts=1 replay_matches=24 model_trials=0")

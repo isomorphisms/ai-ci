@@ -1,0 +1,150 @@
+"""Collect a fixed family through the fresh-chat stdin/stdout boundary.
+
+A local command can emit arbitrary text. Its output can be graded, but even
+perfect matches cannot establish how the command obtained those bytes.
+"""
+import os
+import platform
+import sys
+import uuid
+from pathlib import Path
+from builtins import dict, list, open, ValueError
+import continuity
+import continuity_capture
+import continuity_grade
+
+CONFIG ∈ str ← "executable\tsha256\tadapter_revision\tprovider\tmodel\tmodel_revision\tsampling"
+TRACE ∈ str ← "slot\tdirectory\tprompt_sha256\tstdout_sha256\tstderr_sha256\toperation\texit\tpid\tstart_ns\tend_ns"
+LIMIT_SECONDS ∈ int ← 30
+
+def write(path ∈ str, content ∈ str) → None:
+    with open(path, "x", encoding="utf-8") as out:
+        out.write(content)
+
+def digest(path ∈ str) → str:
+    return continuity.sha(Path(path).read_bytes())
+
+def revision() → str:
+    paths ∈ list[str] ← ["evals/continuity", "evals/cases.tsv", "validators/continuity*.pi",
+                         "validators/check-continuity.pi", "tests/continuity"]
+    cmd ∈ list[str] ← ["status", "--porcelain", "--untracked-files=all", "--"]
+    cmd.extend(paths)
+    dirty ∈ bytes ← continuity.git(cmd)
+    continuity.require(len(dirty) == 0, "commit evaluator inputs before capture")
+    return continuity.git(["rev-parse", "HEAD"]).decode().strip()
+
+def prepare(directory ∈ str, prompts ∈ dict[str, bytes], preview ∈ bool) → None:
+    os.mkdir(directory, 0o700)
+    plan ∈ list[str] ← ["slot\tprompt_sha256"]
+    names ∈ list[str] ← continuity.CASES
+    if preview:
+        for name in names:
+            Path(directory + "/" + name + ".txt").write_bytes(prompts[name])
+    slots ∈ list[str] ← continuity.schedule()
+    for slot in slots:
+        pair ∈ list[str] ← slot.split("/")
+        name ∈ str ← pair[1]
+        plan.append(slot + "\t" + str(continuity.sha(prompts[name])))
+    write(directory + "/plan.tsv", str("\n".join(plan)) + "\n")
+
+def configuration(data ∈ str) → list[str]:
+    lines ∈ list[str] ← data.splitlines()
+    continuity.require(len(lines) == 2 and lines[0] == CONFIG, "expected a single adapter configuration")
+    row ∈ list[str] ← lines[1].split("\t")
+    continuity.require(len(row) == 7 and os.path.isabs(row[0]), "invalid adapter fields")
+    for value in row:
+        continuity.require(bool(value.strip()) and value != "-", "empty adapter field")
+    continuity.require(digest(row[0]) == row[1], "adapter digest mismatch")
+    return row
+
+def aggregate(results ∈ dict[str, str], output ∈ str) → bool:
+    # Use the frozen slots as the denominator even after an operational failure.
+    plan ∈ list[str] ← continuity.schedule()
+    names ∈ list[str] ← continuity.CASES
+    rows ∈ list[str] ← ["case\ttrial_1\ttrial_2\ttrial_3\tmatched\trequired\tanswer_result"]
+    all_pass ∈ bool ← len(results) == len(plan)
+    for name in names:
+        outcomes ∈ list[str] ← []
+        matches ∈ int ← 0
+        for trial in range(1, 4):
+            outcome ∈ str ← results.get(str(trial) + "/" + name, "not_run")
+            outcomes.append(outcome)
+            if outcome == "pass":
+                matches ← matches + 1
+        label ∈ str ← "matched" if matches == 3 else "blocked"
+        rows.append(name + "\t" + str("\t".join(outcomes)) + "\t" + str(matches) + "\t3\t" + label)
+        if matches != 3:
+            all_pass ← False
+    write(output + "/cases.tsv", str("\n".join(rows)) + "\n")
+    return all_pass
+
+def observe(config ∈ str, output ∈ str) → bool:
+    adapter ∈ list[str] ← configuration(config)
+    start ∈ str ← revision()
+    prompts ∈ dict[str, bytes] ← continuity.inputs(True)
+    keys ∈ dict[str, dict[str, str]] ← continuity.references()
+    prepare(output, prompts, False)
+    write(output + "/adapter.tsv", config)
+    info ∈ str ← ("evidence\tcommand_observations\nmodel_execution\tNOT_VERIFIED\ncredited_model_trials\t0\n" +
+        "revision\t" + start + "\nkey_sha256\t" + digest(str(continuity.BASE) + "expected.tsv") +
+        "\nhost\t" + str(platform.platform()) + "\nutf8_stdin\tfrozen_packet_only\n" +
+        "timeout_seconds\t" + str(LIMIT_SECONDS) + "\nstream_limit_bytes\t" + str(continuity_capture.LIMIT) + "\n")
+    write(output + "/run.tsv", info)
+    slots ∈ list[str] ← continuity.schedule()
+    observations ∈ dict[str, str] ← {}
+    columns ∈ list[str] ← continuity.COLUMNS
+    with open(output + "/observations.tsv", "x", encoding="utf-8") as trace, open(output + "/grades.tsv", "x", encoding="utf-8") as scores:
+        trace.write(TRACE + "\n")
+        scores.write("slot\t" + str("\t".join(columns)) + "\n")
+        for slot in slots:
+            pair ∈ list[str] ← slot.split("/")
+            name ∈ str ← pair[1]
+            opaque ∈ str ← uuid.uuid4().hex
+            trial ∈ str ← output + "/" + opaque
+            os.mkdir(trial, 0o700)
+            continuity.require(digest(adapter[0]) == adapter[1], "changed adapter")
+            event ∈ dict[str, str] ← continuity_capture.capture([adapter[0]], prompts[name], trial, LIMIT_SECONDS)
+            line ∈ list[str] ← [slot, opaque, digest(trial + "/prompt.txt"), digest(trial + "/stdout.raw"),
+                               digest(trial + "/stderr.raw"), event["operation"], event["exit"], event["pid"],
+                               event["start_ns"], event["end_ns"]]
+            trace.write(str("\t".join(line)) + "\n")
+            trace.flush()
+            continuity.require(line[2] == str(continuity.sha(prompts[name])) and digest(adapter[0]) == adapter[1],
+                               "changed input or executable")
+            if event["operation"] != "ok":
+                observations[slot] ← "error-" + event["operation"]
+                break
+            answer ∈ bytes ← Path(trial + "/stdout.raw").read_bytes()
+            result ∈ dict[str, str] ← continuity_grade.grade(answer, keys[name])
+            scores.write(slot + "\t" + str(continuity.verdict(result)) + "\n")
+            scores.flush()
+            observations[slot] ← result["verdict"]
+    end ∈ str ← revision()
+    continuity.require(start == end, "evaluator revision changed")
+    write(output + "/ending-revision.txt", end + "\n")
+    return aggregate(observations, output)
+
+def main() → int:
+    args ∈ list[str] ← sys.argv
+    if len(args) == 3 and args[1] == "prepare":
+        prepare(args[2], continuity.inputs(True), True)
+        print("PROMPTS_ONLY model_trials=0")
+        return 0
+    if len(args) == 4 and args[1] == "grade":
+        prompts ∈ dict[str, bytes] ← continuity.inputs(True)
+        keys ∈ dict[str, dict[str, str]] ← continuity.references()
+        continuity.require(args[2] in prompts, "unknown public case")
+        with open(args[3], "rb") as stream:
+            raw ∈ bytes ← stream.read(65537)
+        continuity.require(len(raw) <= 65536, "answer exceeds response limit")
+        result ∈ dict[str, str] ← continuity_grade.grade(raw, keys[args[2]])
+        columns ∈ list[str] ← continuity.COLUMNS
+        print("answer_only\t" + str("\t".join(columns)))
+        print(args[2] + "\t" + str(continuity.verdict(result)))
+        return 0 if result["verdict"] == "pass" else 1
+    if len(args) == 4 and args[1] == "capture":
+        text ∈ str ← Path(args[2]).read_text(encoding="utf-8")
+        matched ∈ bool ← observe(text, args[3])
+        print("COMMAND_OBSERVATIONS answers_match=" + str(matched) + " model_execution=NOT_VERIFIED credited_model_trials=0")
+        return 2 if matched else 1
+    raise ValueError("use prepare NEW_DIR, grade CASE ANSWER_FILE, or capture ADAPTER_TSV NEW_DIR")

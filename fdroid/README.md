@@ -162,6 +162,21 @@ an old internally consistent receipt can be replayed.
 profiles require later F-Droid observations and are not promoted from candidate
 evidence.
 
+Start each candidate with `init CONTRACT OUTPUT_ROOT` in a new or empty
+directory. On GitHub the producer uses the repository, run ID and run attempt.
+Elsewhere set `AICI_FDROID_RUN_ID` to a unique build identifier and keep it
+unchanged through `finish`. Use letters, digits, dots, underscores, colons or
+hyphens. A retry with a new identity needs its own output directory.
+
+The producer snapshots the complete contract under `.producer` and binds each
+state row to the contract digest and run. Every stage checks the binding before
+it executes. Changing even one input, such as the source revision or signing
+policy, requires fresh evidence. A stage retry replaces its previous result
+before running the probe, so a missing input cannot leave an earlier pass in
+a partial receipt. An older unbound directory cannot be resumed.
+This guards the trusted producer against stale state. A caller must still
+anchor the final v1 receipt to the expected release and trusted run.
+
 The producer owns row status. The caller supplies a reviewed contract, exact
 repositories, commands, and artifact paths, but never supplies a receipt
 `pass` value:
@@ -187,7 +202,9 @@ repositories, commands, and artifact paths, but never supplies a receipt
 - `finish` re-hashes every earlier witness. Missing stages become
   `not-verified`; mutated witnesses become `fail`. Each `same_artifact`
   pair also gets a separate reproducibility witness containing the two finished
-  APK hashes; the verifier remains responsible for requiring equality.
+  APK hashes. Only two passing artifact rows can establish byte equality.
+  Missing APKs leave the comparison unverified. The verifier independently
+  requires equality.
 
 The final receipt still has one schema-level `toolchain buildserver` row, but
 its witness records the independently observed `fdroiddata`, `fdroidserver`,
