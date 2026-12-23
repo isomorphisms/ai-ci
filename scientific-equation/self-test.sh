@@ -26,19 +26,23 @@ sh "$ib/bin/harvest_arxiv_images.grease" 2401.00001 "$dir"
 sh "$ib/bin/accept_scientific_equations.grease" "$dir" real 'W=1'
 sh "$self/verify.sh" "$dir"
 
-# Three malicious receipt edits must be rejected by the independent oracle.
-for mutation in media link coefficient; do
+# An unexpected media path can also occur outside the explicit claim fields.
+for mutation in media link coefficient embedded-media; do
   awk -F '\t' -v OFS='\t' -v what="$mutation" '
     NR == 2 && what == "media" { $14 = "VERIFIED" }
     NR == 2 && what == "link" { $15 = "surfer://unverified" }
+    NR == 2 && what == "embedded-media" { $16 = $16 ";leaked.png" }
     NR == 2 && what == "coefficient" { $17 = "+1:4,0,0;-1:1,3,0;+1:0,0,4;+1:0,0,1" }
     {print}
   ' "$dir/equations.tsv" > "$dir/equations.tsv.mutant"
   mv "$dir/equations.tsv" "$dir/equations.tsv.good"
   mv "$dir/equations.tsv.mutant" "$dir/equations.tsv"
-  if sh "$self/verify.sh" "$dir" >/dev/null 2>&1; then
+  if sh "$self/verify.sh" "$dir" > "$tmp/mutation.log" 2>&1; then
     echo "BAD: independent verifier accepted mutant $mutation" >&2
     exit 1
+  fi
+  if test "$mutation" = embedded-media; then
+    grep -Fx 'unexpected media or link in equation receipt' "$tmp/mutation.log" >/dev/null
   fi
   mv "$dir/equations.tsv.good" "$dir/equations.tsv"
 done

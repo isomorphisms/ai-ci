@@ -28,6 +28,10 @@ test "$math_count" = 5
 # These numbers are independent of the SURFER parser's output.
 awk -F '\t' -v docsha="$doc_sha" -v sourcesha="$source_sha" -v sourceurl="$url" '
   BEGIN { correct = "+1:4,0,0;-1:1,3,0;-1:0,0,4;+1:0,0,1" }
+  /\.png|\.mp4|surfer:\/\/|https:\/\/.*surfer/ {
+    print "unexpected media or link in equation receipt" > "/dev/stderr"
+    exit 1
+  }
   NR == 1 {
     if ($1 != "ordinal" || $8 != "raw_formula" ||
         $16 != "settings" || $17 != "normalized_sparse") exit 1
@@ -60,6 +64,5 @@ awk -F '\t' -v docsha="$doc_sha" -v sourcesha="$source_sha" -v sourceurl="$url" 
 # Exact equation in unrelated image alt is not evidence of a render.
 test "$(wc -l < "$dir/images.tsv" | tr -d ' ')" = 1
 grep -F 'x^4 - x*y^3 - z^4 + z = 0' "$dir/images.tsv" >/dev/null
-! grep -Eq '(\.png|\.mp4|surfer://|https://.*surfer)' "$dir/equations.tsv"
 echo 'PASS: independent IB exact-equation host receipt'
 echo 'NOT_RUN: finished still, movie, Android exact-restore, physical device'
