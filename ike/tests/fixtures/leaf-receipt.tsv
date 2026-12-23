@@ -1,0 +1,8 @@
+schema	ike-build-v1
+selected_target_hex	6c6561662d636865636b
+ikefile_identity_hex	666978747572653a696b66696c652d7631
+recipe_runner_mode	external-source-file
+recipe_runner_identity_hex	2f6f70742f61646d69747465642f6c6561662d72756e6e6572
+rule	0	6c6561662d636865636b
+recipe	1	6c6561662d636865636b	6c6561662d70726f6265202d2d636865636b	0
+final_result	PASS
