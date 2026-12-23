@@ -7,6 +7,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #define AICI_PATH_MAX 4096
 #define AICI_LINE_MAX (1024 * 1024)
@@ -318,55 +321,8 @@ static char *trim(char *s) {
     return s;
 }
 
-static char *yaml_value(char *content, const char *key) {
-    char *p = content;
-    size_t key_length = strlen(key);
-    if (*p == '-') {
-        if (p[1] != '\0' && !isspace((unsigned char)p[1])) return NULL;
-        p = trim(p + 1);
-    }
-    if (*p == '\0' || *p == '#') return NULL;
-    if (strncmp(p, key, key_length) != 0 || p[key_length] != ':') return NULL;
-    if (p[key_length + 1] != '\0' &&
-        !isspace((unsigned char)p[key_length + 1])) {
-        return NULL;
-    }
-    return trim(p + key_length + 1);
-}
-
-static int has_noncanonical_yaml_key(const char *content, const char *key) {
-    const char *segment = content;
-    size_t key_length = strlen(key);
-    if (*segment == '-') {
-        ++segment;
-    }
-    for (;;) {
-        const char *p;
-        const char *after_key = NULL;
-        const char *comma;
-        while (isspace((unsigned char)*segment) || *segment == '{') ++segment;
-        p = segment;
-        if (*p == '\'' || *p == '"') {
-            int quote = (unsigned char)*p++;
-            const char *end = strchr(p, quote);
-            if (end != NULL && (size_t)(end - p) == key_length &&
-                strncmp(p, key, key_length) == 0) {
-                after_key = end + 1;
-            }
-        } else if (strncmp(p, key, key_length) == 0 &&
-                   (p[key_length] == ':' ||
-                    isspace((unsigned char)p[key_length]))) {
-            after_key = p + key_length;
-        }
-        if (after_key != NULL) {
-            while (isspace((unsigned char)*after_key)) ++after_key;
-            if (*after_key == ':') return 1;
-        }
-        comma = strchr(segment, ',');
-        if (comma == NULL) return 0;
-        segment = comma + 1;
-    }
-}
+static int yaml_block_scalar_header(const char *value);
+#include "workflow_source.h"
 
 static int split_tabs(char *line, char **fields, int maximum) {
     int count = 0;
@@ -488,124 +444,40 @@ static int tsv_header_is(const char *path, const char *expected_csv) {
     return ok;
 }
 
-static int workflow_has_declared_path(const char *workflow_path,
-                                      const char *required_path,
-                                      const char *event_name) {
-    FILE *workflow = fopen(workflow_path, "r");
-    char *line = NULL;
-    size_t capacity = 0;
-    ssize_t length;
-    int in_on = 0;
-    int in_event = 0;
-    int in_paths = 0;
-    int have_on_child_indent = 0;
-    int have_event_child_indent = 0;
-    int target_event_count = 0;
-    int target_paths_count = 0;
-    size_t on_child_indent = 0;
-    size_t event_indent = 0;
-    size_t event_child_indent = 0;
-    size_t paths_indent = 0;
-    int included = 0;
-    int valid = 1;
-    char event_header[128];
-    int event_written;
-    if (workflow == NULL || !regular_file(workflow_path)) {
-        if (workflow != NULL) fclose(workflow);
-        return 0;
-    }
-    event_written = snprintf(event_header, sizeof(event_header), "%s:", event_name);
-    if (event_written < 0 || (size_t)event_written >= sizeof(event_header)) {
-        fclose(workflow);
-        return 0;
-    }
-    while ((length = getline(&line, &capacity, workflow)) >= 0) {
-        char *content;
-        char *item;
-        char *end_quote;
-        char *comment;
-        size_t indent = 0;
-        if (length > AICI_LINE_MAX) {
-            valid = 0;
-            break;
+static int workflow_event_filters(WorkflowSource *source, int event, int *paths) {
+    *paths ← -1;
+    for (int index ← 1; index < source->count; ++index) {
+        const WorkflowNode *filter ← &source->nodes[index];
+        if (filter->parent != event) continue;
+        const char *key ← filter->key;
+        if (filter->child_kind != 2 ||
+            (strcmp(key, "paths") != 0 && strcmp(key, "branches") != 0 &&
+             strcmp(key, "branches-ignore") != 0 && strcmp(key, "types") != 0 &&
+             strcmp(key, "tags") != 0 && strcmp(key, "tags-ignore") != 0)) {
+            return workflow_error(source, "WORKFLOW-UNSUPPORTED-EVENT-FILTER", filter->line);
         }
-        while (line[indent] == ' ') ++indent;
-        content = trim(line);
-        if (*content == '\0' || *content == '#') continue;
-        if (indent == 0 && strcmp(content, "on:") == 0) {
-            in_on = 1;
-            in_event = 0;
-            in_paths = 0;
-            have_on_child_indent = 0;
-            continue;
-        }
-        if (!in_on) continue;
-        if (indent == 0) {
-            in_on = 0;
-            in_event = 0;
-            in_paths = 0;
-            continue;
-        }
-        if (!have_on_child_indent) {
-            on_child_indent = indent;
-            have_on_child_indent = 1;
-        }
-        if (indent == on_child_indent) {
-            in_event = strcmp(content, event_header) == 0;
-            if (in_event && ++target_event_count > 1) valid = 0;
-            event_indent = indent;
-            have_event_child_indent = 0;
-            in_paths = 0;
-            continue;
-        }
-        if (!in_event || indent <= event_indent) continue;
-        if (!have_event_child_indent) {
-            event_child_indent = indent;
-            have_event_child_indent = 1;
-        }
-        if (indent == event_child_indent) {
-            in_paths = strcmp(content, "paths:") == 0;
-            if (in_paths) {
-                if (++target_paths_count > 1) valid = 0;
-                paths_indent = indent;
-            }
-            continue;
-        }
-        if (!in_paths) continue;
-        if (indent <= paths_indent) {
-            in_paths = 0;
-            continue;
-        }
-        if (*content != '-' ||
-            (!isspace((unsigned char)content[1]) && content[1] != '\0')) {
-            continue;
-        }
-        item = trim(content + 1);
-        if (*item == '\'' || *item == '"') {
-            int quote = (unsigned char)*item++;
-            end_quote = strchr(item, quote);
-            if (end_quote == NULL) continue;
-            *end_quote = '\0';
-            if (*trim(end_quote + 1) != '\0' && *trim(end_quote + 1) != '#') {
-                continue;
-            }
-        } else {
-            comment = strchr(item, '#');
-            if (comment != NULL &&
-                (comment == item || isspace((unsigned char)comment[-1]))) {
-                *comment = '\0';
-                item = trim(item);
+        int is_paths ← strcmp(key, "paths") == 0;
+        if (is_paths) *paths ← index;
+        for (int entry ← 1; entry < source->count; ++entry) {
+            const WorkflowNode *item ← &source->nodes[entry];
+            if (item->parent == index &&
+                (!item->sequence || item->container || item->value[0] == '\0' ||
+                 (is_paths && item->value[0] == '!'))) {
+                return workflow_error(source, "WORKFLOW-UNSUPPORTED-EVENT-FILTER", item->line);
             }
         }
-        if (*item == '!') {
-            valid = 0;
-            continue;
-        }
-        if (strcmp(item, required_path) == 0) included = 1;
     }
-    free(line);
-    fclose(workflow);
-    return valid && included;
+    return 1;
+}
+
+static int workflow_path_eligible(const WorkflowSource *source, int paths,
+                                  const char *required_path) {
+    if (paths < 0) return 1;
+    for (int index ← 1; index < source->count; ++index) {
+        const WorkflowNode *item ← &source->nodes[index];
+        if (item->parent == paths && strcmp(item->value, required_path) == 0) return 1;
+    }
+    return 0;
 }
 
 static int every_yaml_path_is_declared(const char *list_path,
@@ -621,7 +493,13 @@ static int every_yaml_path_is_declared(const char *list_path,
         if (list != NULL) fclose(list);
         return 0;
     }
-    while ((length = getline(&line, &capacity, list)) >= 0) {
+    WorkflowSource source;
+    ok ← workflow_read(workflow_path, &source);
+    int event ← ok ? workflow_event(&source, event_name) : -1;
+    int paths ← -1;
+    if (ok && event < 0) ok ← workflow_error(&source, "WORKFLOW-EVENT-MISSING", 0);
+    if (ok) ok ← workflow_event_filters(&source, event, &paths);
+    while (ok && (length = getline(&line, &capacity, list)) >= 0) {
         char *item;
         if (length > AICI_LINE_MAX) {
             ok = 0;
@@ -630,11 +508,13 @@ static int every_yaml_path_is_declared(const char *list_path,
         item = trim(line);
         if (*item == '\0' || *item == '#') continue;
         ++items;
-        if (!workflow_has_declared_path(workflow_path, item, event_name)) {
+        if (!workflow_path_eligible(&source, paths, item)) {
             ok = 0;
             break;
         }
     }
+    if (ferror(list)) ok ← 0;
+    workflow_free(&source);
     free(line);
     fclose(list);
     return ok && items > 0;
@@ -769,189 +649,243 @@ static int suffix_first_line_is(const char *path, const char *suffix,
 }
 
 static int all_actions_pinned(const char *path) {
-    FILE *file = fopen(path, "r");
-    char *line = NULL;
-    size_t capacity = 0;
-    ssize_t length;
-    int remote_actions = 0;
-    int ok = 1;
-    if (file == NULL || !regular_file(path)) {
-        if (file != NULL) fclose(file);
-        return 0;
-    }
-    while ((length = getline(&line, &capacity, file)) >= 0) {
-        char *content;
-        char *comment;
-        char *value;
-        char *at;
-        char *end;
-        int i;
-        if (length > AICI_LINE_MAX) {
-            ok = 0;
-            break;
-        }
-        content = trim(line);
-        if (*content == '\0' || *content == '#') continue;
-        comment = strchr(content, '#');
-        if (comment != NULL &&
-            (*content == '#' || (comment > content && comment[-1] == '-'))) {
-            continue;
-        }
-        value = yaml_value(content, "uses");
-        if (value == NULL) {
-            if (has_noncanonical_yaml_key(content, "uses")) {
-                ok = 0;
-                break;
-            }
-            continue;
-        }
-        if (*value == '\'' || *value == '"') ++value;
-        if (strncmp(value, "./", 2) == 0) {
-            continue;
-        }
-        if (strncmp(value, "docker://", 9) == 0) {
-            ok = 0;
-            break;
-        }
-        at = strchr(value, '@');
-        if (at == NULL) {
-            ok = 0;
-            break;
+    WorkflowSource source;
+    int ok ← workflow_read(path, &source);
+    int remote_actions ← 0;
+    for (int index ← 1; ok && index < source.count; ++index) {
+        WorkflowNode *node ← &source.nodes[index];
+        if (strcmp(node->key, "uses") != 0 || !workflow_action(&source, index)) continue;
+        const char *value ← node->value;
+        if (strncmp(value, "./", 2) == 0) continue;
+        const char *at ← strchr(value, '@');
+        if (strncmp(value, "docker://", 9) == 0 || at == NULL || strlen(at + 1) != 40) {
+            ok ← 0; break;
         }
         ++remote_actions;
-        ++at;
-        end = at;
-        while (isxdigit((unsigned char)*end)) ++end;
-        if (end - at != 40) {
-            ok = 0;
-            break;
-        }
-        for (i = 0; i < 40; ++i) {
-            if (!isxdigit((unsigned char)at[i])) {
-                ok = 0;
-                break;
-            }
-        }
-        if (!ok) break;
-        while (*end == '\'' || *end == '"' || isspace((unsigned char)*end)) ++end;
-        if (*end != '\0' && *end != '#') {
-            ok = 0;
-            break;
+        for (const char *cursor ← at + 1; *cursor != '\0'; ++cursor) {
+            if (!isxdigit((unsigned char)*cursor)) ok ← 0;
         }
     }
-    free(line);
-    fclose(file);
+    workflow_free(&source);
     return ok && remote_actions > 0;
 }
 
 static int yaml_lacks_key(const char *path, const char *key) {
-    FILE *file = fopen(path, "r");
-    char *line = NULL;
-    size_t capacity = 0;
-    ssize_t length;
-    int ok = 1;
-    if (file == NULL || !regular_file(path)) {
-        if (file != NULL) fclose(file);
-        return 0;
+    WorkflowSource source;
+    int ok ← workflow_read(path, &source);
+    for (int index ← 1; ok && index < source.count; ++index) {
+        if (!source.nodes[index].sequence && strcmp(source.nodes[index].key, key) == 0) ok ← 0;
     }
-    while ((length = getline(&line, &capacity, file)) >= 0) {
-        char *content;
-        if (length > AICI_LINE_MAX) {
-            ok = 0;
-            break;
-        }
-        content = trim(line);
-        if (*content == '\0' || *content == '#') continue;
-        if (yaml_value(content, key) != NULL ||
-            has_noncanonical_yaml_key(content, key)) {
-            ok = 0;
-            break;
-        }
-    }
-    free(line);
-    fclose(file);
+    workflow_free(&source);
     return ok;
 }
 
-static char *unquote_scalar(char *value) {
-    size_t length = strlen(value);
-    if (length >= 2 &&
-        ((value[0] == '\'' && value[length - 1] == '\'') ||
-         (value[0] == '"' && value[length - 1] == '"'))) {
-        value[length - 1] = '\0';
-        return value + 1;
+static int required_job_action(const char *path, const char *job_name,
+                               const char *expected_action) {
+    WorkflowSource source;
+    int ok ← workflow_read(path, &source);
+    int matched ← 0;
+    for (int index ← 1; ok && index < source.count; ++index) {
+        const WorkflowNode *node ← &source.nodes[index];
+        int job;
+        if (strcmp(node->key, "uses") != 0 ||
+            strcmp(node->value, expected_action) != 0 ||
+            !workflow_step(&source, index, &job) ||
+            strcmp(source.nodes[job].key, job_name) != 0) continue;
+        const char *disabled ← "WORKFLOW-REQUIRED-ACTION-DISABLED";
+        ok ← workflow_condition(&source, job, disabled) &&
+            workflow_condition(&source, node->parent, disabled);
+        ++matched;
     }
-    return value;
+    workflow_free(&source);
+    return ok && matched == 1;
+}
+
+static int yaml_block_scalar_header(const char *value) {
+    const unsigned char *p = (const unsigned char *)value;
+    int chomping_seen = 0;
+    int indentation_seen = 0;
+
+    if (*p != '|' && *p != '>') return 0;
+    ++p;
+    while (*p != '\0' && !isspace(*p)) {
+        if ((*p == '+' || *p == '-') && !chomping_seen) {
+            chomping_seen = 1;
+            ++p;
+            continue;
+        }
+        if (*p >= '1' && *p <= '9' && !indentation_seen) {
+            indentation_seen = 1;
+            ++p;
+            continue;
+        }
+        return 0;
+    }
+    if (*p == '\0') return 1;
+    while (isspace(*p)) ++p;
+    return *p == '\0' || *p == '#';
+}
+
+static int primary_checkouts_use_ref(const char *path, const char *expected_ref) {
+    WorkflowSource source;
+    int count;
+    int ok ← workflow_read(path, &source);
+    if (ok) ok ← workflow_checkout(&source, expected_ref, &count);
+    workflow_free(&source);
+    return ok;
+}
+
+/* This is deliberately lexical source policy, not shell failure analysis. */
+static int yaml_run_lacks(const char *path, const char *needle) {
+    WorkflowSource source;
+    int ok ← workflow_read(path, &source);
+    for (int index ← 1; ok && index < source.count; ++index) {
+        int job;
+        if (strcmp(source.nodes[index].key, "run") == 0 &&
+            workflow_step(&source, index, &job) &&
+            strstr(source.nodes[index].value, needle) != NULL) ok ← 0;
+    }
+    workflow_free(&source);
+    return ok;
 }
 
 static int script_uses_runner(const char *path, const char *script,
                               const char *runner) {
+    WorkflowSource source;
+    int ok ← workflow_read(path, &source);
+    int matches ← 0;
+    char expected[AICI_PATH_MAX * 2];
+    int written ← snprintf(expected, sizeof(expected), "%s %s", runner, script);
+    if (written < 0 || (size_t)written >= sizeof(expected)) ok ← 0;
+    for (int index ← 1; ok && index < source.count; ++index) {
+        WorkflowNode *node ← &source.nodes[index];
+        int item ← node->parent;
+        int steps ← item > 0 ? source.nodes[item].parent : -1;
+        if (strcmp(node->key, "run") != 0 || item <= 0 ||
+            !source.nodes[item].sequence || steps < 0 ||
+            strcmp(source.nodes[steps].key, "steps") != 0 ||
+            strstr(node->value, script) == NULL) continue;
+        ++matches;
+        if (strcmp(node->value, expected) != 0) ok ← 0;
+    }
+    workflow_free(&source);
+    return ok && matches > 0;
+}
+
+typedef enum {
+    BUILD_TOOLCHAIN_ALLOWED,
+    BUILD_TOOLCHAIN_REVISION,
+    BUILD_TOOLCHAIN_EVIDENCE,
+    BUILD_TOOLCHAIN_NDK_GAP
+} BuildToolchainRule;
+
+static int exact_sha40(const char *value) {
+    size_t i;
+    if (strlen(value) != 40) return 0;
+    for (i = 0; i < 40; ++i) {
+        if (!isxdigit((unsigned char)value[i])) return 0;
+    }
+    return 1;
+}
+
+static int useful_build_toolchain_field(const char *value) {
+    return value[0] != '\0' && strcmp(value, "-") != 0;
+}
+
+static void emit_ick_gap(const char *build_id, const char *target,
+                         const char *ick_revision, const char *gap,
+                         const char *evidence) {
+    fputs("{\"kind\":\"ick-gap\",\"build\":", stdout);
+    json_string(build_id);
+    fputs(",\"target\":", stdout);
+    json_string(target);
+    fputs(",\"ickRevision\":", stdout);
+    json_string(ick_revision);
+    fputs(",\"gap\":", stdout);
+    json_string(gap);
+    fputs(",\"evidence\":", stdout);
+    json_string(evidence);
+    fputs("}\n", stdout);
+}
+
+static int build_toolchain_manifest_rule(const char *path,
+                                         BuildToolchainRule rule,
+                                         int emit_gaps) {
     FILE *file = fopen(path, "r");
     char *line = NULL;
     size_t capacity = 0;
     ssize_t length;
-    char expected[AICI_PATH_MAX * 2];
-    int matches = 0;
+    int header_seen = 0;
+    int rows = 0;
     int ok = 1;
-    int in_run_block = 0;
-    size_t run_indent = 0;
-    int written;
-    if (file == NULL || !regular_file(path)) {
-        if (file != NULL) fclose(file);
-        return 0;
-    }
-    written = snprintf(expected, sizeof(expected), "%s %s", runner, script);
-    if (written < 0 || (size_t)written >= sizeof(expected)) {
-        fclose(file);
-        return 0;
-    }
+
+    if (file == NULL) return 0;
     while ((length = getline(&line, &capacity, file)) >= 0) {
+        char *fields[AICI_FIELDS_MAX];
         char *content;
-        char *value;
-        size_t indent = 0;
+        int count;
+        const char *toolchain;
+        const char *ick_revision;
+        const char *ick_status;
+        const char *ick_evidence;
+        int row_ok = 1;
+
         if (length > AICI_LINE_MAX) {
             ok = 0;
-            break;
+            continue;
         }
-        while (line[indent] == ' ') ++indent;
         content = trim(line);
-        if (*content == '\0') continue;
-        if (in_run_block && indent > run_indent) {
-            if (*content != '#' && strstr(content, script) != NULL) {
-                ok = 0;
-                break;
-            }
+        if (*content == '\0' || *content == '#') continue;
+        if (!header_seen) {
+            header_seen = 1;
             continue;
         }
-        in_run_block = 0;
-        if (*content == '#') continue;
-        value = yaml_value(content, "run");
-        if (value == NULL) {
-            if (strstr(content, script) != NULL &&
-                has_noncanonical_yaml_key(content, "run")) {
-                ok = 0;
-                break;
-            }
-            continue;
-        }
-        if (strcmp(value, "|") == 0 || strcmp(value, "|-") == 0 ||
-            strcmp(value, "|+") == 0 || strcmp(value, ">") == 0 ||
-            strcmp(value, ">-") == 0 || strcmp(value, ">+") == 0) {
-            in_run_block = 1;
-            run_indent = indent;
-            continue;
-        }
-        value = unquote_scalar(value);
-        if (strstr(value, script) == NULL) continue;
-        ++matches;
-        if (strcmp(value, expected) != 0) {
+
+        ++rows;
+        count = split_tabs(content, fields, AICI_FIELDS_MAX);
+        if (count != 6) {
             ok = 0;
-            break;
+            continue;
         }
+
+        toolchain = fields[2];
+        ick_revision = fields[3];
+        ick_status = fields[4];
+        ick_evidence = fields[5];
+
+        switch (rule) {
+            case BUILD_TOOLCHAIN_ALLOWED:
+                row_ok = strcmp(toolchain, "ick") == 0 ||
+                         strcmp(toolchain, "ndk") == 0;
+                break;
+            case BUILD_TOOLCHAIN_REVISION:
+                row_ok = exact_sha40(ick_revision);
+                break;
+            case BUILD_TOOLCHAIN_EVIDENCE:
+                if (strcmp(toolchain, "ick") == 0) {
+                    row_ok = strcmp(ick_status, "qualified") == 0 &&
+                             useful_build_toolchain_field(ick_evidence);
+                } else if (strcmp(toolchain, "ndk") == 0) {
+                    row_ok = useful_build_toolchain_field(ick_evidence);
+                }
+                break;
+            case BUILD_TOOLCHAIN_NDK_GAP:
+                if (strcmp(toolchain, "ndk") == 0) {
+                    row_ok = strncmp(ick_status, "gap:", 4) == 0 &&
+                             useful_build_toolchain_field(ick_status + 4);
+                    if (row_ok && emit_gaps) {
+                        emit_ick_gap(fields[0], fields[1], ick_revision,
+                                     ick_status + 4, ick_evidence);
+                    }
+                }
+                break;
+        }
+        if (!row_ok) ok = 0;
     }
+
     free(line);
     fclose(file);
-    return ok && matches > 0;
+    return header_seen && rows > 0 && ok;
 }
 
 static int valid_code(const char *code) {
@@ -1027,6 +961,17 @@ static int verify_contract(const char *contract_path, const char *root,
                         !join_path(left, sizeof(left), root, fields[2]);
             if (!malformed) ok = file_contains(left, fields[3], 0);
             snprintf(detail, sizeof(detail), "%s :: %s", fields[2], fields[3]);
+        } else if ((strcmp(operation, "yaml_run_lexically_excludes") == 0 ||
+                    strcmp(operation, "yaml_run_not_contains") == 0) &&
+                   count == 4) {
+            malformed = fields[3][0] == '\0' ||
+                        !join_path(left, sizeof(left), root, fields[2]);
+            if (!malformed) ok = yaml_run_lacks(left, fields[3]);
+            if (strcmp(operation, "yaml_run_not_contains") == 0 && !quiet) {
+                fprintf(stderr, "AICI-LEXICAL-COMPAT: yaml_run_not_contains is a source-policy alias for yaml_run_lexically_excludes; no command execution or failure propagation is established\n");
+            }
+            snprintf(detail, sizeof(detail), "%s source-policy: run scalars lexically exclude %s; execution not established",
+                     fields[2], fields[3]);
         } else if (strcmp(operation, "scoped_contains") == 0 && count == 5) {
             malformed = fields[3][0] == '\0' || fields[4][0] == '\0' ||
                         !join_path(left, sizeof(left), root, fields[2]);
@@ -1062,8 +1007,15 @@ static int verify_contract(const char *contract_path, const char *root,
                         !join_path(right, sizeof(right), root, fields[3]) ||
                         fields[4][0] == '\0';
             if (!malformed) ok = every_yaml_path_is_declared(left, right, fields[4]);
-            snprintf(detail, sizeof(detail), "%s in %s.paths of %s",
+            snprintf(detail, sizeof(detail), "%s eligible on event %s of %s",
                      fields[2], fields[4], fields[3]);
+        } else if (strcmp(operation, "yaml_primary_checkout_ref") == 0 &&
+                   count == 4) {
+            malformed = fields[3][0] == '\0' ||
+                        !join_path(left, sizeof(left), root, fields[2]);
+            if (!malformed) ok = primary_checkouts_use_ref(left, fields[3]);
+            snprintf(detail, sizeof(detail), "%s primary checkout ref=%s",
+                     fields[2], fields[3]);
         } else if (strcmp(operation, "no_suffix") == 0 && count == 4) {
             malformed = fields[3][0] == '\0' ||
                         !join_path(left, sizeof(left), root, fields[2]);
@@ -1079,6 +1031,12 @@ static int verify_contract(const char *contract_path, const char *root,
             malformed = !join_path(left, sizeof(left), root, fields[2]);
             if (!malformed) ok = all_actions_pinned(left);
             snprintf(detail, sizeof(detail), "%s", fields[2]);
+        } else if (strcmp(operation, "yaml_required_job_action") == 0 && count == 5) {
+            malformed = fields[3][0] == '\0' || fields[4][0] == '\0' ||
+                        !join_path(left, sizeof(left), root, fields[2]);
+            if (!malformed) ok = required_job_action(left, fields[3], fields[4]);
+            snprintf(detail, sizeof(detail), "%s job=%s requires %s",
+                     fields[2], fields[3], fields[4]);
         } else if (strcmp(operation, "yaml_forbid_key") == 0 && count == 4) {
             malformed = fields[3][0] == '\0' ||
                         !join_path(left, sizeof(left), root, fields[2]);
@@ -1091,11 +1049,50 @@ static int verify_contract(const char *contract_path, const char *root,
             if (!malformed) ok = script_uses_runner(left, fields[3], fields[4]);
             snprintf(detail, sizeof(detail), "%s runs %s with %s",
                      fields[2], fields[3], fields[4]);
+        } else if (strcmp(operation, "build_toolchains_allowed") == 0 &&
+                   count == 3) {
+            malformed = !join_path(left, sizeof(left), root, fields[2]);
+            if (!malformed) {
+                ok = build_toolchain_manifest_rule(left, BUILD_TOOLCHAIN_ALLOWED, 0);
+            }
+            snprintf(detail, sizeof(detail), "%s uses only ick or ndk", fields[2]);
+        } else if (strcmp(operation, "build_toolchains_revision") == 0 &&
+                   count == 3) {
+            malformed = !join_path(left, sizeof(left), root, fields[2]);
+            if (!malformed) {
+                ok = build_toolchain_manifest_rule(left, BUILD_TOOLCHAIN_REVISION, 0);
+            }
+            snprintf(detail, sizeof(detail), "%s pins exact ICK revisions", fields[2]);
+        } else if (strcmp(operation, "build_toolchains_evidence") == 0 &&
+                   count == 3) {
+            malformed = !join_path(left, sizeof(left), root, fields[2]);
+            if (!malformed) {
+                ok = build_toolchain_manifest_rule(left, BUILD_TOOLCHAIN_EVIDENCE, 0);
+            }
+            snprintf(detail, sizeof(detail), "%s records ICK qualification evidence",
+                     fields[2]);
+        } else if (strcmp(operation, "build_toolchains_ndk_gap") == 0 &&
+                   count == 3) {
+            malformed = !join_path(left, sizeof(left), root, fields[2]);
+            if (!malformed) {
+                ok = build_toolchain_manifest_rule(left, BUILD_TOOLCHAIN_NDK_GAP,
+                                                   !quiet);
+            }
+            snprintf(detail, sizeof(detail), "%s explains every NDK fallback",
+                     fields[2]);
         } else {
             malformed = 1;
             snprintf(detail, sizeof(detail), "%s:%d", contract_path, line_number);
         }
 
+        if (!ok && (strcmp(operation, "actions_pinned") == 0 ||
+                    strncmp(operation, "yaml_", 5) == 0 ||
+                    strcmp(operation, "script_runner") == 0) &&
+            strcmp(workflow_last_diagnostic, "WORKFLOW-SOURCE-VALID") != 0) {
+            size_t used ← strlen(detail);
+            if (used < sizeof(detail)) snprintf(detail + used, sizeof(detail) - used,
+                " :: source=%s line=%lu", workflow_last_diagnostic, workflow_last_error_line);
+        }
         if (malformed) {
             record_result(result, 0, "AICI-CONTRACT-MALFORMED", operation, detail);
         } else {
@@ -1346,6 +1343,8 @@ static int run_suite(const char *suite_path, const char *base_root) {
     return failures == 0;
 }
 
+#include "action_suite.h"
+
 static void usage(const char *program) {
     fprintf(stderr,
             "usage:\n"
@@ -1357,6 +1356,24 @@ static void usage(const char *program) {
 
 int main(int argc, char **argv) {
     VerifyResult result;
+    if (argc == 8 && strcmp(argv[1], "action-suite") == 0) {
+        return action_suite(argv[0], argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
+    }
+    if (argc >= 3 && strcmp(argv[1], "workflow-head") == 0) {
+        int status ← 0;
+        for (int index ← 2; index < argc; ++index) {
+            WorkflowSource source;
+            int primary ← 0;
+            int ok ← workflow_read(argv[index], &source);
+            if (ok) ok ← workflow_checkout(&source,
+                "${{ github.event.pull_request.head.sha || github.sha }}", &primary);
+            if (ok) printf("PASS\texact-head-workflow-source\t%s\tprimary_checkouts=%d\n", argv[index], primary);
+            else printf("%s\t%s:%lu\n", source.diagnostic, argv[index], source.error_line);
+            if (!ok) status ← 1;
+            workflow_free(&source);
+        }
+        return status;
+    }
     if (argc == 4 && strcmp(argv[1], "verify") == 0) {
         return verify_contract(argv[2], argv[3], 0, &result) ? 0 : 1;
     }

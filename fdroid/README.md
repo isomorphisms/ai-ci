@@ -6,6 +6,13 @@ actual F-Droid build and review jobs. It does not treat an upstream Gradle build
 as an F-Droid build, and it does not turn “the command ran” into “the release is
 accepted.”
 
+For candidate releases, ai-ci requires Triple-T as the upstream localized
+source-metadata layout under `<module>/src/main/play`. The receipt check is still
+named `fastlane` because the pinned fdroiddata checker is named
+`tools/check-fastlane.py`; under this contract, that legacy key passes only when
+the consumed source metadata is Triple-T and a legacy Fastlane source tree is
+not available as a fallback.
+
 The gate binds every observation to:
 
 - one full immutable source revision;
@@ -121,7 +128,7 @@ The candidate profile requires these check names:
 | `update-check` | The current fdroiddata update check made no unexpected change. |
 | `git-redirect` | The repository URL is direct rather than a redirect. |
 | `metadata-tools` | Current fdroiddata localized-metadata, image/EXIF, summary, and signature checks passed. |
-| `fastlane` | Run the current fdroiddata source/Fastlane check, inspect its code-quality JSON rather than trusting exit zero, and require the release title, en-US summary and full description, icon, screenshots, and version-code changelog. |
+| `fastlane` | Legacy receipt key for F-Droid's `tools/check-fastlane.py`: require the source metadata actually consumed by the pinned fdroiddata checker to be Triple-T under `<module>/src/main/play`, reject a legacy Fastlane source tree that could be selected instead, inspect the checker's code-quality JSON rather than trusting exit zero, and require the release title, en-US summary and full description, icon, screenshots, and release note. |
 | `fdroid-build` | The production-like buildserver job built the declared app/version from source with scanner refresh enabled. |
 | `gradle-audit` | Current fdroiddata Gradle audit passed. At the pinned snapshot this only rejects plain-HTTP Gradle repositories. |
 | `build-input-pinning` | The exact Gradle distribution selected by F-Droid and its digest, build plugins, required JDK/SDK/NDK/CMake inputs, and dependency closure are immutable and recorded; dynamic versions, snapshots, and mutable source/tool refs block unless resolved to a preserved immutable closure. |
@@ -148,12 +155,82 @@ independent evidence. The contract and caller are also trusted policy. They must
 anchor `source_revision` to the release ref or CI event outside the receipt, or
 an old internally consistent receipt can be replayed.
 
+## Trusted candidate receipt producer
+
+`fdroid/produce-candidate-v1.sh` is the production writer for
+`candidate-v1`. It refuses `submission-v1` and `publication-v1`; those
+profiles require later F-Droid observations and are not promoted from candidate
+evidence.
+
+Start each candidate with `init CONTRACT OUTPUT_ROOT` in a new or empty
+directory. On GitHub the producer uses the repository, run ID and run attempt.
+Elsewhere set `AICI_FDROID_RUN_ID` to a unique build identifier and keep it
+unchanged through `finish`. Use letters, digits, dots, underscores, colons or
+hyphens. A retry with a new identity needs its own output directory.
+
+The producer snapshots the complete contract under `.producer` and binds each
+state row to the contract digest and run. Every stage checks the binding before
+it executes. Changing even one input, such as the source revision or signing
+policy, requires fresh evidence. A stage retry replaces its previous result
+before running the probe, so a missing input cannot leave an earlier pass in
+a partial receipt. An older unbound directory cannot be resumed.
+This guards the trusted producer against stale state. A caller must still
+anchor the final v1 receipt to the expected release and trusted run.
+
+The producer owns row status. The caller supplies a reviewed contract, exact
+repositories, commands, and artifact paths, but never supplies a receipt
+`pass` value:
+
+- `source` requires a clean checkout at the contract source revision and proves
+  that the same revision is exposed by the public repository URL.
+- `toolchain-revision` observes clean `fdroiddata` and `fdroidserver`
+  checkouts independently. `buildserver-image` separately asks Docker for the
+  observed repo digest and requires the exact contract `@sha256:` image.
+- `check` executes the named candidate command itself, captures its argv,
+  working directory, output, and exit status, and derives pass/fail from that
+  execution. It cannot manufacture the special manual, Triple-T, source, or APK
+  identity rows.
+- `fastlane` additionally requires the Triple-T source tree, absence of the
+  legacy Fastlane tree, parses the checker's JSON, and rejects critical or major
+  findings even when the checker exits zero.
+- `manual-policy` accepts only `license-review` or `dependency-review`
+  records whose one-row TSV names the exact source revision. Human review stays
+  human evidence rather than being inferred from an automated command.
+- `artifact` copies the finished APK bytes into the evidence root, validates
+  ZIP/manifest/ABI structure, and hashes those exact bytes. `apk-identity`
+  reads package/version identity from the finished APK with `aapt2`.
+- `finish` re-hashes every earlier witness. Missing stages become
+  `not-verified`; mutated witnesses become `fail`. Each `same_artifact`
+  pair also gets a separate reproducibility witness containing the two finished
+  APK hashes. Only two passing artifact rows can establish byte equality.
+  Missing APKs leave the comparison unverified. The verifier independently
+  requires equality.
+
+The final receipt still has one schema-level `toolchain buildserver` row, but
+its witness records the independently observed `fdroiddata`, `fdroidserver`,
+and buildserver-image evidence and takes the worst status of the three.
+
+The manual-policy TSV is exactly:
+
+```text
+manual-policy-v1	CHECK	SOURCE_REVISION	pass|fail|not-verified	REVIEWER	REVIEWED_AT	DETAIL
+```
+
+A consumer can intentionally produce a partial candidate receipt. Unrun stages
+are explicit `not-verified` rows and therefore fail the existing verifier
+rather than being silently upgraded.
+
 ## Use
 
 After the F-Droid jobs have produced the receipt, logs, and APKs:
 
+These maintained C sources require division-capable ICK. The reusable action
+selects exact ICK `c61e448251744a2f40ad743ebef1a027bdcd2f9d` for its Linux
+x86_64 build and retains the declared native runtime. For a matching local
+ICK installation:
+
 ```text
-cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-fdroid src/aici_fdroid.c
+ick -fno-link-libatomic -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o /tmp/aici-fdroid src/aici_fdroid.c
 /tmp/aici-fdroid verify ci/fdroid-release.contract.tsv out/fdroid/receipt.tsv out/fdroid
 ```
 

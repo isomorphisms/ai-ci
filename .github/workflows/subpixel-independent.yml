@@ -1,0 +1,207 @@
+name: Independent Subpixel ICK + Ike curvature acceptance
+
+on:
+  pull_request:
+    paths:
+      - 'subpixel/**'
+      - 'ick-host-objects/**'
+      - 'ick-host/assignment-arrow.c'
+      - 'grease-fixtures/**'
+      - '.github/workflows/subpixel-independent.yml'
+  push:
+    branches:
+      - 'accept/**'
+    paths:
+      - 'subpixel/**'
+      - 'ick-host-objects/**'
+      - 'ick-host/assignment-arrow.c'
+      - 'grease-fixtures/**'
+      - '.github/workflows/subpixel-independent.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  independent-curvature:
+    name: ICK-built independent rational oracle and source mutants
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out independent ai-ci source at PR head
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Check out exact 3x3+5x5 producer candidate
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: isomorphisms/rough.framebuffer
+          ref: f33a476c69da313745b58c10cf8057765f9cbec9
+          path: producer
+          persist-credentials: false
+
+      - name: Check out the actual curved Conway consumer
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: isomorphismes/Conway
+          ref: 42c99ed0d289162b6fd62d864fbf58fc042e24d8
+          path: conway
+          persist-credentials: false
+
+      - name: Check out owned Ike orchestrator source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: dilapidated-shed/ike
+          ref: a92fe68bf8aad8dfcfe9f7a7abd84e07290f7fe0
+          path: ike-toolchain
+          persist-credentials: false
+
+      - name: Verify immutable producer and Ike revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C producer rev-parse HEAD)" = f33a476c69da313745b58c10cf8057765f9cbec9
+          test "$(git -C ike-toolchain rev-parse HEAD)" = a92fe68bf8aad8dfcfe9f7a7abd84e07290f7fe0
+
+      - name: Build the pinned ICK object compiler
+        uses: ./ick-host-objects
+        id: ick
+
+      - name: Build pinned Ike with ICK (not host GCC)
+        shell: bash
+        env:
+          ICK_CC: ${{ steps.ick.outputs.compiler }}
+        run: |
+          set -euo pipefail
+          mkdir -p .owned
+          "$ICK_CC" \
+            -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fPIC \
+            -c ike-toolchain/ike.c -o .owned/ike.o
+          readelf -h .owned/ike.o | grep -q 'Machine:.*Advanced Micro Devices X86-64'
+          /usr/bin/x86_64-linux-gnu-gcc .owned/ike.o -o .owned/ike
+          sha256sum .owned/ike.o .owned/ike
+
+      - name: Run independently authored rational oracle and four real mutants via Ike
+        shell: bash
+        env:
+          ICK_CC: ${{ steps.ick.outputs.compiler }}
+          ICK_SOURCE_DIR: ${{ steps.ick.outputs.source }}
+        run: |
+          set -euo pipefail
+          export LEAF_ROOT="$GITHUB_WORKSPACE/producer"
+          export HOST_LINKER=/usr/bin/x86_64-linux-gnu-gcc
+          cd subpixel
+          mkdir -p build
+          export IKE_IKEFILE_IDENTITY="sha256:$(sha256sum Ikefile | cut -d ' ' -f1)"
+          export IKE_RECEIPT="$PWD/build/ike-accept.tsv"
+          unset IKE_RECIPE_RUNNER
+          "$GITHUB_WORKSPACE/.owned/ike" accept | tee build/accept-stdout.log
+          grep -Fxq 'AICI_SUBPIXEL_ACCEPT independent 3x3/5x5 rational coverage and four source mutants: PASS' \
+            build/accept-stdout.log
+          grep -Fxq 'AICI_SUBPIXEL_PATH_FONT_ACCEPT independent path, glyph masks and six negative controls: PASS' \
+            build/accept-stdout.log
+          ./build/receipt-check "$IKE_RECEIPT" "$IKE_IKEFILE_IDENTITY"
+
+      - name: Prove independent receipt checker rejects forged results
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd subpixel
+          identity="sha256:$(sha256sum Ikefile | cut -d ' ' -f1)"
+          awk '{ if ($0 == "final_result\tPASS") print "final_result\tFAIL"; else print }' \
+            build/ike-accept.tsv > build/bad-final.tsv
+          if ./build/receipt-check build/bad-final.tsv "$identity" \
+               > build/bad-final.out 2>&1; then
+            echo 'Accepted forged final receipt PASS' >&2
+            exit 1
+          fi
+          grep -Fq 'AICI_SUBPIXEL_RECEIPT_REJECT final result' build/bad-final.out
+          awk -F '\t' '{ if ($1 == "selected_target_hex") print "selected_target_hex\t00"; else print }' \
+            build/ike-accept.tsv > build/bad-target.tsv
+          if ./build/receipt-check build/bad-target.tsv "$identity" \
+               > build/bad-target.out 2>&1; then
+            echo 'Accepted forged target receipt' >&2
+            exit 1
+          fi
+          grep -Fq 'AICI_SUBPIXEL_RECEIPT_REJECT selected target' build/bad-target.out
+          echo 'AICI exact Ike receipt negative controls: PASS'
+
+      - name: Build the pinned native Grease runtime
+        uses: ./grease-fixtures
+        id: grease
+
+      - name: Select the built Grease shell for the following steps
+        shell: sh
+        env:
+          GREASE_BINARY: ${{ steps.grease.outputs.executable }}
+        run: dirname "$GREASE_BINARY" >> "$GITHUB_PATH"
+
+      - name: Independently decode actual font preview output and reject source defects
+        shell: /usr/bin/env grease {0}
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          ICK_CC: ${{ steps.ick.outputs.compiler }}
+          ICK_SOURCE_DIR: ${{ steps.ick.outputs.source }}
+          GREASE_BINARY: ${{ steps.grease.outputs.executable }}
+        run: |
+          set -o errexit -o nounset -o pipefail
+          var workspace = ENV.GITHUB_WORKSPACE
+          cd "$workspace/subpixel"
+          var identity = "sha256:$(sha256sum Ikefile | cut -d ' ' -f1)"
+          var receipt = "$workspace/subpixel/build/font-preview-ike.tsv"
+          env -u IKE_RECIPE_RUNNER \
+            LEAF_ROOT="$workspace/producer" HOST_LINKER=/usr/bin/x86_64-linux-gnu-gcc \
+            IKE_IKEFILE_IDENTITY="$identity" IKE_RECEIPT="$receipt" \
+            "$workspace/.owned/ike" font-preview
+          ./build/font-preview/receipt-check "$receipt" "$identity" font-preview '"$GREASE_BINARY" font-preview-accept.grease'
+          awk -F '\t' '{if ($1 == "selected_target_hex") print "selected_target_hex\t00"; else print}' \
+            "$receipt" > build/font-preview-bad-target.tsv
+          try { './build/font-preview/receipt-check' build/font-preview-bad-target.tsv "$identity" font-preview '"$GREASE_BINARY" font-preview-accept.grease' > build/font-preview-bad-target.log 2>&1 }
+          if (_error.code !== 1) { echo 'forged font-preview target accepted' >&2; exit 1 }
+          grep -Fq 'AICI_SUBPIXEL_RECEIPT_REJECT selected target' build/font-preview-bad-target.log
+
+      - name: Independently accept Conway geometry, masks and actual native pixels
+        shell: /usr/bin/env grease {0}
+        env:
+          ASAN_OPTIONS: detect_leaks=0
+          ICK_CC: ${{ steps.ick.outputs.compiler }}
+          ICK_SOURCE_DIR: ${{ steps.ick.outputs.source }}
+          GREASE_BINARY: ${{ steps.grease.outputs.executable }}
+        run: |
+          set -o errexit -o nounset -o pipefail
+          var workspace = ENV.GITHUB_WORKSPACE
+          cd "$workspace/subpixel"
+          var identity = "sha256:$(sha256sum Ikefile | cut -d ' ' -f1)"
+          var receipt = "$workspace/subpixel/build/conway-ike.tsv"
+          env -u IKE_RECIPE_RUNNER \
+            LEAF_ROOT="$workspace/producer" CONWAY_ROOT="$workspace/conway" \
+            HOST_LINKER=/usr/bin/x86_64-linux-gnu-gcc \
+            IKE_IKEFILE_IDENTITY="$identity" IKE_RECEIPT="$receipt" \
+            "$workspace/.owned/ike" conway
+          ./build/receipt-check "$receipt" "$identity" conway '"$GREASE_BINARY" conway-accept.grease'
+          awk -F '\t' '{ if ($1 == "selected_target_hex") print "selected_target_hex\t00"; else print }' \
+            "$receipt" > build/conway-bad-target.tsv
+          try { './build/receipt-check' build/conway-bad-target.tsv "$identity" conway '"$GREASE_BINARY" conway-accept.grease' > build/conway-bad-target.log 2>&1 }
+          if (_error.code !== 1) { echo 'forged Conway target accepted' >&2; exit 1 }
+          grep -Fq 'AICI_SUBPIXEL_RECEIPT_REJECT selected target' build/conway-bad-target.log
+
+      - name: Retain source-bound independent font and Conway evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: conway-subpixel-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ steps.ick.outputs.receipt }}
+            ${{ steps.grease.outputs.receipt }}
+            subpixel/build/ike-accept.tsv
+            subpixel/build/accept-stdout.log
+            subpixel/build/bad-final.out
+            subpixel/build/bad-target.out
+            subpixel/build/conway/
+            subpixel/build/conway-ike.tsv
+            subpixel/build/conway-bad-target.log
+            subpixel/build/font-preview/
+            subpixel/build/font-preview-ike.tsv
+            subpixel/build/font-preview-bad-target.log
+          if-no-files-found: warn

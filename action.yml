@@ -1,22 +1,53 @@
-name: ai-ci contract verifier
-description: Compile and run deterministic repository contracts
+name: "AI CI"
+description: "Strict AI-oriented repository checks"
 inputs:
-  suite:
-    description: Path to the consumer's suite TSV
-    required: true
   root:
-    description: Root inspected by the contracts
+    description: "Repository root"
     required: false
-    default: .
+    default: "."
+  suite:
+    description: "Suite file, relative to repository root"
+    required: false
+    default: ".github/ai-ci/suite.tsv"
+outputs:
+  evidence:
+    description: "Fresh directory containing the selected-case plan, process observations and raw logs"
+    value: ${{ steps.verify.outputs.evidence }}
 runs:
-  using: composite
+  using: "composite"
   steps:
-    - name: Compile independent verifier
-      shell: sh
-      run: cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 -o "$RUNNER_TEMP/aici" "$GITHUB_ACTION_PATH/src/aici.c"
-    - name: Verify declared suite
+    - name: Select the qualified C verifier compiler
+      id: compiler
+      uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+    - id: verify
       shell: sh
       env:
-        AICI_SUITE: ${{ inputs.suite }}
         AICI_ROOT: ${{ inputs.root }}
-      run: '"$RUNNER_TEMP/aici" suite "$AICI_SUITE" "$AICI_ROOT"'
+        AICI_SUITE: ${{ inputs.suite }}
+        AICI_SOURCE_IDENTITY: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: |
+        set -eu
+
+        if [ -z "${RUNNER_TEMP:-}" ]; then
+          echo "RUNNER_TEMP is required"
+          exit 2
+        fi
+
+        "${{ steps.compiler.outputs.compiler }}" ${{ steps.compiler.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -O2 \
+          "$GITHUB_ACTION_PATH/src/aici.c" \
+          -o "$RUNNER_TEMP/aici"
+
+        "${{ steps.compiler.outputs.compiler }}" ${{ steps.compiler.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -O2 \
+          "$GITHUB_ACTION_PATH/src/check_idric_gitattributes.c" \
+          -o "$RUNNER_TEMP/aici-idric-gitattributes"
+
+        "${{ steps.compiler.outputs.compiler }}" ${{ steps.compiler.outputs.link_flags }} -std=c17 -Wall -Wextra -Werror -O2 \
+          "$GITHUB_ACTION_PATH/stage-verdict/src/aici_stage_verdict.c" \
+          -o "$RUNNER_TEMP/aici-stage-verdict"
+
+        # GitHub composite bootstrap boundary; process observations live in C.
+        evidence=$(mktemp -d "$RUNNER_TEMP/aici-core-action.XXXXXXXX")/execution
+        printf 'evidence=%s\n' "$evidence" >> "$GITHUB_OUTPUT"
+        exec "$RUNNER_TEMP/aici" action-suite "$AICI_SUITE" "$AICI_ROOT" \
+          "$RUNNER_TEMP/aici-idric-gitattributes" "$RUNNER_TEMP/aici-stage-verdict" \
+          "$evidence" "$AICI_SOURCE_IDENTITY"
