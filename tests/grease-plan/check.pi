@@ -178,7 +178,37 @@ substitute("leaf_build_owner", "isomorphisms/catfood", True)
 substitute("matrix_owner", "dilapidated-shed/grease", True)
 substitute("companion_policy_owner", "isomorphisms/kitchen", False)
 substitute("target", "sdf-netbsd", True)
-check("primary-companion-swap", plan.replace(b"target\tmiro-a1", b"target\tmiro-c67"), "PLAN-TARGET", 0, 0, admitted, admitted)
+# Keep the approved request and matrix fixed. Each check recomposes the digest.
+def change_role(payload ∈ bytes, old ∈ bytes, new ∈ bytes) → bytes:
+    anchor ∈ bytes ← b"\n" + old + b"\n"
+    if int(payload.count(anchor)) != 1:
+        raise AssertionError("missing or ambiguous role " + str(old))
+    return payload.replace(anchor, b"\n" + new + b"\n")
+
+partial ∈ bytes ← change_role(plan, b"target\tmiro-a1", b"target\tmiro-c67")
+exchange ∈ bytes ← change_role(partial, b"target_abi\tarmeabi-v7a", b"target_abi\tarm64-v8a")
+exchange ← change_role(exchange, b"companion\tmiro-c67", b"companion\tmiro-a1")
+exchange ← change_role(exchange, b"companion_abi\tarm64-v8a", b"companion_abi\tarmeabi-v7a")
+output.joinpath("exchange.tsv").write_bytes(exchange)
+output.joinpath("partial.tsv").write_bytes(partial)
+check("primary-only", partial, "PLAN-TARGET", 0, 0, admitted, admitted)
+check("primary-companion-swap", exchange, "PLAN-TARGET", 0, 0, admitted, admitted)
+
+# Expose each remaining mismatch in turn, including both companion fields.
+def restore_primary(payload ∈ bytes) → bytes:
+    return change_role(payload, b"target\tmiro-c67", b"target\tmiro-a1")
+
+check("restore-partial", restore_primary(partial), "FIXTURE_PASS", 1, 1, admitted, admitted)
+repaired ∈ bytes ← restore_primary(exchange)
+check("restore-model", repaired, "PLAN-TARGET-ABI", 0, 0, admitted, admitted)
+repaired ← change_role(repaired, b"target_abi\tarm64-v8a", b"target_abi\tarmeabi-v7a")
+check("restore-primary", repaired, "PLAN-COMPANION", 0, 0, admitted, admitted)
+repaired ← change_role(repaired, b"companion\tmiro-a1", b"companion\tmiro-c67")
+check("restore-companion-model", repaired, "PLAN-COMPANION-ABI", 0, 0, admitted, admitted)
+repaired ← change_role(repaired, b"companion_abi\tarmeabi-v7a", b"companion_abi\tarm64-v8a")
+if repaired != plan or restore_primary(partial) != plan:
+    raise AssertionError("unrelated plan bytes changed")
+check("restore-exchange", repaired, "FIXTURE_PASS", 1, 1, admitted, admitted)
 substitute("target_abi", "arm64-v8a", False)
 substitute("companion", "svitoo-tab-p10", False)
 substitute("companion_abi", "armeabi-v7a", False)

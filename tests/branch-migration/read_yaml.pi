@@ -1,0 +1,36 @@
+"""Read workflow data as strings, preserving 'on' and rejecting ambiguous keys."""
+from builtins import ValueError, dict, list, isinstance
+import yaml
+
+def unpack(node ∈ object) → object:
+    if isinstance(node, yaml.ScalarNode):
+        return node.value
+    if isinstance(node, yaml.SequenceNode):
+        items ∈ list[object] ← []
+        values ∈ list[object] ← node.value
+        for item in values:
+            items.append(unpack(item))
+        return items
+    if not isinstance(node, yaml.MappingNode):
+        raise ValueError("expected YAML mapping")
+    fields ∈ dict[str, object] ← {}
+    pairs ∈ list[list[object]] ← node.value
+    for pair in pairs:
+        key ∈ object ← pair[0]
+        value ∈ object ← pair[1]
+        name ∈ str ← key.value
+        if not isinstance(key, yaml.ScalarNode) or name in fields or name == "<<":
+            raise ValueError("ambiguous YAML key " + str(name))
+        fields[name] ← unpack(value)
+    return fields
+
+def parse(text ∈ str) → dict[str, object]:
+    # No alias expansion or constructor calls. No YAML 1.1 boolean coercion.
+    events ∈ list[object] ← list(yaml.parse(text, Loader=yaml.CBaseLoader))
+    for event in events:
+        if isinstance(event, yaml.AliasEvent):
+            raise ValueError("YAML aliases unsupported")
+    result ∈ object ← unpack(yaml.compose(text, Loader=yaml.CBaseLoader))
+    if not isinstance(result, dict):
+        raise ValueError("expected YAML document mapping")
+    return dict(result)

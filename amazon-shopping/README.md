@@ -15,7 +15,13 @@ Requirements verified against the actual runner output:
   per named acceptance case, matching the exact checked-out FP commit,
   pipeline specification hash, stage argv, exit and SHA-256 stream hashes;
 - source-provided affiliate links use exactly \`macguyver03-20\` and
-  preserve the ASINs linked to documented, **different** repair roles;
+  preserve the ASINs linked to documented, **different** repair roles.
+  The missing-price case must keep its original ASIN. All blocked cases
+  refuse purchase links. Distinct missing-dependency cases require their
+  own diagnostic, even when the requested command is identical.
+- the action, target, role and tag must match each fixture in both the
+  parameter map and the complete argument list. Receipt fields occur once
+  except for the two ordered provider records in the missing-price case;
 - the pinned product lookup exits 2 for a blocked request and 0 for partial results.
   A missing exit code or a setup failure cannot establish a deliberate refusal.
 - the known price and current listing availability remain \`UNKNOWN\`
@@ -24,7 +30,7 @@ Requirements verified against the actual runner output:
   and invalid input cannot yield accepted merchant links.
 
 \`sh amazon-shopping/mutation-test.sh RECEIPTS FLEXIBLE_PIPES_CHECKOUT\`
-requires rejection of ten hostile variants, including semantic lies that
+requires rejection of 17 hostile variants, including semantic lies that
 recalculate the receipt hashes. Neither an independent checksum nor a
 pass on a mocked search is evidence of an actual available Amazon offer.
 

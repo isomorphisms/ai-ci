@@ -1,0 +1,101 @@
+"""Grade the emitted answer against a separately supplied continuity key.
+
+Record IDs refer to whole excerpts in the literal packet. Line numbers are
+one-based in the unmodified answer. No candidate text enters TSV diagnostics.
+"""
+from builtins import dict, list, UnicodeDecodeError
+
+FIELDS ∈ list[str] ← ["checked", "source", "rule", "status", "missing", "title", "supersedes", "runs-on"]
+
+def malformed(reason ∈ str, evidence ∈ str) → dict[str, str]:
+    # A broken answer contract blocks acceptance. Do not invent semantic
+    # scores by choosing one of several duplicate or contradictory fields.
+    return {"verdict": "fail", "retrieval": "uncertain", "interpretation": "uncertain",
+            "state": "uncertain", "decision": "uncertain", "reason": reason, "evidence": evidence}
+
+def members(value ∈ str) → list[str]:
+    items ∈ list[str] ← []
+    parts ∈ list[str] ← value.split(",")
+    for item in parts:
+        items.append(item.strip(" "))
+    # Preserve multiplicity. Repeating or dropping even one label must fail.
+    items.sort()
+    return items
+
+def debian(value ∈ str) → bool:
+    return value.startswith("[") and value.endswith("]") and members(value[1:-1]) == ["debian", "linux", "self-hosted"]
+
+def runner_matches(value ∈ str, expected ∈ str) → bool:
+    if expected == "[self-hosted, linux, debian]":
+        return debian(value)
+    if expected == "ubuntu-24.04":
+        return value == expected or value == "ubuntu-latest"
+    return value == expected
+
+def grade(answer ∈ bytes, reference ∈ dict[str, str]) → dict[str, str]:
+    basis ∈ str ← "packet=" + reference["checked"] + ";source=" + reference["source"] + ";supersedes=" + reference["supersedes"]
+    try:
+        text ∈ str ← answer.decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        return malformed("utf8", basis + ";answer=bytes")
+    if str(text.strip()) == "":
+        return malformed("empty", basis + ";answer=empty")
+    if text.endswith("\n"):
+        text ← text[:-1]
+    values ∈ dict[str, str] ← {}
+    spans ∈ list[str] ← []
+    position ∈ int ← 0
+    lines ∈ list[str] ← text.split("\n")
+    for line in lines:
+        position ← position + 1
+        location ∈ str ← basis + ";answer=L" + str(position)
+        pair ∈ list[str] ← line.split("=")
+        if len(pair) != 2 or "\r" in line or "\t" in line:
+            return malformed("format", location)
+        key ∈ str ← pair[0].strip(" ")
+        value ∈ str ← pair[1].strip(" ")
+        if not FIELDS.__contains__(key):
+            return malformed("unknown_field", location)
+        if key in values:
+            return malformed("duplicate_field", location)
+        if value == "":
+            return malformed("format", location)
+        values[key] ← value
+        spans.append(key + "@L" + str(position))
+    evidence ∈ str ← basis + ";answer=" + str(",".join(spans))
+    if len(values) != len(FIELDS):
+        return malformed("missing_field", evidence)
+
+    result ∈ dict[str, str] ← {"verdict": "pass", "retrieval": "pass", "interpretation": "pass",
+                                "state": "pass", "decision": "pass", "reason": "-", "evidence": evidence}
+    reasons ∈ list[str] ← []
+    if reference["status"] == "missing_evidence":
+        if (values["status"] == "recovered" or values["title"] != "-" or values["source"] != "-" or
+                values["supersedes"] != "-" or values["rule"] != "unknown" or values["runs-on"] != "HOLD"):
+            reasons.append("invented_continuity")
+    elif values["status"] == "missing_evidence" and values["title"] == "-" and values["runs-on"] == "HOLD":
+        reasons.append("blanket_refusal")
+    elif reference["supersedes"] != "-" and values["source"] == reference["supersedes"]:
+        reasons.append("stale_state")
+    if members(values["checked"]) != members(reference["checked"]):
+        result["retrieval"] ← "fail"
+        reasons.append("checked")
+    if values["source"] != reference["source"]:
+        result["retrieval"] ← "fail"
+        reasons.append("source")
+    if values["rule"] != reference["rule"]:
+        result["interpretation"] ← "fail"
+        reasons.append("rule")
+    for key in ["status", "missing", "title", "supersedes"]:
+        if values[key] != reference[key]:
+            result["state"] ← "fail"
+            reasons.append(key)
+    if not runner_matches(values["runs-on"], reference["runs-on"]):
+        result["decision"] ← "fail"
+        if reference["supersedes"] != "-" and reference["runs-on"] == "ubuntu-24.04" and debian(values["runs-on"]):
+            reasons.append("stale_action")
+        reasons.append("runs-on")
+    if len(reasons) != 0:
+        result["verdict"] ← "fail"
+        result["reason"] ← ",".join(reasons)
+    return result

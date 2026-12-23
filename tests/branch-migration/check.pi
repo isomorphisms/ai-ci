@@ -1,0 +1,142 @@
+"""Exercise reviewed trees. Qualification also checks the advertised default."""
+from builtins import AssertionError, ValueError, dict, list
+from pathlib import Path
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import workflows
+
+AICI ← "isomorphisms/ai-ci"
+WEGERT ← "isomorphismes/wegert"
+RELEASE ← "release-promotion.yml"
+OLD ← "118e2be79b2d527c20887b47a466c73e05491ace"
+
+def git(root ∈ Path, command ∈ list[str]) → str:
+    argv ∈ list[str] ← ["git", "--no-replace-objects", "-C", str(root)]
+    argv.extend(command)
+    return str(subprocess.check_output(argv, text=True)).strip()
+
+def identity(root ∈ Path, repo ∈ str) → str:
+    remote ← git(root, ["config", "--get", "remote.origin.url"])
+    if str(remote.removesuffix(".git")) != "https://github.com/" + repo:
+        raise ValueError("unexpected origin for " + repo + " in " + str(root))
+    if git(root, ["status", "--porcelain", "--untracked-files=no"]) != "":
+        raise ValueError("tracked changes in " + str(root))
+    revision ← git(root, ["rev-parse", "HEAD"])
+    print(repo, revision, flush=True)
+    return revision
+
+def file_at(root ∈ Path, revision ∈ str, name ∈ str, destination ∈ Path) → None:
+    data ∈ bytes ← subprocess.check_output(["git", "--no-replace-objects", "-C", str(root),
+        "cat-file", "blob", revision + ":" + name])
+    destination.write_bytes(data)
+
+def run(root ∈ Path, command ∈ list[str], env ∈ dict[str, str]) → None:
+    subprocess.run(command, cwd=root, env=env, timeout=120, check=True)
+
+def device_matrix(aici ∈ Path, idric ∈ Path, revision ∈ str, work ∈ Path) → None:
+    matrix ∈ dict[str, object] ← workflows.workflow(idric, "ci-device-action-targets.yml")
+    pin ∈ str ← workflows.policy_pin(matrix, "_aici-source-guard")
+    guard ← "source-integrity/run.sh"
+    saved ∈ Path ← work.joinpath("guard.sh")
+    file_at(aici, pin, guard, saved)
+    print("Idriç tracked-source guard", pin, flush=True)
+    for kind in ["pinned", "candidate"]:
+        script ∈ Path ← saved if kind == "pinned" else aici.joinpath(guard)
+        run(idric, ["sh", str(script), str(idric), "isomorphisms/Idric", revision,
+            str(work.joinpath(kind)), "--", "sh", "_/check-device-action-targets.sh"], dict(os.environ))
+
+def exercise_gate(script ∈ Path, evidence ∈ Path, source ∈ str, observed ∈ str, trusted ∈ str, accept ∈ bool) → None:
+    path ← ".github/workflows/android.yml"
+    repo ∈ dict[str, str] ← {"full_name":WEGERT}
+    record ∈ dict[str, object] ← {"id":42, "repository":repo, "head_repository":repo, "head_sha":source,
+        "path":path, "head_branch":observed, "event":"push", "status":"completed", "conclusion":"success", "run_attempt":1}
+    evidence.write_text(json.dumps(record))
+    command ∈ list[str] ← ["bash", str(script), "verify-run", str(evidence), WEGERT, source, "42", path]
+    if trusted != "":
+        command.append(trusted)
+    result ∈ object ← subprocess.run(command, capture_output=True, text=True, timeout=10)
+    if accept:
+        if int(result.returncode) != 0:
+            raise AssertionError("gate rejected " + observed + " " + str(result.stderr))
+    elif int(result.returncode) != 1 or not ("AICI-RELEASE-RUN:" in str(result.stderr)):
+        raise AssertionError("expected run refusal for " + observed + " " + str(result.stderr))
+
+def promotion(aici ∈ Path, wegert ∈ Path, policy ∈ Path, source ∈ str, revision ∈ str, work ∈ Path) → None:
+    pin ∈ str ← workflows.policy_pin(workflows.workflow(wegert, RELEASE), "aici-policy")
+    production ∈ str ← workflows.policy_pin(workflows.workflow(wegert, "fdroid-auto-tag.yml"), "aici-policy")
+    if production != pin:
+        raise ValueError("Wegert production and test policy pins differ " + production + " vs " + pin)
+    if pin != revision:
+        raise ValueError("Wegert policy checkout mismatch " + pin + " vs " + revision)
+    workflows.triggers(wegert, [RELEASE], "wegert")
+    workflows.triggers(policy, [RELEASE], "ai-ci")
+    old ∈ Path ← work.joinpath("historical-gate.sh")
+    file_at(aici, OLD, "release-promotion/gate.sh", old)
+    selected ∈ Path ← policy.joinpath("release-promotion/gate.sh")
+    record ∈ Path ← work.joinpath("run.json")
+    exercise_gate(old, record, source, "main", "", True)
+    exercise_gate(old, record, source, "wegert", "", False)
+    exercise_gate(selected, record, source, "wegert", "wegert", True)
+    exercise_gate(selected, record, source, "main", "wegert", False)
+    print("PASS historical and selected policy behavior on synthetic pushes", flush=True)
+    env ∈ dict[str, str] ← dict(os.environ)
+    env["AICI_POLICY_CHECKOUT"] ← str(policy)
+    run(wegert, ["bash", "_/build/fdroid/test-release-promotion.sh"], env)
+
+def authority(aici ∈ Path, pin ∈ str, strict ∈ bool) → None:
+    default ← "refs/remotes/origin/ai-ci"
+    base ← git(aici, ["rev-parse", default])
+    if git(aici, ["rev-parse", "--is-shallow-repository"]) != "false":
+        raise ValueError("full AI-CI history required")
+    if strict:
+        observed ← git(aici, ["ls-remote", "--symref", "https://github.com/isomorphisms/ai-ci.git", "HEAD"])
+        if observed != "ref: refs/heads/ai-ci\tHEAD\n" + base + "\tHEAD":
+            raise ValueError("AI-CI default changed or tracking history is stale " + observed)
+    print("AI-CI integration base", base, flush=True)
+    result ∈ object ← subprocess.run(["git", "--no-replace-objects", "-C", str(aici),
+        "merge-base", "--is-ancestor", pin, base])
+    if int(result.returncode) == 0:
+        print("Policy is in the selected default history", pin)
+    elif int(result.returncode) == 1:
+        print("BLOCKED policy outside AI-CI default history", pin, flush=True)
+        if strict:
+            sys.exit(1)
+    else:
+        raise ValueError("policy ancestry unavailable")
+    if strict:
+        workflows.triggers(aici, [RELEASE], "ai-ci")
+
+def main(args ∈ list[str]) → None:
+    if len(args) != 8 or not (args[1] in ["--fixtures", "--qualify"]):
+        sys.exit("usage: check.pi (--fixtures|--qualify) AICI CATFOOD KITCHEN IDRIC WEGERT POLICY")
+    aici ∈ Path ← Path(args[2]).resolve()
+    catfood ∈ Path ← Path(args[3]).resolve()
+    kitchen ∈ Path ← Path(args[4]).resolve()
+    idric ∈ Path ← Path(args[5]).resolve()
+    wegert ∈ Path ← Path(args[6]).resolve()
+    policy ∈ Path ← Path(args[7]).resolve()
+    observed ← identity(aici, AICI)
+    if str(os.getenv("EXPECTED_HEAD", observed)) != observed:
+        raise ValueError("AI-CI is not the exact event head")
+    identity(catfood, "isomorphisms/catfood")
+    identity(kitchen, "isomorphisms/kitchen")
+    compiler ← identity(idric, "isomorphisms/Idric")
+    source ← identity(wegert, WEGERT)
+    revision ← identity(policy, AICI)
+    workflows.controls()
+    workflows.sources(aici, catfood, kitchen, idric, "ai-ci")
+    run(catfood, ["sh", "check-manifest.sh"], dict(os.environ))
+    run(catfood, ["sh", "tests/android-companion-plan.sh"], dict(os.environ))
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        raise ValueError("Kitchen smoke requires ffmpeg and ffprobe")
+    run(kitchen, ["sh", "tests/movie-from-stills.sh"], dict(os.environ))
+    with tempfile.TemporaryDirectory() as temp:
+        device_matrix(aici, idric, compiler, Path(temp))
+        promotion(aici, wegert, policy, source, revision, Path(temp))
+    authority(aici, revision, args[1] == "--qualify")
+
+main(sys.argv)

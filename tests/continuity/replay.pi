@@ -1,0 +1,16 @@
+"""Deliberately reproduce public control answers without inference."""
+import hashlib
+import sys
+from pathlib import Path
+from builtins import list, ValueError
+
+args ∈ list[str] ← sys.argv
+packet ∈ bytes ← sys.stdin.buffer.read()
+digest ∈ str ← hashlib.sha256(packet).hexdigest()
+answers ∈ list[str] ← Path(args[0] + ".tsv").read_text().splitlines()
+for row in answers:
+    pair ∈ list[str] ← row.split("\t")
+    if pair[0] == digest:
+        sys.stdout.write(pair[1].replace("\\n", "\n"))
+        sys.exit(0)
+raise ValueError("No replay entry")

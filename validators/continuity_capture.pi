@@ -1,0 +1,91 @@
+"""One fresh POSIX command. Capture is not proof of inference or isolation."""
+import os
+import selectors
+import signal
+import subprocess
+import time
+import tempfile
+from builtins import open, OSError, ProcessLookupError, UnicodeDecodeError, ValueError, max
+from pathlib import Path
+
+LIMIT ∈ int ← 65536
+
+def collect(child ∈ object, out ∈ object, err ∈ object, deadline ∈ float) → str:
+    # Drain both pipes concurrently. Never buffer an unbounded reply, even if
+    # a child keeps writing or a descendant holds a pipe open after exit.
+    with selectors.DefaultSelector() as monitor:
+        monitor.register(child.stdout, selectors.EVENT_READ, out)
+        monitor.register(child.stderr, selectors.EVENT_READ, err)
+        while monitor.get_map():
+            now ∈ float ← time.monotonic()
+            remaining ∈ float ← deadline - now
+            if remaining <= 0:
+                return "timeout"
+            events ∈ list[tuple[object, int]] ← monitor.select(remaining)
+            for event in events:
+                key ∈ object ← event[0]
+                written ∈ int ← key.data.tell()
+                space ∈ int ← LIMIT - written
+                chunk ∈ bytes ← os.read(key.fd, space + 1)
+                if not chunk:
+                    monitor.unregister(key.fd)
+                else:
+                    key.data.write(chunk[:space])
+                    if len(chunk) > space:
+                        return "overflow"
+    # The process might have closed both streams before it finished.
+    try:
+        finish ∈ float ← time.monotonic()
+        child.wait(timeout=max(0.0, deadline - finish))
+    except subprocess.TimeoutExpired:
+        return "timeout"
+    status ∈ int ← child.returncode
+    return "ok" if status == 0 else "exit"
+
+def capture(command ∈ list[str], prompt ∈ bytes, directory ∈ str, timeout ∈ int) → dict[str, str]:
+    if not command or not os.path.isabs(command[0]) or timeout <= 0:
+        raise ValueError("Expected an absolute executable and a positive timeout")
+    if not prompt or len(prompt) > LIMIT:
+        raise ValueError("Prompt must contain 1 to 65536 bytes")
+    prompt.decode("utf-8")
+    if os.path.islink(directory) or os.listdir(directory):
+        raise ValueError("Capture needs a fresh directory")
+    # Keep prior answers, case IDs and the campaign directory out of the working directory.
+    source ∈ str ← directory + "/prompt.txt"
+    with open(source, "xb") as packet:
+        packet.write(prompt)
+    answer ∈ str ← directory + "/stdout.raw"
+    diagnostic ∈ str ← directory + "/stderr.raw"
+    result ∈ dict[str, str] ← {"operation": "launch", "exit": "-", "pid": "-",
+                              "start_ns": str(time.time_ns()), "end_ns": "-"}
+    start ∈ float ← time.monotonic()
+    deadline ∈ float ← start + timeout
+    with tempfile.TemporaryDirectory() as work, open(source, "rb") as request, open(answer, "xb") as out, open(diagnostic, "xb") as err:
+        try:
+            child ∈ object ← subprocess.Popen(command, cwd=work, stdin=request,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+                env={"PATH": os.defpath, "LANG": "C.UTF-8"})
+        except OSError:
+            result["end_ns"] ← str(time.time_ns())
+            return result
+        result["pid"] ← str(child.pid)
+        try:
+            result["operation"] ← collect(child, out, err, deadline)
+        finally:
+            if result["operation"] != "ok" and result["operation"] != "exit":
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                child.wait(timeout=2)
+            child.stdout.close()
+            child.stderr.close()
+        result["exit"] ← str(child.returncode)
+    result["end_ns"] ← str(time.time_ns())
+    if result["operation"] == "ok":
+        try:
+            if not Path(answer).read_bytes().decode("utf-8").strip():
+                result["operation"] ← "empty"
+        except UnicodeDecodeError:
+            result["operation"] ← "utf8"
+    return result

@@ -2,6 +2,11 @@
 
 `ai-ci` is a shared contract test suite for AI-authored project work.
 
+[Document collection](document-collection/README.md) checks each requested
+Flexible Pipes source against the actual cache bytes and a separately restored
+archive. It rejects missing objects even when the retrieval receipt says
+`verified`.
+
 [Source-bound requirement projection](requirements/README.md) canonically
 binds applicable owner/program/target obligations and explicit corrections to
 maintained request bytes without treating retrieval or copied prose as proof of
@@ -163,6 +168,12 @@ followers, and draft state, this is the mechanical retirement path rather than a
 second heuristic merge decision.
 
 ## Workflow trigger integrity
+
+The [branch migration tests](tests/branch-migration/README.md) exercise
+Cat Food with fresh and previously narrow clones, compare default-branch
+filters and checkouts, and run consumer fixtures against exact policy pins.
+The separate qualification checks expose incompatible updates and policies
+outside the default history.
 
 A semantic check is only protective when changes to the implementation it
 asserts can actually trigger the workflow. The shared

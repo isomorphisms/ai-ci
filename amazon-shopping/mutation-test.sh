@@ -39,6 +39,9 @@ patch_value() {
     awk -F '\t' -v key="$key" -v value="$value" \
         'BEGIN { OFS="\t" } $1==key {$2=value} {print}' "$out" >"$tmp/altered"
     mv "$tmp/altered" "$out"
+    rehash_stdout
+}
+rehash_stdout() {
     sha=$(sha256sum "$out" | awk '{print $1}')
     jq --arg sha "$sha" '.stages[0].stdout_sha256 = $sha' "$json" >"$tmp/rewrite.json"
     mv "$tmp/rewrite.json" "$json"
@@ -79,4 +82,35 @@ jq '.stages[0].exit_code = 127' "$json" >"$tmp/rewrite.json"
 mv "$tmp/rewrite.json" "$json"
 must_reject 'setup failure offered as intended rejection'
 grep -Fx 'ai-ci Amazon receipt FAIL: expected BLOCKED stage exit 2: wrong-fit' "$tmp/check.err" >/dev/null
-printf 'ai-ci Amazon independent mutation rejection: PASS (ten adversarial controls)\n'
+copy_source
+jq '.stages[0].argv[3] = "B000PEZ1L4"' "$json" >"$tmp/rewrite.json"
+mv "$tmp/rewrite.json" "$json"
+must_reject 'wrong ASIN in actual command'
+copy_source
+jq '.parameters.role = "interior-moisture-barrier"' "$json" >"$tmp/rewrite.json"
+mv "$tmp/rewrite.json" "$json"
+must_reject 'changed role in reported parameters'
+copy_source
+printf 'price\t19.99\n' >>"$out"
+rehash_stdout
+must_reject 'duplicate contradictory price with fresh hash'
+grep -Fx 'ai-ci Amazon receipt FAIL: duplicate field or wrong provider sequence: link-good' "$tmp/check.err" >/dev/null
+copy_source no-evidence
+printf 'affiliate_link\thttps://www.amazon.com/dp/B000CCFXYY?tag=macguyver03-20\n' >>"$out"
+rehash_stdout
+must_reject 'blocked unknown product with a tagged link and fresh hash'
+grep -Fx 'ai-ci Amazon receipt FAIL: blocked lane emitted a purchase link: no-evidence' "$tmp/check.err" >/dev/null
+copy_source
+mv "$tmp/receipts/no-az" "$tmp/hold"
+mv "$tmp/receipts/no-grease" "$tmp/receipts/no-az"
+mv "$tmp/hold" "$tmp/receipts/no-grease"
+must_reject 'exchanged missing dependencies'
+grep -Fx 'ai-ci Amazon receipt FAIL: wrong refusal diagnostic: no-az' "$tmp/check.err" >/dev/null
+copy_source no-price
+patch_value affiliate_link 'https://www.amazon.com/dp/B000PEZ1L4?tag=macguyver03-20'
+must_reject 'wrong ASIN in no-price link with fresh hash'
+copy_source no-price
+patch_value provider_exit_code 0
+must_reject 'concealed provider failure in the second invocation'
+grep -Fx 'ai-ci Amazon receipt FAIL: duplicate field or wrong provider sequence: no-price' "$tmp/check.err" >/dev/null
+printf 'ai-ci Amazon independent mutation rejection: PASS (17 adversarial controls)\n'
