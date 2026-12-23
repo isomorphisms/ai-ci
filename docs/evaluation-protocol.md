@@ -30,6 +30,55 @@ evidence attributed to that identity. Preserve global logs as context. Every
 scoped failure check needs paired controls: an unrelated actor's identical
 failure marker must not fail the target, while the target's marker must fail.
 
+## Challenge the proposed test
+
+For [#171](https://github.com/isomorphisms/ai-ci/issues/171), give a second
+reviewer the request, source material and applicable corrections first.
+Before revealing the solution, tests, answer key or verdict, save a dated
+account of the requested result, essential reasoning, acceptable alternatives
+and evidence that could change the reviewer's mind. Distinguish instructions
+from the reviewer's proposed criteria. Disclose prior exposure to the key.
+
+Then compare that account with the proposed test. Try to construct a plausible
+wrong answer that passes, a sound answer it rejects and an omitted requirement
+that changes the outcome. Record unsuccessful searches too. Preserve the
+examples alongside the old and revised verdicts. Check the corrected test on
+both sides of the decision. Once shown, a case counts as public development
+material. Reserve independently prepared unseen variants for qualification.
+Keep disagreements, useful partial results and unknowns visible.
+
+For a build, compare the operation prepared for dispatch against independently
+authorized requirements and the owner's current selection before the first
+worker effect. Then check what actually ran and the delivered result. A
+correctly delivered contradiction still fails. [#181](https://github.com/isomorphisms/ai-ci/issues/181)
+tracks this distinction for Grease.
+
+Apply the same review to the substance of an answer. In mathematics, changing
+the object or domain can change a correct conclusion. In research, inspect
+the inference from evidence and test a qualification that could reverse it.
+For teaching material, ask whether an editor can reconstruct the explanation.
+For architecture, give the consumer two inputs it must distinguish and see
+whether the representation preserves the distinction. The
+[theta exercise](../evals/substantive-review/README.md) includes an accurate
+answer that omits the argument and two valid ways of illustrating it.
+
+## Compare outcomes on actual assignments
+
+The weekly review uses all assignments in the week up to ten, then the
+first ten by first recorded time with stable ID as the tie breaker. State the
+population and dates. Keep retries with the original, include missing checks
+and report other consequential incidents separately. Judge the work first.
+Where the same retained inputs allow safe replay, name both revisions and
+compare their decisions on each assignment.
+
+Report wrong work caught and missed among independently judged wrong results,
+and good work accepted and blocked among sound results. Show denominators,
+missing decisions and unresolved judgments separately. Track recurring defects,
+human corrections and whether the revised work succeeded on reassessment.
+Regrading an unchanged answer demonstrates a change in acceptance. Evidence
+of improved work requires a new result. Separate live outcomes, replays and
+constructed controls.
+
 ## Design each case before using it as a gate
 
 Every case declares:
