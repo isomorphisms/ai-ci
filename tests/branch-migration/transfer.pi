@@ -1,0 +1,156 @@
+"""Check the pinned transfer interface without running code from other checkouts."""
+import ast
+import json
+import re
+import shlex
+import subprocess
+import sys
+import read_yaml
+from builtins import ValueError, KeyError, TypeError, SyntaxError, SystemExit, dict, list, sorted
+
+ACTION ← "isomorphisms/ai-ci/transfer-handoff@"
+HEAD ← "${{ github.event.pull_request.head.sha || github.sha }}"
+PIPELINE ← "catfood-fp-kitchen-merge"
+PATHS ∈ dict[str, str] ← {"catfood_ref":"catfood", "kitchen_ref":"kitchen", "fp_ref":"flexible-pipes", "aici_ref":"ai-ci"}
+
+def require(ok ∈ bool, message ∈ str) → None:
+    if not ok:
+        raise ValueError(message)
+
+def git(root ∈ str, command ∈ list[str]) → str:
+    args ∈ list[str] ← ["git", "--no-replace-objects", "-C", root]
+    args.extend(command)
+    result ∈ object ← subprocess.run(args, capture_output=True, text=True)
+    require(int(result.returncode) == 0, root + " " + str(result.stderr.strip()))
+    return str(result.stdout)
+
+def blob(root ∈ str, revision ∈ str, path ∈ str) → str:
+    return git(root, ["cat-file", "blob", revision + ":" + path])
+
+def keys(mapping ∈ object) → list[str]:
+    names ∈ list[str] ← sorted(mapping)
+    return names
+
+def bindings(steps ∈ list[dict[str, object]], owner ∈ str) → dict[str, str]:
+    calls ∈ list[dict[str, object]] ← []
+    for step in steps:
+        if str(step.get("uses", "")).startswith(ACTION):
+            calls.append(step)
+    require(len(calls) == 1, "expected one transfer-handoff invocation")
+    provided ∈ dict[str, str] ← dict(calls[0]["with"])
+    require(keys(provided) == keys(PATHS), "unexpected handoff inputs")
+    require(str(calls[0]["uses"]) == ACTION + provided["aici_ref"], "action and aici_ref differ")
+    for key in PATHS:
+        if key == owner + "_ref":
+            require(provided[key] == HEAD, "consumer must select the exact event head")
+        else:
+            require(bool(re.fullmatch("[0-9a-f]{40}", provided[key])), key + " must be immutable")
+    return provided
+
+def invocation(action ∈ dict[str, object]) → list[str]:
+    inputs ∈ dict[str, object] ← dict(action["inputs"])
+    require(keys(inputs) == keys(PATHS), "action inputs changed")
+    resolved ∈ list[str] ← []
+    commands ∈ list[list[str]] ← []
+    runs ∈ dict[str, object] ← dict(action["runs"])
+    require(runs["using"] == "composite", "expected composite transfer action")
+    steps ∈ list[dict[str, object]] ← list(runs["steps"])
+    for step in steps:
+        if str(step.get("uses", "")).startswith("actions/checkout@"):
+            require(bool(re.fullmatch("actions/checkout@[0-9a-f]{40}", str(step["uses"]))), "mutable transfer checkout")
+            checkout ∈ dict[str, str] ← dict(step["with"])
+            for key in PATHS:
+                if checkout["repository"] == "isomorphisms/" + PATHS[key]:
+                    require(checkout["ref"] == "${{ inputs." + key + " }}" and checkout["path"] == PATHS[key], "wrong checkout for " + key)
+                    resolved.append(key)
+        if str(step.get("working-directory")) == "flexible-pipes":
+            block ∈ str ← str(step["run"]).replace("\\\n", " ")
+            lines ∈ list[str] ← block.splitlines()
+            for line in lines:
+                if line.strip().startswith("python3 "):
+                    commands.append(shlex.split(line))
+    require(keys(resolved) == keys(PATHS), "missing or repeated dependency checkout")
+    require(len(commands) == 1 and commands[0][2:3] == [PIPELINE], "expected one transfer pipeline")
+    require(bool(re.fullmatch("scripts/[A-Za-z0-9_.-]+", commands[0][1])), "expected a direct FP script path")
+    return commands[0]
+
+def parameters(argv ∈ list[str], spec ∈ dict[str, object]) → None:
+    require(spec["name"] == PIPELINE and spec["schema_version"] == 1, "wrong pipeline registry entry")
+    supplied ∈ list[str] ← []
+    index ← 3
+    while index + 1 < len(argv) and argv[index] == "--param":
+        pair ∈ list[str] ← argv[index + 1].split("=", 1)
+        require(len(pair) == 2 and pair[1] != "", "empty pipeline argument")
+        supplied.append(pair[0])
+        index ← index + 2
+    require(argv[index:index + 1] == ["--runs-root"] and index + 2 == len(argv) and argv[index + 1] != "", "unexpected pipeline flags")
+    require(keys(supplied) == keys(spec["parameters"]), "pipeline parameter mismatch")
+
+def inspect(owner ∈ str, root ∈ str, aici ∈ str, fp ∈ str, candidate ∈ bool) → None:
+    revision ∈ str ← git(root, ["rev-parse", "HEAD"]).strip()
+    workflow ∈ dict[str, object] ← read_yaml.parse(blob(root, revision, ".github/workflows/native-transfer-handoff.yml"))
+    jobs ∈ dict[str, dict[str, object]] ← dict(workflow["jobs"])
+    pins ∈ dict[str, str] ← bindings(list(jobs["acceptance"]["steps"]), owner)
+    policy ∈ str ← pins["aici_ref"]
+    if candidate:
+        policy ← git(aici, ["rev-parse", "HEAD"]).strip()
+    runner ∈ str ← pins["fp_ref"]
+    print(owner, revision, "ai-ci", policy, "flexible-pipes", runner)
+    require(git(aici, ["cat-file", "-t", policy]) == "commit\n", "expected an AI-CI commit")
+    require(git(fp, ["cat-file", "-t", runner]) == "commit\n", "expected an FP commit")
+    action ∈ dict[str, object] ← read_yaml.parse(blob(aici, policy, "transfer-handoff/action.yml"))
+    argv ∈ list[str] ← invocation(action)
+    blob(aici, policy, "tests/transfer-merge.grease")
+    ast.parse(blob(fp, runner, argv[1]), filename=argv[1])
+    spec ∈ dict[str, object] ← json.loads(blob(fp, runner, "pipelines/" + PIPELINE + ".json"))
+    parameters(argv, spec)
+    print("PASS", owner, "transfer interface (source only)", argv[1], PIPELINE)
+
+def controls() → None:
+    sha ← "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    refs ∈ dict[str, str] ← {"catfood_ref":HEAD, "aici_ref":sha, "kitchen_ref":sha, "fp_ref":sha}
+    call ∈ dict[str, object] ← {"uses":ACTION + sha, "with":refs}
+    steps ∈ list[dict[str, object]] ← [call]
+    bindings(steps, "catfood")
+    for key in PATHS:
+        original ∈ str ← refs[key]
+        refs[key] ← "main"
+        try:
+            bindings(steps, "catfood")
+            raise SystemExit("accepted mutable " + key)
+        except ValueError:
+            refs[key] ← original
+    call["uses"] ← ACTION + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    try:
+        bindings(steps, "catfood")
+        raise SystemExit("accepted distinct action and checkout commits")
+    except ValueError:
+        call["uses"] ← ACTION + sha
+    spec ∈ dict[str, object] ← {"name":PIPELINE, "schema_version":1, "parameters":{"output":{"required":True}}}
+    args ∈ list[str] ← ["python3", "scripts/run-pipeline", PIPELINE, "--param", "output=/out", "--runs-root", "/runs"]
+    parameters(args, spec)
+    args[4] ← "out=/out"
+    try:
+        parameters(args, spec)
+        raise SystemExit("accepted missing parameter")
+    except ValueError:
+        print("PASS transfer binding and parameter controls")
+
+def main(args ∈ list[str]) → None:
+    if args == ["--self-test"]:
+        controls()
+        return
+    candidate ← len(args) == 5 and args[4] == "--candidate"
+    require(len(args) == 4 or candidate, "usage: transfer.pi AICI CATFOOD KITCHEN FP [--candidate]")
+    failed ← False
+    for owner in ["catfood", "kitchen"]:
+        try:
+            inspect(owner, args[1] if owner == "catfood" else args[2], args[0], args[3], candidate)
+        except (ValueError, KeyError, TypeError, SyntaxError) as error:
+            print("FAIL", owner, str(error))
+            failed ← True
+    if failed:
+        raise SystemExit(1)
+
+arguments ∈ list[str] ← list(sys.argv)
+main(arguments[1:])

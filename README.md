@@ -169,6 +169,12 @@ second heuristic merge decision.
 
 ## Workflow trigger integrity
 
+The [branch migration tests](tests/branch-migration/README.md) exercise
+Cat Food with fresh and previously narrow clones, compare default-branch
+filters and checkouts, and run consumer fixtures against exact policy pins.
+The separate qualification checks expose incompatible updates and policies
+outside the default history.
+
 A semantic check is only protective when changes to the implementation it
 asserts can actually trigger the workflow. The shared
 `workflow-integrity-v0` contract already provides event-scoped
