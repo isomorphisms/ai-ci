@@ -14,8 +14,8 @@ copy_source() {
     rm -rf "$tmp/receipts"
     cp -R "$receipt_root" "$tmp/receipts"
     dir=
-    for r in "$tmp/receipts/link-good"/amazon-product-lookup-*; do
-        [ -d "$r" ] || { echo "missing link-good fixture" >&2; exit 1; }
+    for r in "$tmp/receipts/${1:-link-good}"/amazon-product-lookup-*; do
+        [ -d "$r" ] || { echo "missing ${1:-link-good} fixture" >&2; exit 1; }
         dir=$r
     done
     out=$dir/01-product-lookup/stdout.bin
@@ -69,4 +69,14 @@ copy_source
 jq '.status = "FAIL" | .stages[0].exit_code = 2' "$json" >"$tmp/rewrite.json"
 mv "$tmp/rewrite.json" "$json"
 must_reject 'claimed success/failure inversion'
-printf 'ai-ci Amazon independent mutation rejection: PASS (eight adversarial controls)\n'
+copy_source wrong-fit
+jq 'del(.stages[0].exit_code)' "$json" >"$tmp/rewrite.json"
+mv "$tmp/rewrite.json" "$json"
+must_reject 'missing exit code on blocked stage'
+grep -Fx 'ai-ci Amazon receipt FAIL: expected BLOCKED stage exit 2: wrong-fit' "$tmp/check.err" >/dev/null
+copy_source wrong-fit
+jq '.stages[0].exit_code = 127' "$json" >"$tmp/rewrite.json"
+mv "$tmp/rewrite.json" "$json"
+must_reject 'setup failure offered as intended rejection'
+grep -Fx 'ai-ci Amazon receipt FAIL: expected BLOCKED stage exit 2: wrong-fit' "$tmp/check.err" >/dev/null
+printf 'ai-ci Amazon independent mutation rejection: PASS (ten adversarial controls)\n'

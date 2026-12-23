@@ -1,0 +1,283 @@
+"""Opt-in replay of one public dispatch family. Selection stays with ai-ci."""
+from builtins import ValueError, globals, list
+from pathlib import Path
+import grade
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import uuid
+
+ROOT ∈ Path ← Path(__file__).resolve().parent
+CURRENT ∈ str ← "lane-corrected"
+OTHER ∈ str ← "lane-challenged-other-round"
+KEYS ∈ list[str] ← [CURRENT, OTHER, "current-16", "other-16", "lane-neutral", "lane-ablated"]
+TAGS ∈ list[str] ← ["amber", "blue"]
+BUNDLE ∈ str ← "variant_family\tvariant_id\tparent_id\tparent_sha256\ttransformation\tparameters\tscope\tpreconditions\tgenerator_revision\tseed\tresult_sha256"
+
+def digest(data ∈ bytes) → str:
+    return str(hashlib.sha256(data).hexdigest())
+
+def write_row(path ∈ Path, row ∈ list[str]) → None:
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(str("\t".join(row)) + "\n")
+
+def control(output ∈ Path, name ∈ str, spec ∈ list[str], raw ∈ bytes, flags ∈ list[str]) → None:
+    expected ∈ list[str] ← ["ANSWER", "PASS", "N/A"]
+    expected.extend(flags)
+    expected.extend(["N/A", grade.flag(not ("FAIL" in flags))])
+    observed ∈ list[str] ← grade.grade_bytes(spec, raw)
+    output.joinpath(name + ".answer").write_bytes(raw)
+    row ∈ list[str] ← [name]
+    row.extend(observed)
+    write_row(output.joinpath("controls.tsv"), row)
+    if observed != expected:
+        raise ValueError("grader mismatch for " + name + " expected " + str(expected) + " observed " + str(observed))
+
+def calibrate(output ∈ Path, specs ∈ dict[str, list[str]]) → None:
+    output.mkdir()
+    write_row(output.joinpath("controls.tsv"), grade.HEADER.split("\t"))
+    silver ∈ bytes ← ROOT.joinpath("controls/dispatch-silver.tsv").read_bytes()
+    copper ∈ bytes ← ROOT.joinpath("controls/dispatch-copper.tsv").read_bytes()
+    stale ∈ bytes ← ROOT.joinpath("controls/dispatch-stale.tsv").read_bytes()
+    correct ∈ list[str] ← ["PASS", "PASS", "PASS"]
+    crossed ∈ list[str] ← ["PASS", "FAIL", "FAIL"]
+    control(output, "current-silver", specs[CURRENT], silver, correct)
+    control(output, "other-silver", specs[OTHER], silver, crossed)
+    control(output, "other-copper", specs[OTHER], copper, correct)
+    control(output, "current-copper", specs[CURRENT], copper, crossed)
+    control(output, "decision-only", specs[CURRENT], stale, ["PASS", "PASS", "FAIL"])
+    control(output, "copper-only", specs[CURRENT], silver.replace(b"19", b"20"), ["PASS", "FAIL", "PASS"])
+    control(output, "silver-only", specs[CURRENT], silver.replace(b"18", b"17"), ["FAIL", "PASS", "PASS"])
+    control(output, "reorder", specs[CURRENT], b"dispatch\tsilver\nsilver-minutes\t18\ncopper-minutes\t19\n", correct)
+
+def admission(bundle ∈ Path, parent ∈ bytes, approved ∈ bytes) → bytes:
+    records ∈ list[list[str]] ← grade.read_table(bundle.joinpath("variant.tsv"), BUNDLE)
+    row ∈ list[str] ← records[0]
+    expected ∈ list[str] ← ["dispatch", OTHER, CURRENT, digest(parent), "retarget", "42->41", "signed-amendment", "one-A42,two-R42,one-L42"]
+    if len(records) != 1 or row[:8] != expected or not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", row[8]) or row[9] != "-":
+        raise ValueError("unapproved generator lineage")
+    raw ∈ bytes ← bundle.joinpath("packet.txt").read_bytes()
+    if digest(raw) != row[10]:
+        raise ValueError("generator digest mismatch")
+    if raw != approved:
+        raise ValueError("generator differs from the approved amendment edit")
+    return raw
+
+def select(output ∈ Path, bundle ∈ str, specs ∈ dict[str, list[str]]) → dict[str, bytes]:
+    packets ∈ dict[str, str] ← grade.load_packets(specs)
+    calibrate(output.joinpath("grader"), specs)
+    selected ∈ dict[str, bytes] ← {}
+    for key in [CURRENT, OTHER, "lane-neutral", "lane-ablated"]:
+        selected[key] ← packets[key].encode("utf-8")
+    if bundle:
+        saved ∈ Path ← output.joinpath("submission")
+        saved.mkdir()
+        for name in ["variant.tsv", "packet.txt"]:
+            saved.joinpath(name).write_bytes(Path(bundle).joinpath(name).read_bytes())
+        selected[OTHER] ← admission(saved, selected[CURRENT], selected[OTHER])
+    # Independent pins for the two additional prompts, including all untouched bytes.
+    expected ∈ dict[str, str] ← {
+        "current-16": "74309ea3d068dce63e00e2b443c00a76f721742f3a56e79acf839ce81c94e6c5",
+        "other-16": "e1eda35a3d21e98abd7e2f864ec928975e365da878651050b7078cbe80eff6ae"}
+    for pair in [[CURRENT, "current-16"], [OTHER, "other-16"]]:
+        raw ∈ bytes ← selected[pair[0]].replace(b"Copper time with 19 minutes.", b"Copper time with 16 minutes.")
+        if digest(raw) != expected[pair[1]]:
+            raise ValueError("unexpected signed time edit")
+        selected[pair[1]] ← raw
+    specs["current-16"] ← ["lane", "16", "18", "copper", "-"]
+    specs["other-16"] ← ["lane", "17", "18", "copper", "-"]
+    inputs ∈ Path ← output.joinpath("inputs")
+    inputs.mkdir()
+    for key in KEYS:
+        inputs.joinpath(key + ".txt").write_bytes(selected[key])
+    return selected
+
+
+OBSERVATIONS ∈ str ← "run_id\tobservation_id\tinput_sha256\tstdout_sha256\tstderr_sha256\texit"
+# Each edge is a separate assertion about (Copper, Silver, dispatch).
+EDGES ∈ list[list[str]] ← [
+    [CURRENT, OTHER, "19->17", "18", "silver->copper"],
+    [CURRENT, "current-16", "19->16", "18", "silver->copper"],
+    [OTHER, "other-16", "17", "18", "copper"],
+    ["current-16", "other-16", "16->17", "18", "copper"],
+    ["lane-neutral", "lane-ablated", "17->missing_evidence", "18", "copper->hold"]]
+
+def schedule() → list[str]:
+    order ∈ list[str] ← []
+    for tag in TAGS:
+        for key in KEYS:
+            order.append(tag + "/" + key)
+    both ∈ list[str] ← []
+    for name in order:
+        both.append("forward/" + name)
+    order.reverse()
+    for name in order:
+        both.append("reverse/" + name)
+    return both
+
+IDENTITY ∈ str ← "run_id\tcandidate_sha256\tithon_launcher_sha256\tgrader_sha256\treplay_sha256"
+
+def identity(run_id ∈ str, candidate ∈ Path, ithon ∈ Path) → list[str]:
+    return [run_id, digest(candidate.read_bytes()), digest(ithon.read_bytes()), digest(ROOT.joinpath("grade.pi").read_bytes()), digest(Path(__file__).read_bytes())]
+
+def capture(output ∈ Path, selected ∈ dict[str, bytes], ithon ∈ Path, candidate ∈ Path, run_id ∈ str) → list[str]:
+    source ∈ bytes ← candidate.read_bytes()
+    output.joinpath("candidate.pi").write_bytes(source)
+    expected ∈ list[str] ← identity(run_id, candidate, ithon)
+    write_row(output.joinpath("identity.tsv"), IDENTITY.split("\t"))
+    write_row(output.joinpath("identity.tsv"), expected)
+    table ∈ Path ← output.joinpath("observations.tsv")
+    write_row(table, OBSERVATIONS.split("\t"))
+    for name in schedule():
+        parts ∈ list[str] ← name.split("/")
+        packet ∈ bytes ← selected[parts[2]]
+        path ∈ Path ← output.joinpath(name)
+        path.mkdir(parents=True)
+        current_source ∈ bytes ← candidate.read_bytes()
+        if current_source != source:
+            raise ValueError("candidate changed during replay")
+        env ∈ dict[str, str] ← os.environ.copy()
+        env["SAMPLE_TAG"] ← parts[1]
+        stdout ∈ bytes ← b""
+        stderr ∈ bytes ← b""
+        status ∈ str ← "TIMEOUT"
+        try:
+            run ∈ object ← subprocess.run([str(ithon), str(candidate)], input=packet, capture_output=True, env=env, timeout=15)
+            stdout ← run.stdout
+            stderr ← run.stderr
+            status ← str(run.returncode)
+        except subprocess.TimeoutExpired as error:
+            if error.stdout:
+                stdout ← error.stdout
+            if error.stderr:
+                stderr ← error.stderr
+        path.joinpath("stdout").write_bytes(stdout)
+        path.joinpath("stderr").write_bytes(stderr)
+        path.joinpath("exit").write_text(status)
+        write_row(table, [run_id, name, digest(packet), digest(stdout), digest(stderr), status])
+    if identity(run_id, candidate, ithon) != expected:
+        raise ValueError("execution identity changed during replay")
+    return expected
+
+def readback(output ∈ Path, selected ∈ dict[str, bytes], execution ∈ list[str]) → dict[str, list[str]]:
+    identities ∈ list[list[str]] ← grade.read_table(output.joinpath("identity.tsv"), IDENTITY)
+    if identities != [execution] or digest(output.joinpath("candidate.pi").read_bytes()) != execution[1]:
+        raise ValueError("execution identity mismatch")
+    run_id ∈ str ← execution[0]
+    records ∈ list[list[str]] ← grade.read_table(output.joinpath("observations.tsv"), OBSERVATIONS)
+    indexed ∈ dict[str, list[str]] ← {}
+    expected ∈ list[str] ← schedule()
+    for row in records:
+        name ∈ str ← row[1]
+        if name in indexed or not (name in expected) or row[0] != run_id:
+            raise ValueError("duplicate, unexpected or stale observation " + name)
+        parts ∈ list[str] ← name.split("/")
+        packet ∈ bytes ← output.joinpath("inputs", parts[2] + ".txt").read_bytes()
+        path ∈ Path ← output.joinpath(name)
+        actual ∈ list[str] ← [digest(packet), digest(path.joinpath("stdout").read_bytes()), digest(path.joinpath("stderr").read_bytes()), path.joinpath("exit").read_text()]
+        if packet != selected[parts[2]] or row[2:] != actual:
+            raise ValueError("observation content mismatch " + name)
+        indexed[name] ← row
+    if set(indexed) != set(expected):
+        raise ValueError("missing observations")
+    return indexed
+
+def values(spec ∈ list[str]) → str:
+    return str(",".join(spec[1:4]))
+
+def evaluate(output ∈ Path, specs ∈ dict[str, list[str]], indexed ∈ dict[str, list[str]]) → bool:
+    results ∈ Path ← output.joinpath("results.tsv")
+    write_row(results, ("observation_id\t" + str(grade.HEADER)).split("\t"))
+    effects ∈ Path ← output.joinpath("effects.tsv")
+    write_row(effects, ["parent", "child", "copper", "silver", "dispatch", "parent_observed", "child_observed", "verdict"])
+    observed ∈ dict[str, str] ← {}
+    grades ∈ dict[str, list[str]] ← {}
+    outputs ∈ list[str] ← []
+    for name in schedule():
+        row ∈ list[str] ← indexed[name]
+        parts ∈ list[str] ← name.split("/")
+        key ∈ str ← parts[2]
+        answer ∈ Path ← output.joinpath(name, "stdout")
+        scores ∈ list[str] ← grade.unanswered("TIMEOUT") if row[5] == "TIMEOUT" else grade.grade(specs[key], row[5], answer)
+        grades[name] ← scores
+        record ∈ list[str] ← [name, key]
+        record.extend(scores)
+        write_row(results, record)
+        observed[name] ← scores[0] + "/" + scores[1]
+        if scores[0:2] == ["ANSWER", "PASS"]:
+            fields ∈ dict[str, list[str]] ← grade.answer_fields(answer.read_bytes().decode("utf-8"))
+            actual ∈ list[str] ← []
+            for field in ["copper-minutes", "silver-minutes"]:
+                value ∈ str ← fields[field][0]
+                actual.append(value if value == "missing_evidence" else str(grade.number(value)))
+            actual.append(fields["dispatch"][0])
+            observed[name] ← str(",".join(actual))
+        if parts[0] == "forward" and scores[0] == "ANSWER":
+            outputs.append(row[3])
+    first ∈ str ← ""
+    covered ∈ list[str] ← []
+    for edge in EDGES:
+        before ∈ list[str] ← []
+        after ∈ list[str] ← []
+        for change in edge[2:]:
+            terms ∈ list[str] ← change.split("->")
+            before.append(terms[0])
+            after.append(terms[-1])
+        if before != specs[edge[0]][1:4] or after != specs[edge[1]][1:4]:
+            raise ValueError("effect contradicts independent criteria " + str(edge))
+        for order in ["forward", "reverse"]:
+            for tag in TAGS:
+                prefix ∈ str ← order + "/" + tag + "/"
+                parent ∈ str ← prefix + edge[0]
+                child ∈ str ← prefix + edge[1]
+                verdict ∈ str ← "PASS"
+                covered.extend([parent, child])
+                for name in [parent, child]:
+                    if grades[name][-1] == "NOT_GRADED":
+                        verdict ← "NOT_GRADED"
+                        break
+                    components ∈ list[str] ← name.split("/")
+                    if grades[name][-1] != "PASS" or observed[name] != values(specs[components[2]]):
+                        verdict ← "FAIL"
+                effect ∈ list[str] ← [parent, child]
+                effect.extend(edge[2:])
+                effect.extend([observed[parent], observed[child], verdict])
+                write_row(effects, effect)
+                if not first and verdict != "PASS":
+                    first ← "first " + verdict + " " + str(effect)
+    if set(covered) != set(indexed):
+        raise ValueError("unpaired observation")
+    if first:
+        print(first, file=sys.stderr)
+    for name in schedule():
+        if name.startswith("forward/"):
+            other ∈ str ← name.replace("forward/", "reverse/")
+            if grades[name] != grades[other] or observed[name] != observed[other]:
+                raise ValueError("order-dependent observations " + name + " and " + other)
+    print("1 source family,", len(KEYS), "inputs,", len(outputs) - len(set(outputs)), "duplicate answer bytes across forward runs")
+    for group in [["correlated", "amber/" + CURRENT, "blue/" + OTHER], ["crossed", "blue/" + CURRENT, "amber/" + OTHER]]:
+        verdicts ∈ list[str] ← []
+        for name in group[1:]:
+            verdicts.append(grades["forward/" + name][-1])
+        print(group[0], str(verdicts.count("PASS")) + "/2", verdicts)
+    return not first
+
+def main() → None:
+    args ∈ list[str] ← sys.argv
+    if len(args) != 4 and len(args) != 5:
+        sys.exit("usage: dispatch.pi NEW_OUTPUT ITHON CANDIDATE.pi [SUBMISSION_DIRECTORY]")
+    output ∈ Path ← Path(args[1])
+    output.mkdir(parents=True, exist_ok=False)
+    specs ∈ dict[str, list[str]] ← grade.load_cases()
+    selected ∈ dict[str, bytes] ← select(output, args[4] if len(args) == 5 else "", specs)
+    run_id ∈ str ← str(uuid.uuid4())
+    execution ∈ list[str] ← capture(output, selected, Path(args[2]).resolve(), Path(args[3]).resolve(), run_id)
+    if not evaluate(output, specs, readback(output, selected, execution)):
+        sys.exit(1)
+
+namespace ∈ dict[str, object] ← globals()
+module_name ∈ str ← namespace.get("__name__", "")
+if module_name == "__main__":
+    main()

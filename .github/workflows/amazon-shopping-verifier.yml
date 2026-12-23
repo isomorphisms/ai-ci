@@ -17,8 +17,10 @@ jobs:
       - name: Preflight independent oracle
         shell: sh
         run: |
-          dash -n amazon-shopping/check-receipts.sh amazon-shopping/mutation-test.sh
-          sh -n amazon-shopping/check-receipts.sh amazon-shopping/mutation-test.sh
+          dash -n amazon-shopping/check-receipts.sh
+          dash -n amazon-shopping/mutation-test.sh
+          sh -n amazon-shopping/check-receipts.sh
+          sh -n amazon-shopping/mutation-test.sh
           if sh amazon-shopping/check-receipts.sh /nonexistent /nonexistent >fixture.out 2>fixture.err; then
             echo "missing receipts accepted" >&2
             exit 1

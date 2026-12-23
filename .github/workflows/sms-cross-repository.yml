@@ -4,11 +4,15 @@ on:
   push:
     paths:
       - '.github/workflows/sms-cross-repository.yml'
+      - 'idric/current-heads-v1.tsv'
       - 'sms/**'
+      - 'source-integrity/run.sh'
   pull_request:
     paths:
       - '.github/workflows/sms-cross-repository.yml'
+      - 'idric/current-heads-v1.tsv'
       - 'sms/**'
+      - 'source-integrity/run.sh'
   schedule:
     - cron: '17 0 * * *'
   workflow_dispatch:
@@ -17,9 +21,8 @@ permissions:
   contents: read
 
 env:
-  IDRIC_REF: Idriç
-  IDRIC_NET_REF: sms-server-foundation
-  AZ_REF: main
+  AICI_REF: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref_name }}
+  AICI_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
   executable-sms-path:
@@ -28,26 +31,39 @@ jobs:
       - name: Checkout ai-ci
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ env.AICI_SHA }}
           persist-credentials: false
+      - name: Prove source selection and checkout mismatches are rejected
+        shell: sh
+        run: sh sms/tests/source-selection.sh
+      - name: Resolve the SMS manifest once to exact source commits
+        id: sources
+        shell: sh
+        run: |
+          sh sms/sources.sh select idric/current-heads-v1.tsv "$AICI_REF" "$AICI_SHA" > "$RUNNER_TEMP/sms-selection.tsv"
+          awk -F '\t' 'NR > 1 { print $1 "_repository=" $2; print $1 "_sha=" $4 }' \
+            "$RUNNER_TEMP/sms-selection.tsv" >> "$GITHUB_OUTPUT"
       - name: Checkout current Idric-Net SMS work
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: isomorphisms/Idric-Net
-          ref: ${{ env.IDRIC_NET_REF }}
+          repository: ${{ steps.sources.outputs.parser_repository }}
+          ref: ${{ steps.sources.outputs.parser_sha }}
           path: _Idric-Net
+          persist-credentials: false
       - name: Checkout current az SMS service work
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: isomorphisms/az
-          ref: ${{ env.AZ_REF }}
+          repository: ${{ steps.sources.outputs.service_repository }}
+          ref: ${{ steps.sources.outputs.service_sha }}
           path: _az
+          persist-credentials: false
       - name: Checkout current Idriç compiler
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: isomorphisms/Idric
-          ref: ${{ env.IDRIC_REF }}
+          repository: ${{ steps.sources.outputs.compiler_repository }}
+          ref: ${{ steps.sources.outputs.compiler_sha }}
           path: _Idric
+          persist-credentials: false
       - name: Install current Idriç bootstrap dependencies
         shell: sh
         run: |
@@ -56,15 +72,17 @@ jobs:
       - name: Run executable SMS receipt and hostile self-tests
         shell: bash
         env:
-          AICI_REF: ${{ github.head_ref || github.ref_name }}
-          AICI_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SMS_SOURCE_SELECTION: ${{ runner.temp }}/sms-selection.tsv
+          SMS_SOURCE_EVIDENCE: ${{ runner.temp }}/sms-source-evidence
         run: sms/run-cross-repository.sh _Idric-Net _az _Idric
       - name: Retain exact current-head SMS evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: sms-current-head-receipt
           path: |
+            ${{ runner.temp }}/sms-selection.tsv
+            ${{ runner.temp }}/sms-source-evidence/**/*.tsv
             sms/build/current-head-receipt.tsv
             sms/build/current-head.log
           if-no-files-found: warn

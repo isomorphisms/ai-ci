@@ -57,8 +57,10 @@ check_lane() {
             jq -e '.stages[0].exit_code == 0' "$receipt" >/dev/null ||
                 fail "successful runner hides failed stage: $lane"
         else
-            jq -e '.stages[0].exit_code != 0' "$receipt" >/dev/null ||
-                fail "failed runner claims successful stage: $lane"
+            # The pinned product-lookup script exits 2 when it emits BLOCKED.
+            # Missing fields, signals and setup failures cannot prove that refusal.
+            jq -e '.stages[0].exit_code == 2' "$receipt" >/dev/null ||
+                fail "expected BLOCKED stage exit 2: $lane"
         fi
         require_line "$out" status "$expected_status"
         require_line "$out" availability UNKNOWN

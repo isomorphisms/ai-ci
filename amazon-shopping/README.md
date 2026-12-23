@@ -16,14 +16,15 @@ Requirements verified against the actual runner output:
   pipeline specification hash, stage argv, exit and SHA-256 stream hashes;
 - source-provided affiliate links use exactly \`macguyver03-20\` and
   preserve the ASINs linked to documented, **different** repair roles;
-- the failed stage must have a nonzero status, not a green wrapper;
+- the pinned product lookup exits 2 for a blocked request and 0 for partial results.
+  A missing exit code or a setup failure cannot establish a deliberate refusal.
 - the known price and current listing availability remain \`UNKNOWN\`
   rather than the report upgrading a historical ASIN to in-stock;
 - HTML challenge, missing dependencies, unknown ASIN, wrong repair role,
   and invalid input cannot yield accepted merchant links.
 
 \`sh amazon-shopping/mutation-test.sh RECEIPTS FLEXIBLE_PIPES_CHECKOUT\`
-requires rejection of eight hostile variants, including semantic lies that
+requires rejection of ten hostile variants, including semantic lies that
 recalculate the receipt hashes. Neither an independent checksum nor a
 pass on a mocked search is evidence of an actual available Amazon offer.
 
