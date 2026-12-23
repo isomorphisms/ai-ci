@@ -1,0 +1,16 @@
+schema	catfood-android-obligations-v1
+conversation	MIRO_A1	armeabi-v7a	armv7a-linux-androideabi	21	primary	android/devices/miro-a1.md	PENDING
+conversation	MIRO_C67	arm64-v8a	aarch64-linux-android	21	paired	android/devices/miro-c67.md	PENDING
+delivery	grease	runtime	package:fixture-phone	package:fixture-tablet	legacy-migration-fixture
+label	isomorphismes/wegert	org.isomorphisms.wegert	zero & infinity
+label	isomorphisms/billiard	org.isomorphisms.billiard	Billiard
+label	isomorphisms/fastchat	org.isomorphisms.fastchat.diskstreaming.arena	FastChat live disk
+label	isomorphisms/rough.framebuffer	org.isomorphisms.roughframebuffer	Rough Mathematical Art
+package	fixture-phone	armeabi-v7a	armeabi-v7a	archive	isomorphisms/catfood	4aff20c093bad5a6094ac48a9c8052f36e05a0c1	4aff20c093bad5a6094ac48a9c8052f36e05a0c1	https://invalid.example/fixture-phone.tar.gz	b7ff82a88fb7ec3868d6c84ad3f6a27cf32b77333520090fb1267a4312ef13d5	grease	bin/grease	-	-	-	tar	-	-	-
+package	fixture-tablet	arm64-v8a	arm64-v8a	archive	isomorphisms/catfood	4aff20c093bad5a6094ac48a9c8052f36e05a0c1	4aff20c093bad5a6094ac48a9c8052f36e05a0c1	https://invalid.example/fixture-tablet.tar.gz	b7ff82a88fb7ec3868d6c84ad3f6a27cf32b77333520090fb1267a4312ef13d5	grease	bin/grease	-	-	-	tar	-	-	-
+restriction	powervr-runner-tablet	tablet	Mali-G57-vendor-assertion	https://github.com/fuego-ironworks/idris-shader-backend/blob/f3ed48fce28bbee0c0eb9d588e061502f4f323ff/tools/accept_powervr_android.sh
+target	c67	MIRO_C67	arm64-v8a	paired
+target	phone	MIRO_A1	armeabi-v7a	primary
+target	tablet	TAB_P10	arm64-v8a	active
+binding	fixture-phone	9a39b209b96f9e872bd51c78c7fcf880019a8ffe6070862f52380dd22831355c
+binding	fixture-tablet	b484552a79b54476639131c1b4e9caa141675d03dfcce3b28058271b054f3b92
