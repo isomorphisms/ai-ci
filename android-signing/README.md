@@ -3,7 +3,7 @@
 This action is the publication-side signer gate for Android APKs.
 
 For a user-facing APK, use the [Android release delivery action](../android-release-delivery/)
-pinned to a reviewed full AICI commit on `main`. Use it after the last APK
+pinned to a reviewed full AICI commit on `ai-ci`. Use it after the last APK
 transformation and before user delivery, including preview and prerelease builds.
 It requires the release lane and checks the expected package and single target ABI.
 

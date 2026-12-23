@@ -10,7 +10,7 @@ on:
       - ".github/workflows/android-signing-self-test.yml"
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - "android-signing/**"
       - "android-release-delivery/**"
