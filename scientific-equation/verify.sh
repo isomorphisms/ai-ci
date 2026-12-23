@@ -27,7 +27,18 @@ test "$math_count" = 5
 # F(2,3,4) = -290; grad F(2,3,4) = (5,-54,-255).
 # These numbers are independent of the SURFER parser's output.
 awk -F '\t' -v docsha="$doc_sha" -v sourcesha="$source_sha" -v sourceurl="$url" '
-  BEGIN { correct = "+1:4,0,0;-1:1,3,0;-1:0,0,4;+1:0,0,1" }
+  BEGIN {
+    correct = "+1:4,0,0;-1:1,3,0;-1:0,0,4;+1:0,0,1"
+    settings = "real-affine-W=1;unit-sphere-clip;orthographic-32x32;height=2.4;yaw=0.25;pitch=0.25;zoom=1;probe-only"
+  }
+  # The pinned 32x32 host probe reports a nonempty foreground and a
+  # 16-digit lowercase checksum. This checks its format, not pixel identity.
+  function valid_probe(value, fields) {
+    return split(value, fields, ";") == 4 &&
+           fields[1] == "ENGINE_HOST_PROBE_ONLY" && fields[2] == "pixels=1024" &&
+           fields[3] ~ /^foreground=[1-9][0-9]*$/ && substr(fields[3], 12) + 0 <= 1024 &&
+           fields[4] ~ /^fnv64=[0-9a-f]+$/ && length(fields[4]) == 22
+  }
   /\.png|\.mp4|surfer:\/\/|https:\/\/.*surfer/ {
     print "unexpected media or link in equation receipt" > "/dev/stderr"
     exit 1
@@ -42,13 +53,20 @@ awk -F '\t' -v docsha="$doc_sha" -v sourcesha="$source_sha" -v sourceurl="$url" 
         $3 != sourceurl || $4 != docsha || $5 != sourcesha ||
         $6 != "math[" (NR-1) "]" || $9 != "real" || $10 != "W=1" ||
         $14 != "NOT_VERIFIED" || $15 != "BLOCKED_NO_EXACT_RESTORE") exit 1
+    if ($16 != settings) {
+      print "unexpected equation probe settings" > "/dev/stderr"
+      exit 1
+    }
+    if (NR == 2 ? !valid_probe($12) : $12 != "NOT_RUN") {
+      print "invalid equation engine probe" > "/dev/stderr"
+      exit 1
+    }
   }
   NR == 2 {
     if ($7 != "math-alttext" ||
         $8 != "x^4 - x*y^3 - z^4 + z = 0" ||
         $11 != "EXACT" || $17 != correct ||
-        $12 !~ /^ENGINE_HOST_PROBE_ONLY;pixels=1024;foreground=[1-9]/ ||
-        $13 != "surfer-real-implicit" || $16 !~ /unit-sphere-clip/) exit 1
+        $13 != "surfer-real-implicit") exit 1
     x = 2; y = 3; z = 4
     if (x^4 - x*y^3 - z^4 + z != -290 ||
         4*x^3-y^3 != 5 || -3*x*y^2 != -54 || -4*z^3+1 != -255)

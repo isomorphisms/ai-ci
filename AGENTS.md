@@ -20,6 +20,32 @@ When shortening the front page, move useful material into a linked companion REA
 
 - **Treat a human-found bad test as a generator bug until shown otherwise.** Repair the concrete test, then search for the semantic defect class across repositories and investigate the upstream reasoning mechanism, prompt, helper, fixture, oracle, schema, wrapper, or precedent that made the bad test seem valid. Prefer repairing the earliest reusable cause that can be changed safely. Before broad causal changes, establish landmarks such as exact revisions, known-good controls, known-bad mutants, independent semantic outputs, consumer inventories, and executed-case provenance; rerun them afterward and investigate every unexpected movement. Preserve the original defect and corrected form as regression evidence. See issue #183.
 
+## Establish repository state before changing anything
+
+Do not edit, build, pull, rebase, create files, create branches, or run repair
+commands until the current repository state has been established.
+
+Before acting, verify at minimum:
+
+- repository and remote;
+- current branch;
+- exact HEAD;
+- upstream/base relationship;
+- dirty or untracked files;
+- existing worktrees;
+- whether the named file, directory, branch, or artifact already exists;
+- when working on a PR, its exact current head and base.
+
+Do not assume repository state from an earlier message, an earlier command,
+another clone, or another agent's report.
+
+If the observed state conflicts with the task's assumptions, reconcile the
+discrepancy before continuing. Do not stack additional commands on top of an
+unresolved checkout, pull, merge, path, or branch failure.
+
+A failed state-changing command invalidates later steps that depended on it.
+Re-establish the actual state before proceeding.
+
 ## Recurrent agent anti-patterns
 
 - **Deliver the requested assignment on the requested surface.** A Star/Sun/

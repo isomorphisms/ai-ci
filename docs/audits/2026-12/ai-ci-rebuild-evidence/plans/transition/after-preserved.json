@@ -1,0 +1,24 @@
+{
+  "numTotalTests": 2,
+  "numPassedTests": 2,
+  "numFailedTests": 0,
+  "numPendingTests": 0,
+  "success": true,
+  "testResults": [
+    {
+      "message": "",
+      "assertionResults": [
+        {
+          "fullName": "in-place upgrade works",
+          "status": "passed",
+          "failureMessages": []
+        },
+        {
+          "fullName": "clean install works",
+          "status": "passed",
+          "failureMessages": []
+        }
+      ]
+    }
+  ]
+}

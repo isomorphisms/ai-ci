@@ -2,6 +2,11 @@
 
 `ai-ci` is a shared contract test suite for AI-authored project work.
 
+[Document collection](document-collection/README.md) checks each requested
+Flexible Pipes source against the actual cache bytes and a separately restored
+archive. It rejects missing objects even when the retrieval receipt says
+`verified`.
+
 [Source-bound requirement projection](requirements/README.md) canonically
 binds applicable owner/program/target obligations and explicit corrections to
 maintained request bytes without treating retrieval or copied prose as proof of
