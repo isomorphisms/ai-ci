@@ -1,0 +1,51 @@
+# The two launch samplers run on a fresh default display for user 0.
+proc charcoal_require_emulator(adb, serial, api) {
+  test "$serial" = emulator-5554
+  if (api !== '29' and api !== '34') { exit 2 }
+  test "$("$adb" -s "$serial" shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+  test "$("$adb" -s "$serial" shell getprop ro.build.version.sdk | tr -d '\r')" = "$api"
+  test "$("$adb" -s "$serial" shell getprop ro.product.cpu.abi | tr -d '\r')" = x86_64
+  test "$("$adb" -s "$serial" shell am get-current-user | tr -d '\r')" = 0
+}
+
+# Check a single pair of responses. Historical configurations are indented.
+proc charcoal_require_mode(mode, service, config) {
+  awk -v mode="$mode" '
+    { sub(/\r$/, "") }
+    FILENAME == ARGV[1] {
+      replies++
+      if ($0 == "Night mode: " mode) matching++
+      next
+    }
+    /^config:/ {
+      active++
+      if ($0 !~ /^config: [^[:space:]]+$/) malformed++
+      n = split($2, qualifiers, "-")
+      for (i = 1; i <= n; i++) {
+        if (qualifiers[i] == "night") night++
+        if (qualifiers[i] == "notnight") day++
+      }
+    }
+    END {
+      if (mode != "no" && mode != "yes") exit 2
+      if (replies != 1 || matching != 1) {
+        print "FAIL night service reply"
+        exit 1
+      }
+      if (active != 1 || malformed || day + night != 1 ||
+          (mode == "yes" ? night : day) != 1) {
+        print "FAIL active night qualifier"
+        exit 1
+      }
+    }
+  ' "$service" "$config"
+}
+
+# Read once without retrying or setting the mode. Preserve the capture evidence.
+proc charcoal_read_mode(adb, serial, mode, directory) {
+  mkdir "$directory"
+  "$adb" -s "$serial" shell cmd uimode night > "$directory/night.txt"
+  "$adb" -s "$serial" shell am get-config > "$directory/am-config.txt"
+  charcoal_require_mode "$mode" "$directory/night.txt" "$directory/am-config.txt"
+  printf 'observed_system_mode\t%s\nservice_and_configuration\tPASS\n' "$mode" > "$directory/result.tsv"
+}

@@ -7,5 +7,6 @@ idric-net	dilapidated-shed/Idric	Idriç	compiler	dilapidated-shed/Idric-Net
 idric-net	dilapidated-shed/Idric-Net	net	library	dilapidated-shed/Idric-Net
 sms	dilapidated-shed/Idric	Idriç	compiler	isomorphisms/ai-ci
 sms	dilapidated-shed/Idric-Net	sms-server-foundation	parser	isomorphisms/ai-ci
-sms	dilapidated-shed/grease	sms-server-filesystem-foundation	service	isomorphisms/ai-ci
-sms	isomorphisms/ai-ci	sms-cross-repository-receipt	acceptance	isomorphisms/ai-ci
+sms	Ashtray-Archer/az	main	service	isomorphisms/ai-ci
+sms	isomorphisms/ai-ci	main	acceptance	isomorphisms/ai-ci
+shader	isomorphisms/idris-shader-backend	soap-f16-mode	backend	isomorphisms/idris-shader-backend
