@@ -15,7 +15,7 @@ on:
       - 'subpixel/receipt_check.c'
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - '.github/workflows/flower-subpixel-independent.yml'
       - 'ci/build-toolchain.tsv'

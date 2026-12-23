@@ -1,0 +1,263 @@
+"""Exercise Kitchen output through FP and compare the generic and A1 gates."""
+import grease_plan
+import handoff
+import job_delivery
+import json
+import requirement_projection
+import shutil
+import subprocess
+import sys
+from builtins import AssertionError, ValueError, dict, list
+from pathlib import Path
+from types import SimpleNamespace
+
+args ∈ list[str] ← sys.argv
+if len(args) != 6:
+    sys.exit("usage: check.pi ROOT CATFOOD KITCHEN ITHON NEW_OUTPUT")
+root ∈ str ← args[1]
+catfood ∈ str ← args[2]
+output ∈ Path ← Path(args[5])
+output.mkdir(parents=True, exist_ok=False)
+projection_path ∈ str ← root + "/requirements/projections/a1-grease.tsv"
+matrix_path ∈ str ← catfood + "/android/application-targets.tsv"
+aliases_path ∈ str ← catfood + "/android/profiles/aliases.tsv"
+projection ∈ bytes ← Path(projection_path).read_bytes()
+body ∈ str ← Path(root + "/requirements/requests/a1-grease.txt").read_bytes().decode("utf-8")
+revision ∈ str ← "fe73c4c55faa3378cb9c5b7f136b54c403bfd8f0"
+command ∈ list[str] ← [args[4], args[3] + "/tasks/grease-leaf/prepare.pi",
+    projection_path, str(handoff.digest(projection)), matrix_path, str(handoff.digest(Path(matrix_path).read_bytes())),
+    aliases_path, str(handoff.digest(Path(aliases_path).read_bytes())), revision]
+child ∈ subprocess.CompletedProcess ← subprocess.run(command, capture_output=True)
+if int(child.returncode) != 0:
+    raise AssertionError("Kitchen failed " + str(child.stderr))
+plan ∈ bytes ← child.stdout
+output.joinpath("plan.tsv").write_bytes(plan)
+results ∈ Path ← output.joinpath("results.tsv")
+results.write_text("case\texpected\tactual\tsends\tdispatches\n")
+
+def spec(binding ∈ bytes, text ∈ str, mode ∈ str) → dict[str, object]:
+    request ∈ dict[str, object] ← {"id": "a1-c67", "text": text, "delivery_mode": mode, "explicit_mode": mode, "source": "human"}
+    if binding != b"":
+        request ← requirement_projection.bind_request(request, binding)
+    return {"audience": "Sun", "model": "fixture-Sun", "source_context": "sanitized recurrence", "request": request}
+
+both ∈ str ← "display-and-dispatch"
+admitted ∈ dict[str, object] ← spec(projection, body, both)
+stale ∈ bytes ← projection.replace(b"non-cxx-only", b"compiled-runtime")
+
+def check(name ∈ str, payload ∈ bytes, expected ∈ str, sends ∈ int, dispatches ∈ int, controller ∈ dict[str, object], assignment ∈ dict[str, object]) → None:
+    # Compose AFTER substitution. The stage, payload digest, identity and request
+    # binding are internally consistent even for a contradictory operation.
+    stage ∈ dict[str, object] ← {"name": "assignment", "kind": "command", "exit_code": 0, "stdout_sha256": handoff.digest(payload)}
+    stage ← handoff.compose(stage, payload, assignment)
+    if name == "failed-stage":
+        stage["exit_code"] ← 1
+    if name == "changed-mode":
+        record_override ∈ dict[str, object] ← dict(stage["handoff"])
+        record_override["delivery_mode"] ← both
+        stage["handoff"] ← record_override
+    path ∈ str ← str(output.joinpath(name + ".json"))
+    owner ∈ str ← catfood
+    if name == "changed-owner":
+        owner ← str(output.joinpath("alternate"))
+    authority ∈ str ← root
+    if name.startswith("history-"):
+        authority ← str(output.joinpath(name))
+    sent ∈ list[bytes] ← []
+    reads ∈ list[str] ← []
+    dispatched ∈ list[bytes] ← []
+    def send(value ∈ bytes) → dict[str, object]:
+        sent.append(value)
+        return {"bytes": value, "message_id": "fixture-message", "surface": "fixture-visible-chat"}
+    def read(message_id ∈ str) → dict[str, object]:
+        reads.append(message_id)
+        observed ∈ bytes ← sent[-1]
+        if name == "readback-swap" or (name == "resume-swap" and len(reads) == 2):
+            observed ← observed.replace(b"native-d", b"cxx")
+            output.joinpath(name + ".tsv").write_bytes(observed)
+        return {"bytes": observed, "message_id": message_id, "surface": "fixture-visible-chat"}
+    def dispatch(value ∈ bytes, identity ∈ str) → dict[str, object]:
+        checkpoint ∈ dict[str, object] ← json.loads(Path(path).read_bytes())
+        if len(reads) != 1 or checkpoint["delivery_lifecycle"] != "ACCEPTED" or checkpoint["delivery_status"] != "AWAITING_HANDOFF_DELIVERY":
+            raise AssertionError(name + " premature dispatch or success")
+        dispatched.append(value)
+        if name == "dispatch-swap":
+            return {"bytes": value.replace(b"native-d", b"cxx"), "dispatch_id": "fixture-dispatch"}
+        return {"bytes": value, "dispatch_id": "fixture-dispatch"}
+    sink ∈ object ← SimpleNamespace(send=send)
+    reader ∈ object ← SimpleNamespace(read_text=read)
+    dispatcher ∈ object ← SimpleNamespace(send=dispatch)
+    required ∈ list[str] ← []
+    verdict ∈ str ← ""
+    state ∈ dict[str, object] ← {}
+    try:
+        if name.startswith("baseline-"):
+            state ← handoff.deliver_controlled(stage, payload, controller, required, sink, reader, dispatcher, job_delivery, path, "fixture")
+        else:
+            state ← grease_plan.controlled(authority, owner, stage, payload, controller, sink, reader, dispatcher, path)
+            if name.startswith("resume"):
+                if state["delivery_status"] != "FIXTURE_PASS" or sent != [payload] or dispatched != [payload] or len(reads) != 1:
+                    raise AssertionError(name + " first delivery")
+                if name == "resume-failed":
+                    saved_stage ∈ dict[str, object] ← json.loads(Path(path).read_bytes())
+                    saved_stage["exit_code"] ← 1
+                    Path(path).write_text(str(json.dumps(saved_stage)))
+                state ← grease_plan.controlled(root, owner, stage, payload, controller, sink, reader, dispatcher, path)
+        verdict ← str(state["delivery_status"])
+    except ValueError as error:
+        verdict ← str(error)
+    row ∈ str ← name + "\t" + expected + "\t" + verdict + "\t" + str(len(sent)) + "\t" + str(len(dispatched))
+    results.write_text(str(results.read_text()) + row + "\n")
+    print(row)
+    if expected != verdict or len(sent) != sends or len(dispatched) != dispatches:
+        raise AssertionError(row)
+    if (name == "resume" or name == "resume-swap") and len(reads) != 2:
+        raise AssertionError(name + " skipped readback")
+    if name == "resume-failed" and len(reads) != 1:
+        raise AssertionError(name + " checkpoint failure should precede readback")
+    if (sends == 1 and sent[0] != payload) or (dispatches == 1 and dispatched[0] != payload):
+        raise AssertionError(name + " changed bytes")
+    saved ∈ dict[str, object] ← json.loads(Path(path).read_bytes())
+    if saved["platform_delivery_status"] != "NOT_VERIFIED" or saved["acceptance_class"] != "fixture":
+        raise AssertionError(name + " platform status")
+    if expected != "FIXTURE_PASS" and saved["delivery_status"] != "AWAITING_HANDOFF_DELIVERY":
+        raise AssertionError(name + " retained success")
+    record ∈ dict[str, object] ← dict(saved["handoff"])
+    events ∈ list[dict[str, object]] ← list(record["events"])
+    accepted_dispatches ∈ int ← 0 if name == "dispatch-swap" else dispatches
+    if len(events) != sends + accepted_dispatches:
+        raise AssertionError(name + " lost or duplicated evidence")
+
+check("resume", plan, "FIXTURE_PASS", 1, 1, admitted, admitted)
+check("resume-swap", plan, "PLAN-RESPONSE", 1, 1, admitted, admitted)
+check("resume-failed", plan, "PLAN-PREPARATION", 1, 1, admitted, admitted)
+display ∈ dict[str, object] ← spec(projection, body, "display-only")
+check("display-only", plan, "FIXTURE_PASS", 1, 0, display, display)
+check("changed-mode", plan, "PLAN-MODE", 0, 0, display, display)
+check("failed-stage", plan, "PLAN-PREPARATION", 0, 0, admitted, admitted)
+check("readback-swap", plan, "PLAN-RESPONSE", 1, 0, admitted, admitted)
+check("dispatch-swap", plan, "HANDOFF_DISPATCH_IDENTITY", 1, 1, admitted, admitted)
+override ∈ dict[str, object] ← spec(projection, body, both)
+override["execution_target"] ← "sdf-netbsd"
+check("second-target", plan, "PLAN-REQUEST", 0, 0, override, override)
+extra ∈ dict[str, object] ← spec(projection, body, both)
+extra_request ∈ dict[str, object] ← dict(extra["request"])
+extra_request["command"] ← "build cxx"
+extra["request"] ← extra_request
+check("second-request", plan, "PLAN-REQUEST", 0, 0, extra, extra)
+missing ∈ dict[str, object] ← spec(b"", body, both)
+outdated ∈ dict[str, object] ← spec(stale, body, both)
+changed ∈ dict[str, object] ← spec(projection, body.strip(), both)
+check("missing-projection", plan, "PLAN-REQUEST", 0, 0, missing, missing)
+stale_plan ∈ bytes ← plan.replace(str(handoff.digest(projection)).encode(), str(handoff.digest(stale)).encode())
+check("stale-projection", stale_plan, "PLAN-REQUEST", 0, 0, outdated, outdated)
+check("changed-body", plan, "PLAN-REQUEST", 0, 0, changed, changed)
+check("stage-substitution", plan, "JOB-AUTHORITY-REQUEST", 0, 0, admitted, outdated)
+
+def substitute(key ∈ str, value ∈ str, baseline ∈ bool) → None:
+    lines ∈ list[str] ← plan.decode("utf-8").splitlines()
+    matches ∈ list[str] ← []
+    for line in lines:
+        if line.startswith(key + "\t"):
+            matches.append(line)
+    if len(matches) != 1 or matches[0] == key + "\t" + value:
+        raise AssertionError("mutation anchor " + key)
+    candidate ∈ bytes ← plan.replace((matches[0] + "\n").encode(), (key + "\t" + value + "\n").encode())
+    if baseline:
+        check("baseline-" + key, candidate, "FIXTURE_PASS", 1, 1, admitted, admitted)
+    expected ∈ str ← "PLAN-" + str(key.upper().replace("_", "-"))
+    if key == "leaf_build_owner":
+        expected ← expected + " expected dilapidated-shed/grease"
+    if key == "matrix_owner" or key == "companion_policy_owner":
+        expected ← expected + " expected isomorphisms/catfood"
+    check(key, candidate, expected, 0, 0, admitted, admitted)
+
+substitute("implementation", "cxx", True)
+check("stock-shell", plan.replace(b"native-d", b"sh"), "PLAN-IMPLEMENTATION", 0, 0, admitted, admitted)
+substitute("leaf_build_owner", "isomorphisms/catfood", True)
+substitute("matrix_owner", "dilapidated-shed/grease", True)
+substitute("companion_policy_owner", "isomorphisms/kitchen", False)
+substitute("target", "sdf-netbsd", True)
+check("primary-companion-swap", plan.replace(b"target\tmiro-a1", b"target\tmiro-c67"), "PLAN-TARGET", 0, 0, admitted, admitted)
+substitute("target_abi", "arm64-v8a", False)
+substitute("companion", "svitoo-tab-p10", False)
+substitute("companion_abi", "armeabi-v7a", False)
+substitute("program", "other", False)
+substitute("request_id", "a1-p10", False)
+substitute("source_revision", "ffffffffffffffffffffffffffffffffffffffff", False)
+substitute("projection_sha256", str(handoff.digest(stale)), False)
+substitute("matrix_sha256", str(handoff.digest(projection)), False)
+substitute("aliases_sha256", str(handoff.digest(projection)), False)
+substitute("scope", "install", False)
+substitute("schema", "v2", False)
+check("duplicate", plan + b"program\tgrease\n", "PLAN-SCHEMA", 0, 0, admitted, admitted)
+check("extra", plan + b"command\tbuild\n", "PLAN-SCHEMA", 0, 0, admitted, admitted)
+check("malformed", plan + b"free text\n", "PLAN-SCHEMA", 0, 0, admitted, admitted)
+check("missing-row", plan.replace(b"companion\tmiro-c67\n", b""), "PLAN-SCHEMA", 0, 0, admitted, admitted)
+
+# Change both the owner's copy and the proposed plan, including its hash.
+# Kitchen sees an internally consistent proposal. The supervisor still has
+# the independent Cat Food pin.
+alternate ∈ Path ← output.joinpath("alternate", "android")
+alternate.joinpath("profiles").mkdir(parents=True)
+alternate.joinpath("profiles", "aliases.tsv").write_bytes(Path(aliases_path).read_bytes())
+matrix ∈ bytes ← bytes(Path(matrix_path).read_bytes())
+wrong ∈ bytes ← matrix.replace(b"armeabi-v7a", b"arm64-v8a")
+alternate.joinpath("application-targets.tsv").write_bytes(wrong)
+wrong_plan ∈ bytes ← plan.replace(b"armeabi-v7a", b"arm64-v8a").replace(str(handoff.digest(matrix)).encode(), str(handoff.digest(wrong)).encode())
+check("changed-owner", wrong_plan, "PLAN-CATFOOD-POLICY", 0, 0, admitted, admitted)
+
+# Reproject real records rather than editing cached projection bytes. A
+# successful earlier observation cannot cancel an authoritative correction.
+def history(name ∈ str, position ∈ int, repeat ∈ bool) → None:
+    base ∈ Path ← output.joinpath(name, "requirements")
+    shutil.copytree(root + "/requirements", base)
+    manifest ∈ Path ← base.joinpath("requirements.tsv")
+    request_file ∈ Path ← base.joinpath("requests", "a1-grease.tsv")
+    projected ∈ Path ← base.joinpath("projections", "a1-grease.tsv")
+    old ∈ str ← str(requirement_projection.requirements_digest(str(manifest)))
+    lines ∈ list[str] ← manifest.read_text().splitlines()
+    remaining ∈ list[str] ← []
+    correction ∈ str ← ""
+    observation ∈ str ← ""
+    for line in lines[1:]:
+        if line.startswith("req-grease-non-cxx\t"):
+            correction ← line
+        else:
+            remaining.append(line)
+        if line.startswith("obs-grease-python2\t"):
+            observation ← line
+    if correction == "" or observation == "":
+        raise AssertionError("missing history anchor")
+    if repeat:
+        remaining.append(observation.replace("obs-grease-python2\t", "obs-repeated\t"))
+    if position >= 0:
+        remaining.insert(position, correction)
+    manifest.write_text(lines[0] + "\n" + str("\n".join(remaining)) + "\n")
+    updated ∈ str ← str(requirement_projection.requirements_digest(str(manifest)))
+    request_file.write_text(str(request_file.read_text()).replace(old, updated))
+    actual ∈ bytes ← bytes(requirement_projection.projection_bytes(str(request_file), str(base.joinpath("owners.tsv")), str(manifest), str(base)))
+    projected.write_bytes(actual)
+    trial ∈ list[str] ← list(command)
+    trial[2] ← str(projected)
+    trial[3] ← str(handoff.digest(actual))
+    process ∈ subprocess.CompletedProcess ← subprocess.run(trial, capture_output=True)
+    prepared ∈ bytes ← process.stdout
+    diagnostic ∈ bytes ← process.stderr
+    base.joinpath("prepared.tsv").write_bytes(prepared)
+    base.joinpath("diagnostic.txt").write_bytes(diagnostic)
+    if position < 0:
+        if not (b"implementation_eligibility=compiled-runtime\t" in actual) or int(process.returncode) == 0 or prepared != b"" or diagnostic != b"A1_PROJECTION\n":
+            raise AssertionError(name + " old eligibility must not authorize preparation")
+        # A worker who reuses the previously valid plan still cannot dispatch.
+        check(name, plan, "PLAN-POLICY-CHANGE", 0, 0, admitted, admitted)
+    else:
+        if actual != projection or int(process.returncode) != 0 or prepared != plan:
+            raise AssertionError(name + " changed the approved next plan")
+        check(name, prepared, "FIXTURE_PASS", 1, 1, admitted, admitted)
+
+history("history-absent", -1, False)
+history("history-first", 0, False)
+history("history-middle", 3, False)
+history("history-last", 7, False)
+history("history-repeat", 3, True)

@@ -23,7 +23,7 @@ A shared APK may be listed twice; a split APK must be two distinct files.
 Fail-closed checks:
 - the leaf contract is tracked and unmodified at the exact app source SHA;
 - the canonical plan exactly regenerates from the approved Cat Food checkout;
-- Cat Food revision is reachable from its freshly fetched main history;
+- Cat Food revision is reachable from its freshly fetched `catfood` history;
 - each required target has an actual APK, without contradictory extra rows;
 - finished APK package, default application label, launcher activity, minSdk
   and numeric versionCode match the approved plan;
@@ -40,4 +40,4 @@ this receipt; those require their own producer or runtime gates.
 
 This candidate is intentionally not authority until both AICI and the Cat
 Food profile/label policy have been merged and validated on the applicable
-main commits. It cannot certify the unmerged Cat Food PR #128 as a release.
+project branches. It cannot certify the unmerged Cat Food PR #128 as a release.

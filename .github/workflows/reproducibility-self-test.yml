@@ -10,7 +10,7 @@ on:
       - ".github/workflows/reproducibility-self-test.yml"
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - "reproducibility/**"
       - "src/aici_reproducibility.c"

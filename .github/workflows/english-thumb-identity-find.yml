@@ -2,7 +2,7 @@ name: Check Task 12 list operations under independent ARM callers
 on:
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - 'english-major-c/identity-find/**'
       - 'english-major-c/identity-destroy/**'
