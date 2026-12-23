@@ -1,0 +1,6 @@
+## GitHub runner enforcement
+
+- Maintained Linux GitHub Actions jobs use exactly `[self-hosted, linux, debian]`.
+  Do not introduce `ubuntu-*`, `windows-*`, `macos-*`, dynamic `runs-on`, or a
+  different self-hosted label set except through a concrete reviewed exception
+  accepted by `src/aici_github.c`.
