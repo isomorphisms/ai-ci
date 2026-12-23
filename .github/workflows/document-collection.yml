@@ -1,0 +1,59 @@
+name: Document collection acceptance
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  document-collection:
+    name: ${{ github.event_name == 'pull_request' && 'document-collection' || format('document-collection-{0}', github.event_name) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out exact ai-ci source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out the paired cache and History digest reader
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/flexible-pipes
+          ref: bc8c3dec0dd6f9410b9dedc3001288db8dc47e6f
+          path: _fp
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/teaching
+            scripts/history
+            scripts/philosophy/curricula
+      - name: Check out the checked Ithon interface
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: _ithon
+          persist-credentials: false
+          sparse-checkout: Lib
+      - name: Provision document readers
+        run: >-
+          python3 -m pip install --only-binary=:all: -r document-collection/readers.txt
+      - name: Exercise the importer and challenge the offline reader
+        id: fixtures
+        env:
+          PYTHONPATH: ${{ github.workspace }}/_fp/scripts/history
+          PYTHONDONTWRITEBYTECODE: '1'
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/document-collection.jsonl
+        run: _ithon/ithon document-collection/test.pi "$GITHUB_WORKSPACE/_ithon/ithon" "$GITHUB_WORKSPACE/_fp" "$GITHUB_OUTPUT"
+      - name: Exercise the consumer action on the synthetic positive case
+        uses: ./document-collection
+        with:
+          profile: paired
+          ledger: ${{ steps.fixtures.outputs.ledger }}
+          ledger_sha256: ${{ steps.fixtures.outputs.ledger_sha256 }}
+          evidence: ${{ steps.fixtures.outputs.evidence }}
+          readback: ${{ steps.fixtures.outputs.readback }}
+          archive_sha256: ${{ steps.fixtures.outputs.archive_sha256 }}
+          store: ${{ steps.fixtures.outputs.store }}
