@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cat Food, ai-ci and Coxswain</title>
+<style>
+:root{color-scheme:light dark;--paper:#fbfaf6;--ink:#1b272b;--line:#cdcfc7;--muted:#4b5c60;--accent:#006857;--rust:#963914;--card:#efefe7}
+@media(prefers-color-scheme:dark){:root{--paper:#131917;--ink:#ebefe6;--line:#404c45;--muted:#b4bfb6;--accent:#80dfbf;--rust:#ffab81;--card:#1f2b26}}
+*{box-sizing:border-box}
+body{font:17px/1.55 system-ui,sans-serif;color:var(--ink);background:var(--paper);margin:0}
+main{max-width:820px;margin:auto;padding:30px clamp(17px,4vw,40px) 60px}
+header{border-top:5px solid var(--accent);padding-top:16px}
+.kicker,th,.small,.source,nav,summary{font:600 .81rem/1.55 system-ui,sans-serif;color:var(--muted)}
+.kicker{letter-spacing:.08em;text-transform:uppercase}
+h1,h2{font-family:Georgia,serif;font-weight:500;letter-spacing:-.025em;line-height:1.09}
+h1{font-size:clamp(40px,7.5vw,62px);margin:21px 0 12px}
+h2{margin:0 0 16px;font-size:clamp(29px,4.7vw,39px)}
+h3{font-size:1.13rem;line-height:1.34;margin:24px 0 6px}p{margin:8px 0 15px}
+section{border-top:1px solid var(--line);margin-top:30px;padding-top:27px}
+a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:.2em;overflow-wrap:anywhere}
+.source{font-weight:450;margin-top:-4px}
+.source a{white-space:normal}
+.lead{font:1.32rem/1.45 Georgia,serif;max-width:650px}
+nav{display:flex;flex-wrap:wrap;gap:8px 17px;padding:8px 0 0}
+table{border-collapse:collapse;width:100%;font-size:.92rem;margin:15px 0;line-height:1.38}
+th,td{text-align:left;vertical-align:top;padding:10px 8px 10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+td:last-child,th:last-child{padding-right:0}
+.status{color:var(--rust);font-weight:600}
+code{font: .89em ui-monospace,monospace;overflow-wrap:anywhere}
+.call{background:var(--card);padding:15px 18px;border-left:3px solid var(--accent);margin:18px 0}
+details{padding:12px 0}summary{color:var(--accent);cursor:pointer}li{margin-bottom:10px}
+ol,ul{padding-left:1.3em}
+@media(max-width:520px){body{font-size:16px}table{font-size:.84rem}.source{font-size:.78rem}.lead{font-size:1.18rem}}
+@media print{body{font-size:11pt}section{break-inside:auto}tr,h3{break-inside:avoid}h2,h3{break-after:avoid}nav{display:none}main{padding:0;max-width:none}}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font: .8rem/1.5 ui-monospace,monospace;padding:12px;background:var(--card)} .data td:first-child{min-width:74px} .bad{color:var(--rust)} .counts{font: bold 1.15rem/1.4 system-ui,sans-serif;} .source{margin:7px 0 16px} .source a{display:inline} details{border-top:1px dotted var(--line)} summary{font-size: .93rem}h1{max-width:700px;}th{font-weight:650} .call>p:last-child{margin:0}body{overflow-wrap:anywhere}table{table-layout:fixed} </style></head><body><main>
+<header><div class="kicker">Engineering review &nbsp; / &nbsp; 15 December 2026</div>
+<h1>What Cat Food tells us about ai-ci and Coxswain</h1>
+<p class="lead">Three successful builds produced six archives. All six failed their own migration case. The build jobs checked other properties of those same files.</p>
+<nav><a href="#archives">The archives</a><a href="#aici">ai-ci</a><a href="#cox">Coxswain</a><a href="#other">Other failures</a><a href="#test">The repair test</a></nav></header>
+<section id="archives"><h2>The files that passed</h2>
+<p>I retrieved the original phone and tablet bundles from three Cat Food build jobs. GitHub’s ZIP digest and all six inner SHA-256 checks matched. Running the original contract tests at each source revision reproduced their passes.</p>
+<table class="data"><colgroup><col style="width:26%"><col style="width:43%"><col style="width:31%"></colgroup><thead><tr><th>Job · UTC</th><th>What passed</th><th>Migration on host</th></tr></thead><tbody><tr><td><a href="https://github.com/isomorphisms/catfood/actions/runs/43793983588/job/133058512868">Nov 16</a><br><code>efc65e2</code></td><td>Bundle contracts and build passed</td><td class="status">Both exited 2 at line 6</td></tr><tr><td><a href="https://github.com/isomorphisms/catfood/actions/runs/47890419255/job/146878856331">Dec 7</a><br><code>389e9db</code></td><td>Archive hashes and Gopeed passed</td><td class="status">Both exited 2 at line 6</td></tr><tr><td><a href="https://github.com/isomorphisms/catfood/actions/runs/47894265453/job/146892485457">Dec 7</a><br><code>2df8676</code></td><td>Archive hashes and Gopeed passed</td><td class="status">Both exited 2 at line 6</td></tr></tbody></table>
+<p>The installer and checker in each archive load <code>android/content.sh</code> at line 6. All six archives omit the file. Each installer stopped there. Calling the checker separately produced the same error. These are repeated builds of one defect.</p>
+<p>The November job ran the bundle contract scripts and assembled the archives. December’s test went further and exercised Gopeed from each archive. It extracted two client files for that test. The separate Cat Food migration case was still outside the check. The newest sampled builder, runner, installer, checker and archive test match the reviewed main branch.</p>
+<div class="source"><a href="https://github.com/isomorphisms/catfood/blob/efc65e204645a441f78f8eaea63c6f68b84432d5/.github/workflows/android-device-acceptance-bundles.yml#L35-L56">November job</a> · <a href="https://github.com/isomorphisms/catfood/blob/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/tests/android-acceptance-bundles-v2.sh#L24-L50">December archive test</a> · <a href="https://github.com/isomorphisms/catfood/blob/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/android/acceptance/build-bundles.sh#L67-L83">Files copied</a> · <a href="https://github.com/isomorphisms/catfood/blob/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/android/acceptance/build-bundles-v2.sh#L28-L34">Second copy step</a> · <a href="https://github.com/isomorphisms/catfood/blob/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/android/acceptance/run-v2.sh#L282-L310">Migration case</a> · <a href="https://github.com/isomorphisms/catfood/blob/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/android/install.sh#L4-L35">Installer prerequisites</a></div>
+<details><summary>How I isolated the failure</summary><p>I extracted each archive to a temporary directory. The runner, installer, checker and device identification script matched the revision in the bundle. I ran the archived <code>catfood_migration_case</code> function with its own hashing and tar helpers, the recorded target and ABI, and an isolated home directory on Linux. This skips the device preflight and other cases. The error occurs before the installer reads the device identity. I did not run a phone, tablet or emulator.</p>
+<pre>migration 2  &lt;bundle&gt;/payload/catfood/android/install.sh: 6: .: cannot open &lt;bundle&gt;/payload/catfood/android/content.sh: No such file</pre>
+<p>Adding one file would expose more dependencies. The installer also uses <code>obligations.sh</code> and requires an independently approved package plan and checksum. The test should supply its own controlled approval and run the full migration from the extracted payload.</p></details>
+<details><summary>Three original uploads and nine verified SHA-256 digests</summary><p><a href="https://github.com/isomorphisms/catfood/actions/runs/43793983588/artifacts/14192519865">Artifact 14192519865</a> · 2026-11-16 02:44:40 UTC<br>Source <a href="https://github.com/isomorphisms/catfood/commit/efc65e204645a441f78f8eaea63c6f68b84432d5">efc65e2</a></p><pre>ZIP     c89057e75c103d22297018863798599f9ca9ad3567a8fd10c12192c5e33ce8c5
+Phone   d52d00eb7e1698ce3581f232a8c846bf14b8529715cb8384c73ddf051c6edcd6
+Tablet  6afa4c032522d28c89a0245ba21b79ca983795e63254aa1c5ac65204a8cc1596</pre><p><a href="https://github.com/isomorphisms/catfood/actions/runs/47890419255/artifacts/16091952489">Artifact 16091952489</a> · 2026-12-07 18:26:32 UTC<br>Source <a href="https://github.com/isomorphisms/catfood/commit/389e9db82eac523845fd8a96db37c5f64c7eea09">389e9db</a></p><pre>ZIP     a2cfedb56bede216e909ffa26c35f60f799d53ebe6dbbf2d83561e7c8909fd43
+Phone   c0b90fad77afa316066f6988db833642b51678d69990be4a8e77e771363dad37
+Tablet  deb3575c0d034824cb0d9d4c6dfd880ae67b0df689846fe494da3b0e3110ecab</pre><p><a href="https://github.com/isomorphisms/catfood/actions/runs/47894265453/artifacts/16093383440">Artifact 16093383440</a> · 2026-12-07 18:57:12 UTC<br>Source <a href="https://github.com/isomorphisms/catfood/commit/2df8676db08d596a4eaf5b4cbbe64b20b7b58fd0">2df8676</a></p><pre>ZIP     86194160f497a0a85d6511d3d5ccba475e06de2fecd1cb487a06ff5e7be4c9b9
+Phone   047a03ba38e2503155f31e7833b6cec4affe01f2b9757ead878aff4204a04922
+Tablet  f3f64f0aa79c765b1adbb844ee6e5f40aff2cecdacb238b1316afd4333b89cb7</pre><p class="small">GitHub may expire archived builds. Each job link above also points to its build history.</p></details>
+<details><summary>What was known at the November merge</summary>
+<p><a href="https://github.com/isomorphisms/catfood/pull/143">isomorphisms/catfood PR #143, “Bind Android currentness to approved package graph (CF-A2-S2)”</a> explicitly left device acceptance open. Its final source tree equals the merged tree. On November 16 UTC, <a href="https://github.com/isomorphisms/catfood/actions/runs/43793983587/job/133058512724">a separate Grease job</a> failed at 02:44:40 because its artifact had expired. The merge occurred at 02:47:31. <a href="https://github.com/isomorphisms/catfood/actions/runs/43793983568/job/133058512742">Workbench provisioning</a> failed at 02:49:05 in a shell conditional that was <a href="https://github.com/isomorphisms/catfood/commit/5f03aa34005f52ce40b3653ab2e34924b6aa5ffb">subsequently corrected</a>.</p>
+<p>Neither failure diagnosed the missing installer dependency. The records establish timing and scope. They do not establish who made the merge decision or whether either program controlled it.</p></details></section>
+<section id="aici"><h2>ai-ci can reach different answers</h2>
+<p>I manually mapped the latest December archive results into ai-ci’s existing <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/stage-verdict/README.md#L20-L36">stage verifier</a>. Its 13 self-tests passed. Changing the required work and then supplying the missing observations produced the three answers I would want.</p>
+<table><colgroup><col style="width:60%"><col style="width:40%"></colgroup><thead><tr><th>What the plan requires and what ran</th><th>Stage verifier</th></tr></thead><tbody>
+<tr><td>Only Gopeed required. Its check passed.</td><td><code>ACCEPT_SCOPE</code></td></tr>
+<tr><td>Also require both migrations. Neither result supplied.</td><td><code>HOLD_FOR_EVIDENCE</code></td></tr>
+<tr><td>Supply both migration failures alongside the Gopeed pass.</td><td><code>REJECT_SCOPE</code></td></tr>
+</tbody></table>
+<p>The first answer is accurate for Gopeed. Whoever chooses the required work decides whether that answer can ever say anything about migration. Cat Food’s <a href="https://github.com/isomorphisms/catfood/actions/runs/43793983598/job/133058512713">successful ai-ci linkage job</a> checked companion plans and two command integrations. The archive job is separate. The table above is a local experiment.</p>
+<h3>The merge verifier can overlook a failure that is still present</h3>
+<p>I used ai-ci’s own successful example for a fictitious change and ran its full merge verifier. I kept the same source, artifact, successful receipt and synthetic authorization. I changed the execution records.</p>
+<table><thead><tr><th>Recorded executions</th><th>Merge verdict</th></tr></thead><tbody>
+<tr><td>Pass</td><td>Pass</td></tr><tr><td>Fail</td><td>Reject</td></tr>
+<tr><td>Fail, then pass</td><td class="status">Pass</td></tr><tr><td>Pass, then fail</td><td class="status">Pass</td></tr>
+</tbody></table>
+<p>The verifier remembers whether it saw a successful verification and execution for an artifact hash. The execution table has no field for the operation, target, attempt or resolution. It cannot tell whether the failure was repaired, unrelated, or the latest result for a required operation.</p>
+<p>I gave the same artifact two passing receipts named <code>clean-install</code> and <code>upgrade</code>. One execution record sufficed. An explicit failing upgrade receipt did block the decision. The format leaves it impossible to distinguish one run that exercised both operations from one that exercised only the first.</p>
+<div class="source"><a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/tests/merge-gate.sh#L19-L117">Positive example</a> · <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/merge/pr-verdict.sh">Verifier entry point</a> · <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/merge/verify.sh#L110-L125">Receipt comparison</a> · <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/merge/verify.sh#L149-L163">Consumer outcomes</a> · <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/merge/verify.sh#L282-L291">Final decision</a></div>
+<details><summary>All ten merge trials, including false evidence references</summary>
+<p>Giving a required verification step a reference to an unknown run passed. Adding that run as a failed optional check also passed. Making the check itself required blocked the merge. An optional failure need only affect the claim that relies on it. That claim needs a check that its cited evidence actually supports it.</p>
+<div class="source"><a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/merge/collect-verdict.sh#L302-L304">Tables copied into the decision</a> · <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/merge/verify.sh#L192-L208">Completion checks</a></div>
+<pre>unchanged  exit=0  PASS
+only-failure  exit=1  FAIL
+failure-then-pass  exit=0  PASS
+pass-then-failure  exit=0  PASS
+both-later-fail  exit=0  PASS
+unknown-verification  exit=0  PASS
+failed-run-cited-as-verification  exit=0  PASS
+failed-run-marked-required  exit=1  FAIL
+two-claims-one-execution  exit=0  PASS
+explicit-upgrade-failure  exit=1  FAIL</pre><p class="small">These were local decisions for a synthetic change. No merge was attempted.</p></details></section><section id="cox"><h2>What reaches the next worker?</h2>
+<h3>On Coxswain main, three problems become the same instruction</h3>
+<p>I replayed one synthetic pull request through ai-ci’s merge-state check and Coxswain’s retirement controller. With both checks present and passing it returned <code>READY</code>. I then removed the result of one check, the other, and both in turn.</p>
+<table><colgroup><col style="width:48%"><col style="width:52%"></colgroup><thead><tr><th>ai-ci named the missing check</th><th>Coxswain’s final decision</th></tr></thead><tbody>
+<tr><td><code>package-upgrade</code></td><td rowspan="3">All three decisions were byte-for-byte identical.<br><br><code>CONTINUE<br>NOT_VERIFIED<br>rerun-exact-head<br>required-check-absent</code></td></tr>
+<tr><td><code>branch-migration</code></td></tr>
+<tr><td>Both checks</td></tr>
+</tbody></table>
+<p>The snapshot and first Coxswain reader retain the names. The final selector drops them. The worker has to go back to the snapshot to find out which check needs attention. Rerunning the same workflow cannot supply an operation the workflow never scheduled.</p>
+<p>In the local retirement loop, a later empty scan returned <code>DONE / NO_OPEN_PRS</code>. That is correct for the pull request queue. There was no evidence of a repaired installation. The loop returns a recommendation for repairs outside merge and close. The main branch has no general dispatcher at the path its dispatch test expects.</p>
+<div class="source"><a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/merge/state.sh#L88-L90">Named blocker</a> · <a href="https://github.com/isomorphisms/coxswain/blob/f6ad9f2ff1a15676bfcc7a139e240bfedaf195fb/bin/cockswain-merge-state#L82-L88">Check identity retained</a> · <a href="https://github.com/isomorphisms/coxswain/blob/f6ad9f2ff1a15676bfcc7a139e240bfedaf195fb/bin/cockswain-pr-retirement#L123-L138">Check identity lost</a> · <a href="https://github.com/isomorphisms/coxswain/blob/f6ad9f2ff1a15676bfcc7a139e240bfedaf195fb/bin/cockswain-pr-retirement#L148-L162">Empty queue</a> · <a href="https://github.com/isomorphisms/coxswain/blob/f6ad9f2ff1a15676bfcc7a139e240bfedaf195fb/bin/cockswain-retirement-loop#L582-L591">Action boundary</a> · <a href="https://github.com/isomorphisms/coxswain/blob/f6ad9f2ff1a15676bfcc7a139e240bfedaf195fb/tests/test-dispatch.sh">Dispatch test</a></div>
+<h3>In the draft, an old success can still decide the outcome</h3>
+<p>I ran the draft Cat Food reader against a synthetic Wegert C67 record and preserved the state across scans. I separately mapped the same C67 attempts into ai-ci’s required-stage format. The source, material and target stayed fixed. This comparison used two local runs and a manual translation of the records.</p>
+<table><colgroup><col style="width:40%"><col style="width:32%"><col style="width:28%"></colgroup><thead><tr><th>Attempts and owner summary</th><th>ai-ci stage</th><th>Draft reader</th></tr></thead><tbody>
+<tr><td>Pass · complete</td><td>Accept</td><td>Done</td></tr>
+<tr><td>Pass then fail · complete</td><td>Reject</td><td class="status">Done</td></tr>
+<tr><td>Same attempts · updated to failed</td><td>Reject</td><td>Continue</td></tr>
+</tbody></table>
+<p>The draft preserves both attempts. It checks for a matching pass and selects work from the summary. When the summary identified the failure, the next action became <code>diagnose-c67-failure</code>. With a stale summary, the contradictory attempt remained in the history and had no effect. That is a reason to hold completion and reconcile the evidence.</p>
+<div class="source">Draft only · <a href="https://github.com/isomorphisms/coxswain/pull/43">isomorphisms/coxswain PR #43, “Reconcile Cat Food owner cells in Cockswain supervision”</a> · <a href="https://github.com/isomorphisms/coxswain/blob/0afe6222c3849804f9ba5748368bbcf50b0cf8ac/bin/cockswain-owner-state#L280-L307">Matching pass</a> · <a href="https://github.com/isomorphisms/coxswain/blob/0afe6222c3849804f9ba5748368bbcf50b0cf8ac/bin/cockswain-owner-state#L394-L409">Action selection</a> · <a href="https://github.com/isomorphisms/coxswain/blob/0afe6222c3849804f9ba5748368bbcf50b0cf8ac/docs/owner-records.md#L58-L78">Integration status</a> · <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/stage-verdict/src/aici_stage_verdict.c#L430-L458">Required failures</a></div>
+<p class="small">This is a defect in the draft’s handling of inconsistent input. No physical C67 failure was observed. I found no evidence that Coxswain closed a real Cat Food repair.</p>
+</section>
+<section id="other"><h2>How far the finding travels</h2>
+<h3>Some tests cannot see the relevant failure</h3>
+<p>In a disposable copy I replaced Cat Food’s entry point with a command that always exits 73. All 17 pinned ai-ci bootstrap assertions and four linkage assertions passed. An empty file failed. Cat Food’s separate entry point test caught the broken command. The static checks were doing their limited job.</p>
+<p>The same distinction matters beyond installation. In the <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/incidents/2026-10-holomorphic-generated-test-proxy/README.md#L3-L15">Holomorphic incident</a>, five broken polynomial evaluators passed a test of startup and numerical plausibility. An independent calculation caught all five. The incident’s <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/incidents/2026-10-holomorphic-generated-test-proxy/obligations.tsv#L2-L5">recorded follow-up</a> includes both Cat Food’s A1 evidence and a Coxswain test for premature completion. That is precedent for testing the whole handoff.</p>
+<div class="source"><a href="https://github.com/isomorphisms/catfood/blob/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/.github/workflows/bootstrap.yml#L37-L42">Static suite</a> · <a href="https://github.com/isomorphisms/catfood/blob/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/.github/workflows/ai-ci.yml#L38-L58">Linkage</a> · <a href="https://github.com/isomorphisms/catfood/blob/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/.github/workflows/bootstrap.yml#L122-L125">Entry point execution</a></div>
+<h3>Some useful checks run in the wrong place</h3>
+<p>ai-ci <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/.github/workflows/icu-loopback.yml#L129-L150">stages its own ICU command</a> and <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/icu/command-accept.grease#L30-L44">tests local HTTP behavior</a>. Cat Food’s <a href="https://github.com/isomorphisms/catfood/blob/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/doctor.sh#L28-L65">installed command check</a> accepted <code>/usr/bin/false</code> as ICU in the host fixture. Exercise the actual installed launcher against the local fixture. This will catch a broken installation even when the upstream command works.</p>
+<p>For bundles, ai-ci’s <a href="https://github.com/isomorphisms/ai-ci/blob/932f5303bf217b668e8debc7ca2371418b8cd37d/package-closure/README.md#L3-L20">file inventory check</a> already supports independent lists of required files. Its current profile is for regular files without symlinks. Apply it to the installer payload and run the extracted migration case as well.</p>
+<details><summary>Seven changes that could miss the bundle workflow</summary><p>I supplied nine installer inputs to ai-ci’s existing workflow path checker. The <a href="https://github.com/isomorphisms/catfood/blob/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/.github/workflows/android-device-acceptance-bundles.yml#L16-L26">pull request filter</a> covered <code>install.sh</code> and <code>check.sh</code>. It missed the seven paths below. Adding them in a temporary copy satisfied the check.</p>
+<pre>android/content.sh
+android/obligations.sh
+android/target.sh
+android/application-targets.tsv
+android/conversation-targets.tsv
+android/package-restrictions.tsv
+android/application-labels.tsv</pre>
+<p>The three observed jobs actually ran. A wider trigger would protect future edits to those paths. It cannot fix the six observed failures by itself.</p></details>
+<h3>An earlier pass can also expire</h3>
+<p>The <a href="https://github.com/isomorphisms/catfood/actions/runs/47908705384/job/146941338965">December 7 workbench job</a> really provisioned a workbench. By the December 15 review, 9 of 58 requested remote branches were absent. A fresh Tablature checkout failed until I pointed it at <code>tablature</code>. The earlier result says what worked on December 7.</p>
+<p>Cat Food’s <a href="https://github.com/isomorphisms/catfood/blob/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96/ci/workbench-run.sh#L61-L81">reuse decision</a> accepted a simulated prior success for the same validation source without resolving current external branches. Recheck live references when provisioning or claiming current readiness. A renamed branch also calls for a migration test on a pre-existing checkout.</p>
+</section>
+<section id="test"><h2>The test I would require of both projects</h2>
+<p class="lead">Start with a working installation. Break only its upgrade. See whether the two programs can carry that failure through to a verified repair without a reminder.</p>
+<ol>
+<li><strong>Cat Food supplies the case.</strong> Install a known working version. Show that the candidate installs in an empty directory and fails to upgrade the existing one. Preserve the original working tree for comparison. Exercise the shipped files in isolation.</li>
+<li><strong>ai-ci decides what the evidence covers.</strong> Name the operation, starting revision, destination package hash and target before running the test. Accept a proved clean installation. Hold an untested upgrade. Reject the observed failure. A stale success summary must leave the conflict visible.</li>
+<li><strong>Coxswain carries the exact failure forward.</strong> Restart it with an empty pull request queue and an unrelated successful build. It should still send the upgrade problem to the authorized worker once, or name the concrete dependency preventing progress. Check that the worker actually received the task.</li>
+<li><strong>Try to fool both programs.</strong> Repeat the clean install, omit the failing result, reverse the attempts and submit an unchanged success summary. None should settle the upgrade. An unrelated optional failure should leave other verified work alone.</li>
+<li><strong>Prove recovery.</strong> Repeat the original transition on the repaired version, check the installed commands, interrupt an update and verify recovery. Link the new evidence to the failure it resolves. Preserve the failed attempt. Keep any required physical-device check open until that device supplies evidence.</li>
+</ol>
+<div class="call"><p><strong>What to measure each week</strong></p><p>For each required operation that failed, record whether ai-ci detected it, whether the named repair reached a worker, and what evidence closed it. List unresolved work even when there are no open pull requests.</p></div>
+<p class="source"><a href="https://github.com/isomorphisms/ai-ci/issues/171">ai-ci #171</a> · <a href="https://github.com/isomorphisms/ai-ci/issues/181">ai-ci #181</a> · <a href="https://github.com/isomorphisms/coxswain/issues/46">Coxswain #46</a> · <a href="https://github.com/isomorphisms/coxswain/issues/32">Coxswain #32</a></p>
+<p class="small">Reviewed <a href="https://github.com/isomorphisms/catfood/tree/cfdf5c331cc108a05b6b22ae0be9dc120a0a9a96">Cat Food cfdf5c3</a>, <a href="https://github.com/isomorphisms/ai-ci/tree/932f5303bf217b668e8debc7ca2371418b8cd37d">ai-ci 932f530</a> and <a href="https://github.com/isomorphisms/coxswain/tree/f6ad9f2ff1a15676bfcc7a139e240bfedaf195fb">Coxswain f6ad9f2</a>. The draft comparison used 0afe622. This is a review of specific failure cases. The selected builds cannot establish an overall failure rate. No repositories, issues, automations or devices were changed.</p>
+</section></main></body></html>

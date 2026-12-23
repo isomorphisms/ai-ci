@@ -11,7 +11,7 @@ The watcher therefore has two asymmetric signals:
 
 - if `isomorphisms/programmers-keyboard` moves beyond the reviewed baseline,
   emit a **warning** so the phone keyboard is reviewed for possible additions;
-- if `isomorphisms/utilities-android-phone-user` moves beyond its reviewed
+- if `Ashtray-Archer/utilities-android-phone-user` moves beyond its reviewed
   baseline, emit a lower-priority **notice** so the PCB keyboard can optionally
   borrow useful ideas.
 
@@ -50,9 +50,9 @@ the normalized labels match; it does not prove the actions behave the same.
 ## Reviewed baseline
 
 `baseline.tsv` records the last pair of repository revisions reviewed as the
-starting state. Whenever the workflow runs, it deliberately checks out moving
-`main` heads, records their exact revisions, and compares them with this
-baseline.
+starting state. Whenever the workflow runs, it deliberately checks out the moving
+`programmers-keyboard` and `utilities-android-phone-user` heads. It records
+their exact revisions and compares them with this baseline.
 
 A hardware revision mismatch remains a warning until the cross-reference has
 been reviewed and the baseline is intentionally advanced. A software mismatch

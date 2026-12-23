@@ -3,13 +3,13 @@
 This observer calls the real `application_request : Text → Text` export from
 the DEX asset extracted from the signed ChordReader APK. It never supplies a
 replacement parser, spelling engine or reader implementation. The separate
-ai-ci Smali oracle has nineteen literal expectations covering written intervals,
+ai-ci Smali oracle checks 56 literal replies and five explicit refusals. Cases cover written intervals,
 intentional chromatic spellings, recursive alterations, supplementary Unicode,
 slash basses, major/minor declarations, Unicode chart offsets, fractional
 scrolling, custom fingerings and malformed-input refusal.
 
 The same unchanged oracle must reject the producer's compiled
-`Music.transpose_note` source mutation with exit93 and the exact written minor
+`Music.transpose_note` source mutation with exit 93 and the exact written minor
 second diagnostic. A nonzero process alone is insufficient. Both API29 and
 API34 run the positive and negative controls against byte-verified device files.
 Independent baksmali decoding also runs on the actual APK asset.

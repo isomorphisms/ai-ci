@@ -9,7 +9,7 @@ on:
       - video/action.yml
       - src/aici_video.c
   push:
-    branches: [main]
+    branches: [ai-ci]
 permissions:
   contents: read
 jobs:

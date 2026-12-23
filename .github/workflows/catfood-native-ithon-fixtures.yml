@@ -2,7 +2,7 @@ name: Cat Food native Ithon fixtures
 on:
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - .github/workflows/catfood-native-ithon-fixtures.yml
       - catfood-workbench/verify-ithon.grease

@@ -1,0 +1,4 @@
+- **Do not claim stronger evidence than was produced.** Source presence,
+  generation, compilation, packaging, installation, launch, semantic execution,
+  backend execution, physical-device execution, and publication are different
+  evidence levels. Claim only the strongest level actually demonstrated.

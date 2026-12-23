@@ -1,7 +1,10 @@
 name: Independent ChordReader managed ART qualification
 on:
   push:
-    branches: [qualification/chordreader-managed]
+    branches: [qualification/chordreader-managed, ai-ci]
+    paths:
+      - 'chordreader-managed/**'
+      - '.github/workflows/chordreader-managed.yml'
   pull_request:
     paths:
       - 'chordreader-managed/**'
