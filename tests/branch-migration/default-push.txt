@@ -3,8 +3,10 @@ android-producer-self-test.yml
 android-signing-self-test.yml
 catfood-native-ithon-fixtures.yml
 charcoal-vendor.yml
+chordreader-managed.yml
 english-thumb-identity-find.yml
 flower-retained-metric.yml
+flower-subpixel-independent.yml
 framebuffer-math-art.yml
 grease-plan.yml
 ick-package-replay.yml
