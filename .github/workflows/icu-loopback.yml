@@ -18,7 +18,7 @@ on:
       - 'src/workflow_source.h'
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - '.github/workflows/icu-loopback.yml'
       - 'ci/build-toolchain.tsv'

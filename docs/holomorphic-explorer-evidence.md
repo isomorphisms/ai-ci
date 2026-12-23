@@ -2,7 +2,7 @@
 
 This note gives future CI work a shared vocabulary for the whole-plane explorer without copying its mathematical derivation or making a benchmark fixture the source of truth.
 
-The canonical application contract is [`isomorphismes/analytic-continuation/docs/holomorphic-mathematical-contract.md`](https://github.com/isomorphismes/analytic-continuation/blob/main/docs/holomorphic-mathematical-contract.md). General complex/projective numerical semantics and their cross-backend corpus belong to the Idriç complex-arithmetic work. An ai-ci profile may consume those sources by immutable revision; it must not redefine them.
+The canonical application contract is [`isomorphismes/holomorphic/docs/holomorphic-mathematical-contract.md`](https://github.com/isomorphismes/holomorphic/blob/holomorphic/docs/holomorphic-mathematical-contract.md). General complex/projective numerical semantics and their cross-backend corpus belong to the Idriç complex-arithmetic work. An ai-ci profile may consume those sources by immutable revision; it must not redefine them.
 
 ## Evidence layers
 

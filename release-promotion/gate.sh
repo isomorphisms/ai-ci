@@ -15,16 +15,22 @@ property() {
     awk -v key="$2" 'index($0,key "=")==1 {n++; value=substr($0,length(key)+2)} END {if(n!=1 || value=="") exit 1; print value}' "$1" || fail PROPERTY 'missing, empty or duplicate property'
 }
 verify_run() {
-    [[ $# == 5 ]] || fail RUN 'expected run JSON, repository, source SHA, run ID and workflow path'
+    [[ $# == 5 || $# == 6 ]] || fail RUN 'expected run JSON, repository, source SHA, run ID, workflow path and optional trusted default branch'
+    # Only omission selects the legacy branch. An empty expression must fail.
+    local expected_branch=${6-main}
+    if [[ $expected_branch == HEAD || $expected_branch == -* || $expected_branch == refs/* ]] ||
+       ! git check-ref-format "refs/heads/$expected_branch"; then
+        fail BRANCH 'expected a valid short branch name from the trusted workflow'
+    fi
     json "$1"
-    jq -e --arg repo "$2" --arg source "$3" --arg id "$4" --arg path "$5" '
+    jq -e --arg repo "$2" --arg source "$3" --arg id "$4" --arg path "$5" --arg branch "$expected_branch" '
       (.repository.full_name == $repo) and (.head_repository.full_name == $repo) and
       (.head_sha == $source) and (.id|tostring) == $id and
       (.head_sha|test("^[0-9a-f]{40}$")) and ($id|test("^[1-9][0-9]*$")) and
-      .event == "push" and .head_branch == "main" and .path == $path and
+      .event == "push" and .head_branch == $branch and .path == $path and
       .status == "completed" and .conclusion == "success" and
       (.run_attempt|type == "number") and .run_attempt >= 1
-    ' "$1" >/dev/null || fail RUN 'wrong source, repository, run, workflow, event or result'
+    ' "$1" >/dev/null || fail RUN 'wrong source, repository, run, branch, workflow, event or result'
 }
 physical() {
     [[ $# == 4 ]] || fail ACCEPTANCE 'expected context, observation, signed APK and unsigned APK'
