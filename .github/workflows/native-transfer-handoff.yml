@@ -1,8 +1,10 @@
 name: Native Grease handoff checks
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
   acceptance:
     runs-on: ubuntu-24.04

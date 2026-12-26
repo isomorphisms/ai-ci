@@ -35,25 +35,15 @@ jobs:
           ref: d6e83969f82512e920fb17b44326cb54f31d015c
           path: _ithon
           persist-credentials: false
-      - name: Build the original Grease engine from pinned source
-        uses: isomorphisms/ai-ci/.github/actions/charcoal-grease-source@cddbf3daabc830d2a35901b3fa363ed45cf6c00b
-      - name: Record the native runtime used for command-byte comparison
-        run: |
-          set -eu
-          mkdir -p "$RUNNER_TEMP/grease/bin"
-          test "$(git -C "$GITHUB_WORKSPACE/grease-source" rev-parse HEAD)" = 5651cf97a1b5042f24f14112a7ade9a1518eb0bc
-          engine="$GITHUB_WORKSPACE/grease/_bin/cxx-asan/ysh"
-          test -x "$engine"
-          install -D -m755 "$engine" "$RUNNER_TEMP/grease/_bin/cxx-asan/ysh"
-          cmp "$engine" "$RUNNER_TEMP/grease/_bin/cxx-asan/ysh"
-          git -C "$GITHUB_WORKSPACE/grease-source" rev-parse HEAD > "$RUNNER_TEMP/grease-source.txt"
-          sha256sum "$RUNNER_TEMP/grease/_bin/cxx-asan/ysh" > "$RUNNER_TEMP/grease-host.sha256"
-          ln -s ../_bin/cxx-asan/ysh "$RUNNER_TEMP/grease/bin/grease"
+      - name: Build the scoped Grease runtime for command-byte comparison
+        id: grease
+        uses: ./grease-fixtures
       - name: Independently reject hidden and mutated surfaces
         env:
           PYTHONPATH: ${{ github.workspace }}/_fp/scripts:${{ github.workspace }}/validators
           ITHON_CHECK_RECEIPT: ${{ runner.temp }}/job-delivery-checked.jsonl
-        run: _ithon/ithon tests/job-delivery/check.pi "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/_fp" "$RUNNER_TEMP/job-delivery" "$GITHUB_WORKSPACE/_ithon/ithon" "$GITHUB_WORKSPACE/_kitchen" "$RUNNER_TEMP/grease/_bin/cxx-asan/ysh"
+          FIXTURE_GREASE: ${{ steps.grease.outputs.executable }}
+        run: _ithon/ithon tests/job-delivery/check.pi "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/_fp" "$RUNNER_TEMP/job-delivery" "$GITHUB_WORKSPACE/_ithon/ithon" "$GITHUB_WORKSPACE/_kitchen" "$FIXTURE_GREASE"
       - name: Retain exact checked inputs and case results
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -62,6 +52,5 @@ jobs:
           path: |
             ${{ runner.temp }}/job-delivery/
             ${{ runner.temp }}/job-delivery-checked.jsonl
-            ${{ runner.temp }}/grease-source.txt
-            ${{ runner.temp }}/grease-host.sha256
+            ${{ steps.grease.outputs.receipt }}
           if-no-files-found: error
