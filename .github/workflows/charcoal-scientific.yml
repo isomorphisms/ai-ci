@@ -2,6 +2,7 @@ name: Independent scientific charcoal controls
 on:
   pull_request:
     paths:
+      - .github/actions/charcoal-grease/action.yml
       - charcoal/observe-holomorphic.grease
       - charcoal/admit-system-mode.grease
       - .github/workflows/charcoal-scientific.yml
@@ -39,14 +40,7 @@ jobs:
           github-token: ${{ github.token }}
           path: candidate
       - run: echo '7023afebd6fb159e5d0c4aaee0e34a5b896812263d47a43e073c608246f40155  candidate/android/app/build/outputs/apk/debug/app-debug.apk' | sha256sum -c -
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          repository: dilapidated-shed/grease
-          run-id: 41253994123
-          artifact-ids: 13062637698
-          merge-multiple: true
-          github-token: ${{ github.token }}
-          path: grease
+      - uses: isomorphisms/ai-ci/.github/actions/charcoal-grease-source@cddbf3daabc830d2a35901b3fa363ed45cf6c00b
       - uses: ./.github/actions/charcoal-grease
       - run: sudo sysctl vm.mmap_rnd_bits=28
       - run: sudo apt-get update
