@@ -15,7 +15,7 @@ jobs:
   c67-delivery:
     name: Independent signed C67 delivery and artifact controls
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       ASAN_OPTIONS: detect_leaks=0
       CHARCOAL_GREASE: ${{ github.workspace }}/grease/bin/grease
@@ -32,14 +32,7 @@ jobs:
           merge-multiple: true
           github-token: ${{ github.token }}
           path: candidate
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          repository: dilapidated-shed/grease
-          run-id: 41253994123
-          artifact-ids: 13062637698
-          merge-multiple: true
-          github-token: ${{ github.token }}
-          path: grease
+      - uses: isomorphisms/ai-ci/.github/actions/charcoal-grease-source@cddbf3daabc830d2a35901b3fa363ed45cf6c00b
       - name: Stage canonical Grease launcher and unchanged host engine
         uses: ./.github/actions/charcoal-grease
       - run: sudo sysctl vm.mmap_rnd_bits=28
@@ -151,15 +144,7 @@ jobs:
           merge-multiple: true
           github-token: ${{ github.token }}
           path: candidate
-      - name: Pinned Grease runtime
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          repository: dilapidated-shed/grease
-          run-id: 41253994123
-          artifact-ids: 13062637698
-          merge-multiple: true
-          github-token: ${{ github.token }}
-          path: grease
+      - uses: isomorphisms/ai-ci/.github/actions/charcoal-grease-source@cddbf3daabc830d2a35901b3fa363ed45cf6c00b
       - name: Stage canonical Grease launcher and unchanged host engine
         uses: ./.github/actions/charcoal-grease
       - run: sudo sysctl vm.mmap_rnd_bits=28
@@ -230,14 +215,7 @@ jobs:
           persist-credentials: false
       - id: ick
         uses: isomorphisms/ai-ci/ick-host@2383379394a7af5a8808abbe2d7b159a55328a83
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          repository: dilapidated-shed/grease
-          run-id: 41253994123
-          artifact-ids: 13062637698
-          merge-multiple: true
-          github-token: ${{ github.token }}
-          path: grease
+      - uses: isomorphisms/ai-ci/.github/actions/charcoal-grease-source@cddbf3daabc830d2a35901b3fa363ed45cf6c00b
       - name: Stage canonical Grease launcher and unchanged host engine
         uses: ./.github/actions/charcoal-grease
       - run: sudo sysctl vm.mmap_rnd_bits=28
