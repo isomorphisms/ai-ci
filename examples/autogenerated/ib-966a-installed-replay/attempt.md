@@ -28,3 +28,25 @@ New independent installed results are NOT_RUN at authoring. The repaired
 compiler/consumer independent replay remains separate. Physical TAB_P10
 still lacks authenticated access and fresh identity/signer/ABI/SDK/storage/
 Shizuku observations. No physical acceptance or release decision is implied.
+
+## Historical replay on the isolated observer
+
+[PR #332, “Replay the repaired installed IB reader through genuine ChordReader SEARCH”](https://github.com/isomorphisms/ai-ci/pull/332),
+ran the same immutable `966a613a79b2a5800c209298800678bd984d4966` input at
+observer `b49e5fdb45943ee0c1acf486be30e6703fd5947e`.
+[Run 41319413689](https://github.com/isomorphisms/ai-ci/actions/runs/41319413689)
+passed all four installed jobs on API 29 and API 34. The receipt artifacts
+carry the exact observer head in their names.
+
+| API | Decoding | Genuine ChordReader SEARCH |
+| --- | --- | --- |
+| 29 | [Job](https://github.com/isomorphisms/ai-ci/actions/runs/41319413689/job/124886243748) · [Receipt](https://github.com/isomorphisms/ai-ci/actions/runs/41319413689/artifacts/13088669790) | [Job](https://github.com/isomorphisms/ai-ci/actions/runs/41319413689/job/124886244000) · [Receipt](https://github.com/isomorphisms/ai-ci/actions/runs/41319413689/artifacts/13089059299) |
+| 34 | [Job](https://github.com/isomorphisms/ai-ci/actions/runs/41319413689/job/124886244055) · [Receipt](https://github.com/isomorphisms/ai-ci/actions/runs/41319413689/artifacts/13089772601) | [Job](https://github.com/isomorphisms/ai-ci/actions/runs/41319413689/job/124886243950) · [Receipt](https://github.com/isomorphisms/ai-ci/actions/runs/41319413689/artifacts/13089134113) |
+
+These jobs bind the frozen candidate to the observed installed
+Binder, ICU, Arena, navigation, decoding, source-copy, reflow, recovery and
+authenticated caller/query assertions. Public Google results, clicked-result
+navigation and physical TAB_P10 remain outside this receipt. The maintained
+observer on [PR #331, “Qualify native IB and independently test Google result acquisition”](https://github.com/isomorphisms/ai-ci/pull/331)
+owns the stronger checks and later candidate pins. Those require their own
+current receipts.

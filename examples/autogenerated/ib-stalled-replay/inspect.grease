@@ -15,25 +15,14 @@ for run in 41376593878 41376593837 {
   }
   test "$(gh api "repos/isomorphisms/ai-ci/actions/runs/$run" --jq .head_sha)" = ecea325a32d7d922540a51d6e460349d4d9fabef
   test "$(gh api "repos/isomorphisms/ai-ci/actions/runs/$run" --jq .head_branch)" = acceptance/ib-chordreader-handoff
-  var state = $(gh api "repos/isomorphisms/ai-ci/actions/runs/$run" --jq .status)
-  if (state !== 'in_progress') {
-    printf 'run\t%s\ncancel_request\tNOT_NEEDED\nobserved_state\t%s\n' "$run" "$state" >> "$evidence/receipt.tsv"
-    continue
-  }
-  gh api "repos/isomorphisms/ai-ci/actions/runs/$run/jobs?per_page=100" \
-    --jq '.jobs[] | [.id,.name,.status,.conclusion] | @tsv' > "$evidence/$run.jobs-before.tsv"
-  awk -F '\t' -v job="$expected_job" -v name="$expected_name" '
-    $3=="in_progress" {if($1!=job || $2!=name)exit 1; seen++}
-    $3=="queued" || $3=="pending" {exit 1}
-    END {if(seen!=1)exit 1}
-  ' "$evidence/$run.jobs-before.tsv"
-  var started = $(gh api "repos/isomorphisms/ai-ci/actions/jobs/$expected_job" --jq '.steps[] | select(.status=="in_progress") | .started_at')
-  var start_seconds = $(date -u -d "$started" +%s)
-  var now_seconds = $(date -u +%s)
-  var elapsed = int(now_seconds) - int(start_seconds)
-  if (elapsed < 1200) { echo 'FAIL refusing to stop a non-stalled test step' >&2; exit 1 }
-  gh api --method POST "repos/isomorphisms/ai-ci/actions/runs/$run/cancel" > "$evidence/$run.cancel-result.txt"
-  printf 'run\t%s\nonly_active_job\t%s\nonly_active_name\t%s\nstep_elapsed_seconds\t%s\ncancel_request\tACCEPTED\ncompleted_results\tPRESERVED\n' \
-    "$run" "$expected_job" "$expected_name" "$elapsed" >> "$evidence/receipt.tsv"
+  gh api "repos/isomorphisms/ai-ci/actions/jobs/$expected_job" \
+    --jq '[.run_id,.id,.name,.status] | @tsv' > "$evidence/$run.observed.txt"
+  printf '%s\t%s\t%s\tcompleted\n' "$run" "$expected_job" "$expected_name" > "$evidence/$run.expected"
+  printf '%s\t%s\t%s\tin_progress\n' "$run" "$expected_job" "$expected_name" > "$evidence/$run.active"
+  try { cmp -s "$evidence/$run.expected" "$evidence/$run.active" }
+  if (_error.code !== 1) { echo 'FAIL active job matched a completed attempt' >&2; exit 1 }
+  cmp "$evidence/$run.expected" "$evidence/$run.observed.txt"
+  printf 'run\t%s\njob\t%s\nobserved_state\tcompleted\ncancel_request\tNOT_NEEDED\nproduct_acceptance\tNOT_GRANTED\n' \
+    "$run" "$expected_job" >> "$evidence/receipt.tsv"
 }
 cat "$evidence/receipt.tsv"

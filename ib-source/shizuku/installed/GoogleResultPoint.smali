@@ -7,7 +7,11 @@
 .field public y:F
 .field public problem:Ljava/lang/String;
 .field public target:Ljava/lang/String;
+.field public excluded:Ljava/lang/String;
 .field private bestOffset:I
+.field private positioned:Z
+.field private settleUntil:J
+.field private originalDisplay:Ljava/lang/String;
 
 .method public constructor <init>(Landroid/app/Activity;)V
     .registers 3
@@ -16,6 +20,27 @@
     const/4 v0, -0x1
     iput v0, p0, Lacceptance/shizuku/GoogleResultPoint;->bestOffset:I
     return-void
+.end method
+
+.method private static stopParentScroll(Landroid/widget/TextView;)Z
+    .registers 4
+    invoke-virtual {p0}, Landroid/view/View;->getParent()Landroid/view/ViewParent;
+    move-result-object v0
+    instance-of v1, v0, Landroid/widget/ScrollView;
+    if-eqz v1, :unsupported
+    check-cast v0, Landroid/widget/ScrollView;
+    invoke-virtual {v0}, Landroid/view/View;->getScrollX()I
+    move-result v1
+    invoke-virtual {v0}, Landroid/view/View;->getScrollY()I
+    move-result v2
+    # Two same-clock public calls abort a residual zero-distance scroller.
+    invoke-virtual {v0, v1, v2}, Landroid/widget/ScrollView;->smoothScrollTo(II)V
+    invoke-virtual {v0, v1, v2}, Landroid/widget/ScrollView;->smoothScrollTo(II)V
+    const/4 v0, 0x1
+    return v0
+  :unsupported
+    const/4 v0, 0x0
+    return v0
 .end method
 
 
@@ -171,6 +196,19 @@
     invoke-static {v6}, Lacceptance/shizuku/GoogleResultPoint;->destination(Ljava/lang/String;)Ljava/lang/String;
     move-result-object v7
     if-eqz v7, :advance
+    iget-object v8, p0, Lacceptance/shizuku/GoogleResultPoint;->excluded:Ljava/lang/String;
+    if-eqz v8, :eligible_target
+    new-instance v9, Ljava/lang/StringBuilder;
+    const-string v10, "\n"
+    invoke-direct {v9, v10}, Ljava/lang/StringBuilder;-><init>(Ljava/lang/String;)V
+    invoke-virtual {v9, v6}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {v9, v10}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    invoke-virtual {v9}, Ljava/lang/StringBuilder;->toString()Ljava/lang/String;
+    move-result-object v9
+    invoke-virtual {v8, v9}, Ljava/lang/String;->contains(Ljava/lang/CharSequence;)Z
+    move-result v8
+    if-nez v8, :advance
+  :eligible_target
     const/4 v5, 0
     aget-object v8, v4, v5
     invoke-static {v8}, Ljava/lang/Integer;->parseInt(Ljava/lang/String;)I
@@ -227,10 +265,40 @@
     move-result-object v1
     invoke-interface {v1}, Ljava/lang/CharSequence;->toString()Ljava/lang/String;
     move-result-object v1
+    iget-object v11, p0, Lacceptance/shizuku/GoogleResultPoint;->originalDisplay:Ljava/lang/String;
+    if-nez v11, :same_source
+    iput-object v1, p0, Lacceptance/shizuku/GoogleResultPoint;->originalDisplay:Ljava/lang/String;
+    goto :source_ready
+  :same_source
+    invoke-virtual {v11, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
+    move-result v11
+    if-eqz v11, :changed_source
+  :source_ready
+    const/4 v11, -0x1
+    iput v11, p0, Lacceptance/shizuku/GoogleResultPoint;->bestOffset:I
     invoke-direct {p0, v0, v1}, Lacceptance/shizuku/GoogleResultPoint;->findOffset(Landroid/widget/TextView;Ljava/lang/String;)I
     move-result v2
     if-ltz v2, :failed
+    iget-boolean v11, p0, Lacceptance/shizuku/GoogleResultPoint;->positioned:Z
+    if-nez v11, :positioned
     invoke-virtual {v0, v2}, Landroid/widget/TextView;->bringPointIntoView(I)Z
+    const/4 v11, 0x1
+    iput-boolean v11, p0, Lacceptance/shizuku/GoogleResultPoint;->positioned:Z
+    invoke-static {}, Landroid/os/SystemClock;->uptimeMillis()J
+    move-result-wide v6
+    const-wide/16 v8, 0x1f4
+    add-long/2addr v6, v8
+    iput-wide v6, p0, Lacceptance/shizuku/GoogleResultPoint;->settleUntil:J
+    goto :failed
+  :positioned
+    invoke-static {}, Landroid/os/SystemClock;->uptimeMillis()J
+    move-result-wide v6
+    iget-wide v8, p0, Lacceptance/shizuku/GoogleResultPoint;->settleUntil:J
+    cmp-long v10, v6, v8
+    if-ltz v10, :failed
+    invoke-static {v0}, Lacceptance/shizuku/GoogleResultPoint;->stopParentScroll(Landroid/widget/TextView;)Z
+    move-result v7
+    if-eqz v7, :failed
     invoke-virtual {v0}, Landroid/widget/TextView;->getLayout()Landroid/text/Layout;
     move-result-object v1
     if-eqz v1, :failed
@@ -258,6 +326,10 @@
     sub-int/2addr v6, v7
     add-int/2addr v4, v6
     int-to-float v4, v4
+    # Independent SDK inverse hit-test must identify the chosen display point.
+    invoke-virtual {v0, v5, v4}, Landroid/widget/TextView;->getOffsetForPosition(FF)I
+    move-result v7
+    if-ne v7, v2, :failed
     const/4 v6, 0x2
     new-array v6, v6, [I
     invoke-virtual {v0, v6}, Landroid/view/View;->getLocationOnScreen([I)V
@@ -284,6 +356,12 @@
     if-eqz v7, :failed
     iput v5, p0, Lacceptance/shizuku/GoogleResultPoint;->x:F
     iput v4, p0, Lacceptance/shizuku/GoogleResultPoint;->y:F
+    const/4 v11, 0x0
+    iput-object v11, p0, Lacceptance/shizuku/GoogleResultPoint;->problem:Ljava/lang/String;
+    return-void
+  :changed_source
+    const-string v0, "FAIL Google source changed while settling the actual touch viewport"
+    iput-object v0, p0, Lacceptance/shizuku/GoogleResultPoint;->problem:Ljava/lang/String;
     return-void
   :failed
     const-string v0, "FAIL Google response has no visible public result link"

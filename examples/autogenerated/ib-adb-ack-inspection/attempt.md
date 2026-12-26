@@ -14,4 +14,8 @@ failed observer did not reach. No missing acknowledgement is fabricated.
 Type sketch: immutable archive identity -> bounded original process result and
 stdout bytes -> diagnosis. This is evidence gathering, not reader, Binder or
 physical acceptance. The runtime must still require a bounded reconnect and the
-actual shell UID2000 before source validation. Results are pending.
+actual shell UID2000 before source validation.
+
+[The archive check](https://github.com/isomorphisms/ai-ci/actions/runs/41375984193)
+found zero bytes in both acknowledgement files and exit status 0 for unroot.
+The archive contains no observation of the subsequent UID.

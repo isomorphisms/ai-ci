@@ -17,4 +17,8 @@ byte and decoded-text equality first. All other decoded classes must then match.
 The result is forensic input diagnosis only. It cannot qualify compiler repairs,
 a working reader, an APK reproduction, ART or physical TAB_P10 behavior. The IB
 build must repeat the same command name in fresh directories and retain its real
-byte comparator. Results are pending.
+byte comparator.
+
+[The independent decode](https://github.com/isomorphisms/ai-ci/actions/runs/41370605552)
+found one differing string constant, `icu-worker` versus `icu-worker-repeat`.
+All other decoded classes matched. The original DEX files still differ.
