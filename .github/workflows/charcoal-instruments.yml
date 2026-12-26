@@ -100,7 +100,7 @@ jobs:
           - api: 29
             target: default
             profile: ambient
-            repository: isomorphisms/ambient-light
+            repository: Ashtray-Archer/ambient-light
             producer: 41951906524
             artifact: 13382326987
             apk: ambient-light-x86_64.apk
@@ -110,7 +110,7 @@ jobs:
           - api: 34
             target: google_apis
             profile: ambient
-            repository: isomorphisms/ambient-light
+            repository: Ashtray-Archer/ambient-light
             producer: 41951906524
             artifact: 13382326987
             apk: ambient-light-x86_64.apk
@@ -120,7 +120,7 @@ jobs:
           - api: 29
             target: default
             profile: proximity
-            repository: isomorphisms/Android-proximity-sensor
+            repository: Ashtray-Archer/Android-proximity-sensor
             producer: 41959502810
             artifact: 13384706447
             apk: distribution/proximity-x86_64.apk
@@ -130,7 +130,7 @@ jobs:
           - api: 34
             target: google_apis
             profile: proximity
-            repository: isomorphisms/Android-proximity-sensor
+            repository: Ashtray-Archer/Android-proximity-sensor
             producer: 41959502810
             artifact: 13384706447
             apk: distribution/proximity-x86_64.apk
