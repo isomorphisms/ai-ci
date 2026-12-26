@@ -1167,7 +1167,7 @@
     invoke-direct {v1, v0}, Lacceptance/shizuku/ReaderAddressSnapshot;-><init>(Landroid/app/Activity;)V
     invoke-virtual {p0, v1}, Landroid/app/Instrumentation;->runOnMainSync(Ljava/lang/Runnable;)V
     iget-object v0, v1, Lacceptance/shizuku/ReaderAddressSnapshot;->address:Ljava/lang/String;
-    const-string v1, "open source guitar chord transposition chords"
+    const-string v1, "Auld Lang Syne chords"
     invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
     move-result v0
     if-eqz v0, :failed
@@ -1182,8 +1182,8 @@
 
 .method private browserGoogleTransaction()V
     .registers 3
-    const-string v0, "open source guitar chord transposition"
-    const-string v1, "https://google.com/search?q=open+source+guitar+chord+transposition+chords"
+    const-string v0, "Auld Lang Syne"
+    const-string v1, "https://google.com/search?q=Auld+Lang+Syne+chords"
     invoke-direct {p0, v0, v1}, Lacceptance/shizuku/CapabilityInstrumentation;->chordSearchHandoffFor(Ljava/lang/String;Ljava/lang/String;)V
     invoke-direct {p0}, Lacceptance/shizuku/CapabilityInstrumentation;->clickGoogleResult()V
     invoke-direct {p0}, Lacceptance/shizuku/CapabilityInstrumentation;->historyBack()V
