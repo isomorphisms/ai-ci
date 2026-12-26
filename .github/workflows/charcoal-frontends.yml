@@ -62,14 +62,7 @@ jobs:
           github-token: ${{ github.token }}
           path: candidate/wifi-analyzer
       - run: echo '0f330e1f6dd313f892e30ac6f216fb8ba25b2f4390676b13dfaef2a0909dab1c  candidate/wifi-analyzer/app-debug.apk' | sha256sum -c -
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          repository: dilapidated-shed/grease
-          run-id: 41253994123
-          artifact-ids: 13062637698
-          merge-multiple: true
-          github-token: ${{ github.token }}
-          path: grease
+      - uses: isomorphisms/ai-ci/.github/actions/charcoal-grease-source@cddbf3daabc830d2a35901b3fa363ed45cf6c00b
       - uses: ./.github/actions/charcoal-grease
       - run: sudo sysctl vm.mmap_rnd_bits=28
       - run: '"$CHARCOAL_GREASE" charcoal/qualify-activity-match.grease "$GITHUB_WORKSPACE" "$RUNNER_TEMP/charcoal-activity-match"'
