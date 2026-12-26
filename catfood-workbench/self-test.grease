@@ -1,0 +1,61 @@
+# The caller supplies a trusted Grease verifier runtime and a known-good command.
+set -eu -o pipefail
+
+if (len(ARGV) !== 3) {
+  write -- 'usage: grease self-test.grease ABSOLUTE_VERIFIER_RUNTIME ABSOLUTE_VERIFY_SCRIPT ABSOLUTE_GOOD_COMMAND' >&2
+  exit 2
+}
+var runtime = ARGV[0]
+var verify = ARGV[1]
+var good = ARGV[2]
+var scratch = $(mktemp -d)
+trap --add EXIT { rm -rf -- "$scratch" }
+
+proc digest(path) {
+  sha256sum < "$path" | cut -d ' ' -f 1
+}
+
+proc refuse(name, command_path, expected_hash, diagnostic) {
+  try {
+    "$runtime" "$verify" "$command_path" "$expected_hash" "$scratch/$name evidence" \
+      > "$scratch/$name.stdout" 2> "$scratch/$name.stderr"
+  }
+  test "$[_error.code]" -eq 1
+  grep -Fq -- "$diagnostic" "$scratch/$name.stderr"
+  if grep -Fq 'WORKBENCH-GREASE-FIXTURE' "$scratch/$name.stdout" { exit 1 }
+  printf 'PASS\trefused\t%s\t%s\n' "$name" "$diagnostic"
+}
+
+mkdir "$scratch/poison"
+printf '#!/bin/sh\nexit 91\n' > "$scratch/poison/grease"
+chmod 700 "$scratch/poison/grease"
+setglobal ENV.PATH = "$scratch/poison:$[ENV.PATH]"
+var good_hash = $(digest "$good")
+"$runtime" "$verify" "$good" "$good_hash" "$scratch/good evidence"
+printf '7\n' | cmp - "$scratch/good evidence/explicit-exit/exit"
+printf 'result\n' | cmp - "$scratch/good evidence/explicit-exit/stdout"
+printf 'diagnostic\n' | cmp - "$scratch/good evidence/explicit-exit/stderr"
+var relocated = scratch ++ r'/relocated \ Grease'
+cp -- "$good" "$relocated"
+"$runtime" "$verify" "$relocated" "$good_hash" "$scratch/relocated evidence"
+cmp "$scratch/good evidence/explicit-exit/stdout" "$scratch/relocated evidence/explicit-exit/stdout"
+cmp "$scratch/good evidence/explicit-exit/stderr" "$scratch/relocated evidence/explicit-exit/stderr"
+cmp "$scratch/good evidence/explicit-exit/exit" "$scratch/relocated evidence/explicit-exit/exit"
+
+# Fixed executable specimens establish the exact false result each check rejects.
+printf '#!/bin/sh\nprintf "42\\n"\n' > "$scratch/echoer"
+printf '#!/bin/sh\nprintf "42\\n"\nexit 7\n' > "$scratch/late-failure"
+printf '#!/bin/sh\nprintf "42\\n"\nprintf "wrong stream\\n" >&2\n' > "$scratch/extra-stderr"
+chmod 700 "$scratch/echoer" "$scratch/late-failure" "$scratch/extra-stderr"
+
+refuse echoer "$scratch/echoer" "$(digest "$scratch/echoer")" 'arithmetic-56 returned different stdout bytes'
+printf '0\n' | cmp - "$scratch/echoer evidence/arithmetic-42/exit"
+refuse late-failure "$scratch/late-failure" "$(digest "$scratch/late-failure")" 'arithmetic-42 returned 7, expected 0'
+printf '42\n' | cmp - "$scratch/late-failure evidence/arithmetic-42/stdout"
+printf '7\n' | cmp - "$scratch/late-failure evidence/arithmetic-42/exit"
+refuse extra-stderr "$scratch/extra-stderr" "$(digest "$scratch/extra-stderr")" 'arithmetic-42 returned different stderr bytes'
+refuse wrong-identity "$good" "$(digest "$scratch/echoer")" 'executable bytes differ'
+test ! -e "$scratch/wrong-identity evidence"
+refuse good "$good" "$good_hash" 'could not create a fresh evidence directory'
+
+write -- 'PASS Cat Food Grease fixture controls'

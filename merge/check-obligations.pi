@@ -1,0 +1,13 @@
+"""Check the exact push, PR head or separately checked out PR preview."""
+from builtins import ValueError, SystemExit, list
+import sys
+import obligations
+
+argv ∈ list[str] ← list(sys.argv)
+arguments ∈ list[str] ← argv[1:]
+if len(arguments) != 2 and len(arguments) != 4:
+    raise SystemExit("usage: check-obligations.pi REPOSITORY COMMIT [PREVIEW_BASE PREVIEW_HEAD]")
+try:
+    obligations.check(arguments[0], arguments[1], arguments[2:])
+except ValueError as failure:
+    raise SystemExit("FAIL " + str(failure))

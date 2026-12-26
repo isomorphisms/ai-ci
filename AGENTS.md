@@ -10,9 +10,41 @@ For the repository-design rationale behind small agent entry points, progressive
 disclosure, mechanical constraints, and agent-legible evidence, see
 [`docs/harness-engineering.md`](docs/harness-engineering.md).
 
+## Public READMEs
+
+Write the opening for someone who has just found the project. Say what they can do or learn. Show a real example when it helps. For an app this might be an interaction recording. For a command it might be the input and its output. Keep the author's concrete wording and prominent credit for the work the project builds on. Before rewriting an introduction, read its recent human edits; preserve deliberate additions and deletions.
+
+When shortening the front page, move useful material into a linked companion README or an existing guide. Keep credits with the material they explain. Follow the new links and check that the examples and commands still make sense from their new location. A feature or CI change belongs on the front page when it changes what a newcomer can understand, try or obtain. Verify claims about what ships against the public branch and the actual release assets.
+
 ## Human-found test flaws
 
 - **Treat a human-found bad test as a generator bug until shown otherwise.** Repair the concrete test, then search for the semantic defect class across repositories and investigate the upstream reasoning mechanism, prompt, helper, fixture, oracle, schema, wrapper, or precedent that made the bad test seem valid. Prefer repairing the earliest reusable cause that can be changed safely. Before broad causal changes, establish landmarks such as exact revisions, known-good controls, known-bad mutants, independent semantic outputs, consumer inventories, and executed-case provenance; rerun them afterward and investigate every unexpected movement. Preserve the original defect and corrected form as regression evidence. See issue #183.
+
+## Establish repository state before changing anything
+
+Do not edit, build, pull, rebase, create files, create branches, or run repair
+commands until the current repository state has been established.
+
+Before acting, verify at minimum:
+
+- repository and remote;
+- current branch;
+- exact HEAD;
+- upstream/base relationship;
+- dirty or untracked files;
+- existing worktrees;
+- whether the named file, directory, branch, or artifact already exists;
+- when working on a PR, its exact current head and base.
+
+Do not assume repository state from an earlier message, an earlier command,
+another clone, or another agent's report.
+
+If the observed state conflicts with the task's assumptions, reconcile the
+discrepancy before continuing. Do not stack additional commands on top of an
+unresolved checkout, pull, merge, path, or branch failure.
+
+A failed state-changing command invalidates later steps that depended on it.
+Re-establish the actual state before proceeding.
 
 ## Recurrent agent anti-patterns
 
@@ -290,7 +322,7 @@ intent and the current owner before adding another index or coordination layer.
 
 - **Preserve Android update identity for every first-party installable APK.**
   Every maintained Android project that produces an APK for the human's devices
-  must keep a stable application/package ID, a persistent test signing
+  must keep a stable application/package ID, an authorized release signing
   certificate for that package, and a monotonically nondecreasing
   `versionCode`. This applies to all current and future phone/tablet utilities
   and apps, not only one repository. Do not generate or substitute a fresh
@@ -298,10 +330,12 @@ intent and the current owner before adding another index or coordination layer.
   rebuild. Install/deploy scripts must try replacement installation and must not
   silently uninstall the existing package to get around a signer or downgrade
   failure. Acceptance must exercise replacement installation without uninstalling
-  the prior build. Keep public/test signing separate from production or store
-  signing. Any intentional package-name or signer migration is a distinct
-  migration task and must be explicit because it can require a one-time
-  uninstall or supported key-rotation path.
+  the prior build. User delivery, including previews and prereleases, requires
+  checking the finished APK against the central release signer registry and
+  matching the delivered bytes to the resulting digest. Test signers are
+  confined to internal qualification. Any intentional package-name or signer
+  change is a distinct migration task and must be explicit because it can require
+  a one-time uninstall or supported key-rotation path.
 
 - **Keep target detection separate from target acceptance.** Detecting `phone`,
   `tablet`, `x86_64`, or another target selects the path to run; it is not proof

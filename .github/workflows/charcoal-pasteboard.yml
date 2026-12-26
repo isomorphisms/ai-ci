@@ -1,0 +1,170 @@
+name: Independent charcoal native launch
+on:
+  pull_request:
+    paths:
+      - charcoal/observe-pasteboard.grease
+      - charcoal/observe-instrument.grease
+      - charcoal/qualify-activity-match.grease
+      - charcoal/qualify-mode-parser.grease
+      - charcoal/qualify-system-mode.grease
+      - charcoal/self-test.grease
+      - charcoal/admit-system-mode.grease
+      - charcoal/system-mode.grease
+      - charcoal/activity-match.grease
+      - source-integrity/run.sh
+      - .github/actions/android-observer-grease/action.yml
+      - charcoal/check-frame.grease
+      - .github/workflows/charcoal-pasteboard.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 29
+            target: default
+          - api: 34
+            target: google_apis
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/android-observer-grease
+      - run: sudo apt-get update
+      - run: sudo apt-get install --no-install-recommends -y ripgrep ffmpeg
+      - name: Check both launch scripts and exercise observer controls
+        run: >
+          sh source-integrity/run.sh "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD"
+          "$RUNNER_TEMP/controls-source" -- "$GREASE" charcoal/qualify-mode-parser.grease
+          "$RUNNER_TEMP/controls" "$GREASE"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools
+      - run: sudo chmod 666 /dev/kvm
+      - name: Observe day, night and restored day on Android without an APK
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          emulator-options: -no-window -no-audio -no-snapshot -no-boot-anim -memory 2048 -gpu swiftshader_indirect
+          disable-animations: true
+          script: >
+            sh "$GITHUB_WORKSPACE/source-integrity/run.sh" "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD"
+            "$RUNNER_TEMP/admission-source" -- "$GREASE" charcoal/qualify-system-mode.grease
+            "$ANDROID_HOME/platform-tools/adb" emulator-5554 "${{ matrix.api }}" "$GREASE" "$RUNNER_TEMP/admission"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: charcoal-admission-API${{ matrix.api }}-${{ env.EXPECTED_HEAD }}
+          path: |
+            ${{ runner.temp }}/android-observer-grease
+            ${{ runner.temp }}/controls-source
+            ${{ runner.temp }}/controls
+            ${{ runner.temp }}/admission-source
+            ${{ runner.temp }}/admission
+          if-no-files-found: error
+  canvas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 29
+            target: default
+            profile: pasteboard
+            repository: Ashtray-Archer/utilities-android-phone-user
+            producer: 41946125428
+            artifact: 13378759643
+            apk: pasteboard-x86_64.apk
+            sha256: 6c418d259ef08e4682da7e15090f35d29fcc8323ac39f346c1e7db289273c313
+          - api: 34
+            target: google_apis
+            profile: pasteboard
+            repository: Ashtray-Archer/utilities-android-phone-user
+            producer: 41946125428
+            artifact: 13378759643
+            apk: pasteboard-x86_64.apk
+            sha256: 6c418d259ef08e4682da7e15090f35d29fcc8323ac39f346c1e7db289273c313
+          - api: 29
+            target: default
+            profile: chord
+            repository: dilapidated-shed/tablature
+            producer: 41950607269
+            artifact: 13382136270
+            apk: android/chordreader-x86_64.apk
+            sha256: 73a56704f96fe967c623d2d73d0b5199b668ab5037ff2063328a8505d6205eb1
+          - api: 34
+            target: google_apis
+            profile: chord
+            repository: dilapidated-shed/tablature
+            producer: 41950607269
+            artifact: 13382136270
+            apk: android/chordreader-x86_64.apk
+            sha256: 73a56704f96fe967c623d2d73d0b5199b668ab5037ff2063328a8505d6205eb1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          repository: ${{ matrix.repository }}
+          run-id: ${{ matrix.producer }}
+          artifact-ids: ${{ matrix.artifact }}
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          path: candidate
+      - run: echo '${{ matrix.sha256 }}  candidate/${{ matrix.apk }}' | sha256sum -c -
+      - uses: ./.github/actions/android-observer-grease
+      - run: sudo apt-get update
+      - run: sudo apt-get install --no-install-recommends -y ripgrep ffmpeg
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'build-tools;36.0.0 platforms;android-36'
+      - run: sudo chmod 666 /dev/kvm
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          emulator-options: -no-window -no-audio -no-snapshot -no-boot-anim -memory 2048 -gpu swiftshader_indirect
+          disable-animations: true
+          script: >
+            sh "$GITHUB_WORKSPACE/source-integrity/run.sh" "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD"
+            "$RUNNER_TEMP/observer-source" -- "$GREASE" charcoal/observe-pasteboard.grease
+            "$ANDROID_HOME/platform-tools/adb" emulator-5554 "$ANDROID_HOME"
+            "$GITHUB_WORKSPACE/candidate/${{ matrix.apk }}" "$GREASE"
+            "$RUNNER_TEMP/charcoal-native" "${{ matrix.api }}" "${{ matrix.profile }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: charcoal-${{ matrix.profile }}-API${{ matrix.api }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/charcoal-native
+            ${{ runner.temp }}/observer-source
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: charcoal-runtime-${{ matrix.profile }}-API${{ matrix.api }}-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/android-observer-grease/
+          if-no-files-found: error

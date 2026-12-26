@@ -48,18 +48,44 @@ be mechanically rewritten.
 
 `source-owners-v1.tsv` defines the GitHub owner namespaces included in
 mechanical discovery. `discover-source-files.sh` enumerates every non-empty
-repository in those namespaces, walks each current default-branch tree, and
-emits every `*.idric` path. It fails closed if a recursive tree is truncated.
+repository in those namespaces, resolves its default branch to a commit and
+root tree, and emits every `*.idric` blob from that exact tree. It rejects
+an unresolved commit, a mismatched tree, a truncated tree, and duplicate
+observations.
 
 `check-source-inventory.sh` compares that discovered repository/ref/path set
 with the canonical inventory. A new source file, a deleted or moved source file,
 or a default-branch/ref change makes the check fail until the inventory is
-deliberately reconciled. Its positive and adversarial cases are exercised by
-`tests/source-inventory-check.sh`.
+deliberately reconciled.
 
 The `Idriç source inventory` workflow runs this check for relevant ai-ci
-changes and once per day. Cross-repository changes therefore cannot silently
-leave the canonical list stale indefinitely.
+changes and once per day. The workflow retains the discovered paths, the
+comparison result and two pinning receipts.
+
+- `idric-source-snapshot.tsv` records each repository and default ref, its
+  exact commit and tree, and the UTC observation time. It binds the count and
+  SHA-256 of the sorted, newline-terminated path list for each repository.
+- `idric-classified-sources.tsv` binds each discovered source path to its
+  inventory policy and role, exact commit and tree, and observation time. The
+  comparison requires every path to agree with the recorded tree's path digest.
+
+Replay the retained snapshot with a GitHub credential that can read its
+repositories. Use the `source-inventory-v1.tsv` from the workflow checkout
+when reproducing its classification result.
+
+```sh
+sh idric/discover-source-files.sh --replay idric-source-snapshot.tsv replayed-sources.tsv
+cmp idric-discovered-sources.tsv replayed-sources.tsv
+sh idric/check-source-inventory.sh idric/source-inventory-v1.tsv replayed-sources.tsv \
+  replayed-inventory.tsv idric-source-snapshot.tsv replayed-classifications.tsv
+cmp idric-source-inventory.receipt.tsv replayed-inventory.tsv
+cmp idric-classified-sources.tsv replayed-classifications.tsv
+```
+
+Replay fetches the archived commit and tree IDs, verifies their relationship
+and the exact path digest, and preserves the original observation times.
+`tests/source-inventory-check.sh` and `tests/source-snapshot-check.sh` exercise
+the checks, including replay after a default branch moves.
 
 The source inventory is intentionally distinct from `current-heads-v1.tsv`:
 dependency-head selection and source migration are different questions.

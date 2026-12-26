@@ -26,6 +26,7 @@ tsv_value() {
 
 verify_merged_commit() {
     local repository=$1 commit=$2 label=$3
+    local branch=${repository##*/}
     [[ "$commit" =~ ^[0-9a-f]{40}$ ]] ||
         fail "$label must be pinned by full commit SHA: $commit"
 
@@ -33,12 +34,31 @@ verify_merged_commit() {
     work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/aici-authority.XXXXXX")
     git -C "$work" init -q
     git -C "$work" remote add origin "https://github.com/$repository.git"
-    git -C "$work" fetch -q --filter=blob:none --no-tags origin         main:refs/remotes/origin/main
-    git -C "$work" fetch -q --filter=blob:none --no-tags origin         "$commit":refs/aici/candidate
-    if ! git -C "$work" merge-base --is-ancestor         refs/aici/candidate refs/remotes/origin/main
+
+    if [[ -n ${AICI_GITHUB_TOKEN:-} ]]; then
+        local basic_auth
+        basic_auth=$(printf 'x-access-token:%s' "$AICI_GITHUB_TOKEN" | base64 | tr -d '\n')
+        git -C "$work" config http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $basic_auth"
+    fi
+
+    if ! git -C "$work" fetch -q --filter=blob:none --no-tags origin \
+        "refs/heads/$branch:refs/remotes/origin/$branch"
     then
         rm -rf "$work"
-        fail "$label commit is not merged into $repository main: $commit"
+        fail "$label history is unavailable for $repository@$branch"
+    fi
+    if ! git -C "$work" fetch -q --filter=blob:none --no-tags origin \
+        "$commit":refs/aici/candidate
+    then
+        rm -rf "$work"
+        fail "$label commit history is unavailable for $repository: $commit"
+    fi
+    if ! git -C "$work" merge-base --is-ancestor \
+        refs/aici/candidate "refs/remotes/origin/$branch"
+    then
+        rm -rf "$work"
+        fail "$label commit is not merged into $repository@$branch: $commit"
     fi
     rm -rf "$work"
 }
