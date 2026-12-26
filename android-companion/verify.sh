@@ -49,11 +49,11 @@ trap 'rm -rf "$tmp"' EXIT
 sh "$catfood/catfood" plan-android-build "$contract" "$requested" "$source_sha" > "$tmp/replay.tsv"
 cmp "$plan" "$tmp/replay.tsv" || fail 'Cat Food plan is not canonical for inputs'
 # An unmerged Cat Food PR can be exercised as a candidate but cannot issue
-# production-valid artifact receipts. Fetch main rather than trusting a local ref.
-git -C "$catfood" fetch --quiet --no-tags origin main:refs/remotes/origin/main ||
-    fail 'cannot validate Cat Food main authority'
-git -C "$catfood" merge-base --is-ancestor "$catfood_sha" refs/remotes/origin/main ||
-    fail 'Cat Food policy revision is not approved main history'
+# production-valid artifact receipts. Fetch the catfood branch rather than trusting a local ref.
+git -C "$catfood" fetch --quiet --no-tags origin refs/heads/catfood:refs/remotes/origin/catfood ||
+    fail 'cannot validate Cat Food branch authority'
+git -C "$catfood" merge-base --is-ancestor "$catfood_sha" refs/remotes/origin/catfood ||
+    fail 'Cat Food policy revision is not approved catfood history'
 
 awk -F '\t' '
     NR==1 {if($0!="target\tapk") exit 2; next}

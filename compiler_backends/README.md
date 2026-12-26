@@ -15,8 +15,8 @@ acceptance remains with the implementation and receipt owners named there.
 The historical matrix reads:
 
 - `dilapidated-shed/idric-arm-thumb` at the closed PR #1 head;
-- `dilapidated-shed/idris-arm-backend` on `main`;
-- `dilapidated-shed/idris-shader-backend` on `main`, where merged PR #11
+- `fuego-ironworks/idris-arm-backend` on `idris-arm-backend`;
+- `fuego-ironworks/idris-shader-backend` on `idris-shader-backend`, where merged PR #11
   provides executable whole-shader F16/F32 selection;
 - `isomorphismes/algebraic-variety-explorer-mobile` on
   the closed PR #12 head, the former `dogfood/idris-shader-f16` experiment.
@@ -33,7 +33,7 @@ still-open mixed-width IR, explicit conversion, source-level F16, and real
 PowerVR framebuffer milestones independently.
 
 `fp16_consumers.tsv` observes the Algebraic Variety Explorer dogfood gate. That
-consumer follows the merged shader backend on `main`, records
+consumer follows the merged shader backend on `idris-shader-backend`, records
 the exact SHA resolved for each run, and compiles the bounded Surfer root-search
 path as both F16 and F32, validates the generated GLSL, and rejects F64. Those
 rows prove that the downstream test surface exists; the consumer's own CI run

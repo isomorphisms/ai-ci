@@ -69,7 +69,13 @@ jobs:
             sha256sum "$observed" "$expected"
             wc -c "$observed" "$expected"
             printf 'Independent comparator byte differences (do not alter acceptance):\n'
-            cmp -l "$observed" "$expected" || true
+            if cmp -l "$observed" "$expected"; then
+              printf 'Prefixes match.\n'
+            else
+              status=$?
+              test "$status" -eq 1 || exit "$status"
+              printf 'Prefixes differ.\n'
+            fi
             printf 'Expected prefix escaped-byte record:\n'
             od -An -c "$expected"
             printf 'Observed prefix escaped-byte record:\n'

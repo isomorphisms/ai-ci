@@ -1,0 +1,70 @@
+# Behavioral acceptance for an already admitted Grease executable.
+set -eu -o pipefail
+
+proc reject(code, detail) {
+  printf 'FAIL\t%s\t%s\n' "$code" "$detail" >&2
+  exit 1
+}
+
+if (len(ARGV) !== 3) {
+  write -- 'usage: grease verify-grease.grease ABSOLUTE_COMMAND EXPECTED_SHA256 ABSOLUTE_NEW_EVIDENCE_DIR' >&2
+  exit 2
+}
+var command_path = ARGV[0]
+var expected_digest = ARGV[1]
+var evidence = ARGV[2]
+case "$command_path" in
+  /*) ;;
+  *) reject WORKBENCH-GREASE-COMMAND 'expected an absolute executable path' ;;
+esac
+case "$evidence" in
+  /*) ;;
+  *) reject WORKBENCH-GREASE-EVIDENCE 'expected an absolute evidence directory' ;;
+esac
+if ! test -f "$command_path" || ! test -x "$command_path" {
+  reject WORKBENCH-GREASE-COMMAND 'admitted executable is missing or cannot be executed'
+}
+
+proc require_identity() {
+  var actual = $(sha256sum < "$command_path" | cut -d ' ' -f 1)
+  if (actual !== expected_digest) {
+    reject WORKBENCH-GREASE-IDENTITY 'executable bytes differ from the admitted SHA-256'
+  }
+}
+
+proc verify_case(name, program, expected_stdout, expected_stderr, expected_status) {
+  var case_dir = "$evidence/$name"
+  mkdir "$case_dir"
+  cd "$case_dir"
+  printf '%s' "$program" > input.grease
+  try {
+    /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C "$command_path" input.grease > stdout 2> stderr
+  }
+  var status = _error.code
+  printf '%d\n' "$status" > exit
+  printf '%s' "$expected_stdout" > expected.stdout
+  printf '%s' "$expected_stderr" > expected.stderr
+
+  if ! test "$status" -eq "$expected_status" {
+    reject WORKBENCH-GREASE-EXIT "$name returned $status, expected $expected_status"
+  }
+  if ! cmp -s expected.stdout stdout {
+    reject WORKBENCH-GREASE-STDOUT "$name returned different stdout bytes"
+  }
+  if ! cmp -s expected.stderr stderr {
+    reject WORKBENCH-GREASE-STDERR "$name returned different stderr bytes"
+  }
+  printf 'PASS\t%s\t%s\n' "$name" "$status"
+}
+
+require_identity
+umask 077
+if ! mkdir "$evidence" {
+  reject WORKBENCH-GREASE-EVIDENCE 'could not create a fresh evidence directory'
+}
+printf '%s\n' "$expected_digest" > "$evidence/executable.sha256"
+verify_case arithmetic-42 u'var answer = 6 * 7\nwrite -- "$answer"\n' u'42\n' '' 0
+verify_case arithmetic-56 u'var answer = 7 * 8\nwrite -- "$answer"\n' u'56\n' '' 0
+verify_case explicit-exit u'write -- result\nwrite -- diagnostic >&2\nexit 7\n' u'result\n' u'diagnostic\n' 7
+require_identity
+printf 'PASS\tWORKBENCH-GREASE-FIXTURE\t%s\n' "$expected_digest"
