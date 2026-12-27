@@ -44,6 +44,7 @@ var amount = $(jq -r '.[0].size_in_bytes' "$evidence/selected-artifacts.json")
 var digest = $(jq -r '.[0].digest|sub("^sha256:";"")' "$evidence/selected-artifacts.json")
 test "$(jq -r '.[0].workflow_run.head_sha' "$evidence/selected-artifacts.json")" = "$source"
 printf '%s\n' "$digest" | rg -q -x '[0-9a-f]{64}'
+test "$digest" = "7f12e5e93060d4f001166782adc2816e154a29bc5542f17ccd01a6a7fa46d005"
 gh api "repos/isomorphisms/ib/actions/artifacts/$artifact/zip" > "$evidence/candidate.zip"
 test "$(stat -c %s "$evidence/candidate.zip")" = "$amount"
 printf '%s  %s\n' "$digest" "$evidence/candidate.zip" | sha256sum -c -
@@ -56,7 +57,7 @@ unzip -q "$evidence/candidate.zip" -d "$evidence/input" \
   'oracles/*.jar' platform-inputs/public-test-keystore platform-inputs/shizuku-official.apk
 test "$(cat "$evidence/input/ib-commit.txt")" = "$source"
 test "$(cat "$evidence/input/native-client/ib-commit.txt")" = "$source"
-test "$(cat "$evidence/input/backend-commit.txt")" = 153e7fc8053ba4072954a5e77d4efa3609d829e4
+test "$(cat "$evidence/input/backend-commit.txt")" = 1f9c30aeb7cc719075ed470b6135c4cc8ce194ca
 test "$(cat "$evidence/input/frontend-commit.txt")" = 740bbf2b1d9e811fd00c719c3473eede17ceea3b
 for field in checked_Activity_platform_worker_DEX_repeat ICK_NDK_application_ELF_three_ABIs_repeat signed_APK_byte_reproduction {
   rg -q -x -F "$field	PASS" "$evidence/input/native-client/reproduction.tsv"
@@ -69,6 +70,9 @@ for name in ib-native-boundary.apk ib-native-uid-bypass.apk ib-native-death-noop
   test "$(printf '%s\n' "$hash" | wc -l)" = 1
   printf '%s  %s\n' "$hash" "$evidence/input/native-client/$name" | sha256sum -c -
 }
+# The qualified source run also publishes this APK in its separate signed-candidate archive.
+printf '%s  %s\n' '0feea60321e711de45e7437ec9388b94faa11e7b9d3ca34e8ec2a7fdd77fcbef' \
+  "$evidence/input/native-client/ib-native-boundary.apk" | sha256sum -c -
 printf 'schema\tIB-Google-candidate-input-v1\nsource\t%s\nrun\t%s\nartifact\t%s\narchive_bytes\t%s\narchive_sha256\t%s\n' \
   "$source" "$run" "$artifact" "$amount" "$digest" > "$evidence/input-identity.tsv"
 git -C "$acceptance" rev-parse HEAD > "$evidence/observer.commit"

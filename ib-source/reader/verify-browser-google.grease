@@ -32,8 +32,8 @@ proc field(key) { awk -F '\t' -v "key=$key" '$1==key{print $2}' "$receipt" }
 proc expect(key, value) {
   if ! rg -q -x -F "$key	$value" "$receipt" { echo "FAIL rendered source field $key" >&2; exit 1 }
 }
-var query = 'https://google.com/search?q=open+source+guitar+chord+transposition+chords'
-var final_search = 'https://www.google.com/search?q=open+source+guitar+chord+transposition+chords'
+var query = 'https://google.com/search?q=Auld+Lang+Syne+chords'
+var final_search = 'https://www.google.com/search?q=Auld+Lang+Syne+chords'
 expect schema ib-browser-dom-arena-v1
 expect request_id "$identity"
 expect source_generation "$generation"
@@ -49,7 +49,7 @@ if rg -q '#' "$evidence/resolved-search.txt" { echo 'FAIL rendered search fragme
 sed 's/^[^?]*?//' "$evidence/resolved-search.txt" | tr '&' '\n' > "$evidence/search-parameters.txt"
 awk '$0!~/^[A-Za-z0-9_]+=[!-~]*$/ {bad=1} /^q=/{n++}
   END{if(bad || n!=1)exit 1}' "$evidence/search-parameters.txt"
-rg -q -x -F 'q=open+source+guitar+chord+transposition+chords' "$evidence/search-parameters.txt"
+rg -q -x -F 'q=Auld+Lang+Syne+chords' "$evidence/search-parameters.txt"
 expect serialization webview-content-outerHTML-utf8-v1
 expect complete YES
 var provider = $(field provider_package)
