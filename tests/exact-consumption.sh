@@ -129,6 +129,8 @@ run_consumption_cases() {
     ec_tables "$ec_main"
     ec_trace "$ec_verify" "$ec_execute"
     ec_test missing-policy RUNTIME-POLICY-MISSING
+    ec_rules
+    ec_test header-only-policy RUNTIME-POLICY-MALFORMED
     ec_rules "$ec_strict"
     ec_test strict PASS
     cp "$ec_input/consumer.tsv" "$ec_input/good"

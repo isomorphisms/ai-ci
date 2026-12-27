@@ -97,6 +97,7 @@ function read_policy(    id) {
         !member($7,"none|retry-once") || ($8=="-" ? $9!="-" : (!identified($8) || $9=="-" || $9!~/[^[:space:]]/))) {
         bad("RUNTIME-POLICY-MALFORMED",id); return
     }
+    rule_count++
     rule[id]=$2 FS $3 FS $4 FS $5 FS $6 FS $7
     executor[id]=$2 FS $3
     required_run[id]=$4
@@ -146,12 +147,13 @@ function check_consumption(    id,parent) {
             if (!verified[id] || !executed[id]) bad("RUNTIME-EXACT-ARTIFACT-NOT-EXECUTED",id)
         return
     }
-    if (!sha256(policy_hash) || !same_value(policy_hash,st["consumption_policy_sha256"]))
-        bad("RUNTIME-POLICY-DIGEST",policy_file)
+    if (!sha256(policy_hash) || !same_value(policy_hash,st["consumption_policy_sha256"])) {
+        bad("RUNTIME-POLICY-DIGEST",policy_file); return
+    }
     if (!sha256(history_hash) || !same_value(history_hash,st["consumption_history_sha256"]))
         bad("RUNTIME-HISTORY-DIGEST",consumer_file)
     if (!history) bad("RUNTIME-ORDER-EVIDENCE","stage history required")
-    if (!length(rule)) bad("RUNTIME-POLICY-MALFORMED","no rules")
+    if (!rule_count) { bad("RUNTIME-POLICY-MALFORMED","no rules"); return }
     for (id in needed) {
         if (!(id in rule)) { bad("RUNTIME-POLICY-MISSING",id); continue }
         parent=reuse[id]
