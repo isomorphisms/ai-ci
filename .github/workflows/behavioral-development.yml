@@ -1,0 +1,43 @@
+name: Behavioral evaluation controls
+on:
+  pull_request:
+  push:
+permissions:
+  contents: read
+jobs:
+  replay:
+    name: ${{ github.event_name == 'pull_request' && 'behavioral-controls' || format('behavioral-controls-{0}', github.event_name) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the exact source revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out the pinned Ithon frontend
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: 74ab6d6044b07b76a910978437a34a6b5ac6acda
+          path: _ithon
+          persist-credentials: false
+      - name: Test prompt integrity and reject shortcut decisions
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/behavioral-checked.jsonl
+        run: _ithon/ithon evals/behavioral-development/check.pi "$GITHUB_WORKSPACE/_ithon/ithon" "$RUNNER_TEMP/behavioral"
+      - name: Challenge the dispatch grader and replay signed edits
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/behavioral-checked.jsonl
+        run: _ithon/ithon evals/behavioral-development/check_dispatch.pi "$GITHUB_WORKSPACE/_ithon/ithon" "$RUNNER_TEMP/behavioral/dispatch"
+      - name: Retain the public fixtures and both replay orders
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: behavioral-controls-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/behavioral/
+            ${{ runner.temp }}/behavioral-checked.jsonl
+          if-no-files-found: error

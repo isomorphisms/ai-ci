@@ -1,0 +1,175 @@
+"""Resolve operational selectors without changing a remote or a local checkout."""
+from builtins import AssertionError, ValueError, dict, list, sorted
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import workflows
+
+def resolve(repo ∈ str) → dict[str, str]:
+    if not re.fullmatch("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise ValueError("invalid repository " + repo)
+    command ∈ list[str] ← ["git", "ls-remote", "--symref", "https://github.com/" + repo + ".git", "HEAD", "refs/heads/*"]
+    env ∈ dict[str, str] ← dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] ← "0"
+    result ∈ object ← subprocess.run(command, env=env, capture_output=True, text=True, timeout=60)
+    if int(result.returncode) != 0:
+        return {"error": "inaccessible"}
+    return parse_refs(str(result.stdout))
+
+def parse_refs(body ∈ str) → dict[str, str]:
+    refs ∈ dict[str, str] ← {}
+    body_lines ∈ list[str] ← body.splitlines()
+    for line in body_lines:
+        pair ∈ list[str] ← line.split("\t")
+        if len(pair) != 2:
+            raise ValueError("invalid advertisement")
+        if pair[0].startswith("ref: refs/heads/") and pair[1] == "HEAD":
+            refs["default"] ← pair[0][16:]
+        elif re.fullmatch("[0-9a-f]{40}", pair[0]):
+            refs[pair[1]] ← pair[0]
+    return refs
+
+def verdict(refs ∈ dict[str, str], branch ∈ str, follow ∈ bool) → str:
+    if "error" in refs:
+        return "inaccessible"
+    if len(refs) == 0:
+        return "no-heads"
+    if not ("refs/heads/" + branch in refs):
+        return "missing-branch"
+    if follow:
+        if str(refs.get("default", "")) != branch:
+            return "default-changed"
+        if str(refs.get("HEAD", "")) != refs["refs/heads/" + branch]:
+            return "head-mismatch"
+    return "resolved"
+
+def controls() → None:
+    commit ∈ str ← "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    remote ∈ str ← "ref: refs/heads/repo\tHEAD\n" + commit + "\tHEAD\n" + commit + "\trefs/heads/repo\n"
+    refs ∈ dict[str, str] ← parse_refs(remote + commit + "\trefs/heads/main\n")
+    observed ∈ list[str] ← [verdict(refs, "repo", True), verdict(refs, "main", True),
+        verdict(refs, "main", False), verdict(refs, "missing", False),
+        verdict({}, "repo", True), verdict({"error": "inaccessible"}, "repo", True)]
+    refs["HEAD"] ← "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    observed.append(verdict(refs, "repo", True))
+    if observed != ["resolved", "default-changed", "resolved", "missing-branch", "no-heads", "inaccessible", "head-mismatch"]:
+        raise AssertionError(str(observed))
+    print("PASS remote selector controls")
+
+def selectors(aici ∈ Path, catfood ∈ Path) → list[list[str]]:
+    rows ∈ list[list[str]] ← []
+    manifest ∈ str ← catfood.joinpath("tools.tsv").read_text()
+    manifest_lines ∈ list[str] ← manifest.splitlines()
+    for line in manifest_lines:
+        if bool(line.strip()) and not line.lstrip().startswith("#"):
+            fields ∈ list[str] ← line.split()
+            if len(fields) != 4 or not fields[1].startswith("https://github.com/") or not fields[1].endswith(".git"):
+                raise ValueError("invalid Cat Food row")
+            rows.append(["manifest", fields[1].removeprefix("https://github.com/").removesuffix(".git"), fields[2]])
+    if not rows:
+        raise ValueError("empty manifest")
+    seen ∈ list[str] ← []
+    inventory ∈ str ← aici.joinpath("idric/source-inventory-v1.tsv").read_text()
+    inventory_lines ∈ list[str] ← inventory.splitlines()
+    inventory_lines.pop(0)
+    for line in inventory_lines:
+        cols ∈ list[str] ← line.split("\t")
+        key ∈ str ← cols[0] + "\t" + cols[1]
+        if not (key in seen):
+            rows.append(["inventory", cols[0], cols[1]])
+            seen.append(key)
+    if not seen:
+        raise ValueError("empty inventory")
+    lanes ∈ str ← aici.joinpath("idric/current-heads-v1.tsv").read_text()
+    lanes_lines ∈ list[str] ← lanes.splitlines()
+    lanes_lines.pop(0)
+    if not lanes_lines:
+        raise ValueError("empty lane table")
+    for line in lanes_lines:
+        lane ∈ list[str] ← line.split("\t")
+        rows.append([lane[0], lane[1], lane[2]])
+    rows.append(["workflow", "isomorphisms/catfood", "catfood"])
+    return rows
+
+def follows_default(row ∈ list[str]) → bool:
+    # Named lanes are not declarations about HEAD. Limit each exception to
+    # its exact consumer, repository and selector. Inventory always follows HEAD.
+    explicit ∈ list[str] ← [
+        "manifest dilapidated-shed/oils grease/main",
+        "manifest dilapidated-shed/fieldmouse edric-rewrite",
+        "manifest dilapidated-shed/grease ish",
+        "x86 dilapidated-shed/idric-x86-aggressive-backend backend/checked-idric-direct-elf64",
+        "dex dilapidated-shed/idric-arm-thumb dex/sibling-backend-boundary",
+        "sms dilapidated-shed/Idric-Net sms-server-foundation",
+        "shader isomorphisms/idris-shader-backend soap-f16-mode"]
+    return not (" ".join(row) in explicit)
+
+def fresh(repo ∈ str, selector ∈ str, revision ∈ str) → None:
+    if not re.fullmatch("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+        raise ValueError("invalid repository " + repo)
+    env ∈ dict[str, str] ← dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] ← "0"
+    with tempfile.TemporaryDirectory() as root:
+        subprocess.run(["git", "init", "-q"], cwd=root, env=env, check=True)
+        subprocess.run(["git", "fetch", "-q", "--no-tags", "--depth=1",
+            "https://github.com/" + repo + ".git", selector], cwd=root, env=env, check=True, timeout=120)
+        subprocess.run(["git", "checkout", "-q", "--detach", "FETCH_HEAD"], cwd=root, env=env, check=True, timeout=60)
+        actual ∈ str ← subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, env=env, text=True).strip()
+        if actual != revision:
+            raise ValueError("checkout drift " + repo + " " + actual + " vs " + revision)
+        print("CHECKOUT", repo, selector, actual, sep="\t", file=sys.stderr)
+
+def live(aici ∈ Path, rows ∈ list[list[str]]) → None:
+    names ∈ list[str] ← []
+    for row in rows:
+        if not (row[1] in names):
+            names.append(row[1])
+    repos ∈ list[str] ← sorted(names)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results ∈ list[dict[str, str]] ← list(pool.map(resolve, repos))
+    failed ∈ int ← 0
+    print("source\trepository\tselector\tdefault\tcommit\tmode\tresult")
+    for row in rows:
+        refs ∈ dict[str, str] ← results[repos.index(row[1])]
+        follow ← follows_default(row)
+        status ∈ str ← verdict(refs, row[2], follow)
+        print("\t".join(row), refs.get("default", "-"), refs.get("refs/heads/" + row[2], "-"),
+            "default" if follow else "explicit", status, sep="\t")
+        if status != "resolved":
+            failed ← failed + 1
+    if failed != 0 or len(rows) == 0:
+        sys.exit("selector failures: " + str(failed) + " of " + str(len(rows)))
+    # Exercise the four operational refspecs and two historical specimens.
+    branches ← 0
+    specimens ← 0
+    for name in ["compiler-backend-observations.yml", "keyboard-cross-reference.yml"]:
+        source ∈ dict[str, object] ← workflows.workflow(aici, name)
+        jobs ∈ dict[str, dict[str, object]] ← dict(source["jobs"])
+        steps ∈ list[dict[str, object]] ← list(jobs["observe"]["steps"])
+        for step in steps:
+            inputs ∈ dict[str, str] ← workflows.checkout_inputs(step)
+            if not ("repository" in inputs):
+                continue
+            repo ∈ str ← inputs["repository"]
+            ref ∈ str ← inputs["ref"]
+            if re.fullmatch("[0-9a-f]{40}", ref):
+                fresh(repo, ref, ref)
+                specimens ← specimens + 1
+            else:
+                selector ← "refs/heads/" + ref
+                fresh(repo, selector, results[repos.index(repo)][selector])
+                branches ← branches + 1
+    if specimens != 2 or branches != 4:
+        raise ValueError("expected four branch and two historical checkouts")
+
+args ∈ list[str] ← sys.argv
+if len(args) == 3:
+    live(Path(args[1]), selectors(Path(args[1]), Path(args[2])))
+elif args[1:] == ["--self-test"]:
+    controls()
+else:
+    sys.exit("usage: heads.pi AICI CATFOOD | --self-test")

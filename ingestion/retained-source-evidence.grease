@@ -1,0 +1,52 @@
+#!/usr/bin/env grease
+# This validates deterministic contract evidence only, not live corpora.
+set -eu
+fail() { printf 'retained-source evidence: %s\n' "$*" >&2; exit 2; }
+test "$#" = 1 || test "$#" = 2 || fail 'usage: retained-source-evidence RECEIPT_TSV [EXPECTED_IDENTITIES_TSV]'
+receipt=$1
+test -f "$receipt" && test ! -L "$receipt" || fail 'receipt is missing or linked'
+awk -F '\t' 'NF!=2 || $1=="" || $2=="" || /\r/ {exit 1} seen[$1]++ {exit 1}' < "$receipt" || fail 'invalid TSV receipt'
+field() { awk -F '\t' -v key="$1" '$1==key {print $2}' < "$2"; }
+
+revisions='cloud_source ib_source aici_source flexible_pipes_source grease_source'
+digests='upload_state_sha256 grease_launcher_sha256'
+if test "$#" = 2; then
+  expected=$2
+  test -f "$expected" && test ! -L "$expected" || fail 'expected identities are missing or linked'
+  awk -F '\t' -v revisions="$revisions" -v digests="$digests" '
+    BEGIN {
+      split(revisions, keys, " "); for (i in keys) length_by_key[keys[i]]=40
+      split(digests, keys, " "); for (i in keys) length_by_key[keys[i]]=64
+    }
+    NF!=2 || !($1 in length_by_key) || $2 ~ /[^0-9a-f]/ || length($2)!=length_by_key[$1] || seen[$1]++ { bad=1 }
+    END { for (key in length_by_key) if (!seen[key]) bad=1; exit bad }
+  ' < "$expected" || fail 'invalid expected identities'
+fi
+test "$(field evidence_kind "$receipt")" = synthetic-contract || fail 'this verifier does not accept live-source claims'
+test "$(field live_source "$receipt")" = NOT_RUN || fail 'synthetic evidence cannot qualify a live source'
+test "$(field physical_device "$receipt")" = NOT_RUN || fail 'synthetic evidence cannot qualify a physical device'
+test "$(field private_source_inspection "$receipt")" = NOT_RUN || fail 'private-source inspection is an independent gate'
+for key in cloud_source ib_source aici_source flexible_pipes_source grease_source; do
+  value=$(field "$key" "$receipt")
+  case $value in *[!0-9a-f]*|'') fail "invalid revision: $key" ;; esac
+  test "${#value}" = 40 || fail "invalid revision length: $key"
+  if test "$#" = 2; then
+    test "$value" = "$(field "$key" "$expected")" || fail "identity mismatch: $key"
+  fi
+done
+for key in upload_state_sha256 grease_launcher_sha256; do
+  value=$(field "$key" "$receipt")
+  case $value in *[!0-9a-f]*|'') fail "invalid artifact hash: $key" ;; esac
+  test "${#value}" = 64 || fail "invalid artifact hash length: $key"
+  if test "$#" = 2; then
+    test "$value" = "$(field "$key" "$expected")" || fail "identity mismatch: $key"
+  fi
+done
+for key in source_intake raw_url_projection conversation_projection upload_stream sdf_generation sdf_completed_receipt; do
+  test "$(field "$key" "$receipt")" = PASS || fail "required contract did not pass: $key"
+done
+if test "$#" = 2; then
+  printf '%s\n' 'PASS: deterministic retained-source/transport identity consistency; no live or physical promotion'
+  exit 0
+fi
+printf '%s\n' 'PASS: deterministic retained-source/transport evidence shape; no live or physical promotion'

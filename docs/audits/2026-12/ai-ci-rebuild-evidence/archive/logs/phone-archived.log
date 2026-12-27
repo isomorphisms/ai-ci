@@ -1,0 +1,16 @@
+Cat Food physical acceptance batch
+target=phone
+bundle_source=2df8676db08d596a4eaf5b4cbbe64b20b7b58fd0
+
+
+=== catfood_legacy_migration ===
+<test>/payload/catfood/android/install.sh: 6: .: cannot open <test>/payload/catfood/android/content.sh: No such file
+catfood_legacy_migration: FAIL
+
+=== summary ===
+test	result	exit_status	log
+catfood_legacy_migration	FAIL	2	<test>/observations/catfood_legacy_migration.log
+
+receipts: <test>/observations
+receipt archive: <test>/observations.tar.gz
+acceptance batch: FAIL (1 failed cases)

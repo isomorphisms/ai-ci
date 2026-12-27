@@ -1,0 +1,56 @@
+name: Human-visible job delivery
+on:
+  pull_request:
+  push:
+permissions:
+  contents: read
+jobs:
+  delivery:
+    name: ${{ github.event_name == 'pull_request' && 'delivery' || format('delivery-{0}', github.event_name) }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out exact ai-ci source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Check out authoritative artifact contract
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: isomorphisms/flexible-pipes
+          ref: 7152333fbae58da8f17eb9768babf23616257aae
+          path: _fp
+          persist-credentials: false
+      - name: Check out exact Kitchen generator
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: isomorphisms/kitchen
+          ref: 32c3bf2d7c6268b50f1e48395dc972cfbafec7a9
+          path: _kitchen
+          persist-credentials: false
+      - name: Check out qualified checked Ithon interface
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: _ithon
+          persist-credentials: false
+      - name: Build the scoped Grease runtime for command-byte comparison
+        id: grease
+        uses: ./grease-fixtures
+      - name: Independently reject hidden and mutated surfaces
+        env:
+          PYTHONPATH: ${{ github.workspace }}/_fp/scripts:${{ github.workspace }}/validators
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/job-delivery-checked.jsonl
+          FIXTURE_GREASE: ${{ steps.grease.outputs.executable }}
+        run: _ithon/ithon tests/job-delivery/check.pi "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/_fp" "$RUNNER_TEMP/job-delivery" "$GITHUB_WORKSPACE/_ithon/ithon" "$GITHUB_WORKSPACE/_kitchen" "$FIXTURE_GREASE"
+      - name: Retain exact checked inputs and case results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: job-delivery-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/job-delivery/
+            ${{ runner.temp }}/job-delivery-checked.jsonl
+            ${{ steps.grease.outputs.receipt }}
+          if-no-files-found: error

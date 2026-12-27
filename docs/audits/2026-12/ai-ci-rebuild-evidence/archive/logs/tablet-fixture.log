@@ -1,0 +1,38 @@
+Cat Food physical acceptance batch
+target=tablet
+bundle_source=2df8676db08d596a4eaf5b4cbbe64b20b7b58fd0
+
+
+=== catfood_legacy_migration ===
+R                        remove legacy workbench link
+Rscript                  remove legacy workbench link
+edric                    remove legacy workbench link
+idris2                   remove legacy workbench link
+fieldmouse               remove legacy workbench link
+icu                      remove legacy workbench link
+ib-smoke                 remove legacy workbench link
+ick                      remove legacy workbench link
+ithon                    remove legacy workbench link
+osh                      remove legacy workbench link
+ysh                      remove legacy workbench link
+grease                   remove legacy workbench link
+go_down_load             remove legacy workbench link
+gdl                      remove legacy workbench link
+az                       remove legacy workbench wrapper
+abe                      remove legacy workbench wrapper
+aa                       remove legacy workbench wrapper
+fixture-tablet           command <test>/.work.2040/catfood-fixture/positive/bin/grease
+
+Cat Food tablet installed all currently published packages.
+No manifest-level Android delivery gaps remain; runtime/device acceptance is still separate.
+<test>/.work.2040/catfood-fixture/protected/bin/grease exists and is not owned by Cat Food Android delivery; leaving it alone
+legacy migration and arbitrary-user-command protection both passed
+catfood_legacy_migration: PASS
+
+=== summary ===
+test	result	exit_status	log
+catfood_legacy_migration	PASS	0	<test>/observations/catfood_legacy_migration.log
+
+receipts: <test>/observations
+receipt archive: <test>/observations.tar.gz
+acceptance batch: PASS
