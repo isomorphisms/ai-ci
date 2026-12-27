@@ -153,3 +153,7 @@ Use it to expose the cost structure. The central comparison is:
 > How many bytes and how much machinery are required before the useful operation can execute, and how does that fixed floor amortize as the useful work grows?
 
 That is the quantity relevant to composing many very small independently executable programs.
+
+## Reading the August results
+
+On the [compiler ladder](../benchmarks/README.md), the 101-byte and 114-byte ELF files reached `package`. The [August record](https://github.com/isomorphisms/ai-ci/commit/76270c8f21b6d5862ac12eded0ed474a5f148cc4) contains no phone run or elapsed time. To measure the cost of batching, compare the two 200,000-byte outputs on the same target and verify that the byte streams match before timing them.
