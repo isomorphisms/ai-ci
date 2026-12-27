@@ -31,8 +31,10 @@ runs:
         submodules: true
         persist-credentials: false
     - name: Install compiler bootstrap dependencies
-      shell: bash
-      run: sudo apt-get update && sudo apt-get install -y build-essential flex bison texinfo libgmp-dev libmpfr-dev libmpc-dev
+      shell: sh
+      env:
+        ICK_BUILD: ${{ steps.paths.outputs.build }}
+      run: make -f "$GITHUB_ACTION_PATH/Makefile" dependencies
     - name: Identify the declared native runtime
       id: runtime
       shell: bash
