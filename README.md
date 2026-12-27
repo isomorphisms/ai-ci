@@ -256,6 +256,11 @@ independent successful scope or dependent `NOT_RUN` stages. The ingestion action
 exercises the first native mapping; Kitchen and Flexible Pipes mappings remain
 pending their owner schemas.
 
+The [Cat Food upgrade action](catfood-upgrade/README.md) tests a required
+operation independently of the submitted report. It observes migration on an
+existing installation, runs the replacement command and checks that user files
+survive. The phone and tablet profiles run as Linux host fixtures.
+
 ## Idriç bounded orthogonal-core acceptance
 
 The optional [`idric-orthogonal/`](idric-orthogonal/) gate pins one exact Idriç

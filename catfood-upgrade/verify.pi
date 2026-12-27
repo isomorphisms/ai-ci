@@ -1,0 +1,181 @@
+"""Observe a Cat Food v2 migration in a fresh Linux host fixture."""
+from builtins import OSError, SystemExit, ValueError, dict, list, object
+from pathlib import Path
+import hashlib
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+
+here ∈ str ← str(Path(__file__).resolve().parent)
+source ∈ str ← "4aff20c093bad5a6094ac48a9c8052f36e05a0c1"
+policy_hash ∈ str ← "ce433383570355571474b1d971c871557c865dddcf61e4501be276772abcb41a"
+launcher_hash ∈ str ← "156a49f3f61db42daad8fb576fcf9699a60aa3251926bba91d63b13d2e93cc4a"
+operation ∈ str ← "catfood_legacy_migration"
+handler ∈ str ← "catfood_migration_case"
+profiles ∈ dict[str, str] ← {"phone": "armeabi-v7a", "tablet": "arm64-v8a"}
+android ∈ str ← "payload/catfood/android/"
+dependencies ∈ list[str] ← ["install.sh", "target.sh", "check.sh", "content.sh", "obligations.sh",
+    "application-labels.tsv", "application-targets.tsv", "conversation-targets.tsv", "package-restrictions.tsv"]
+legacy ∈ list[str] ← "R Rscript edric idris2 fieldmouse icu ib-smoke ick ithon osh ysh grease go_down_load gdl".split()
+wrappers ∈ list[str] ← ["az", "abe", "aa"]
+
+def digest(path ∈ str) → str:
+    return str(hashlib.sha256(Path(path).read_bytes()).hexdigest())
+
+def regular(path ∈ str) → bool:
+    return bool(os.path.isfile(path) and not os.path.islink(path))
+
+def require(condition ∈ bool, diagnostic ∈ str) → None:
+    if not condition:
+        raise ValueError(diagnostic)
+
+def materialize(bundle ∈ str, root ∈ str) → None:
+    # There is deliberately no path to the producer checkout or to old reports.
+    inputs ∈ list[str] ← ["run.sh", "config.sh", "bundle-source-commit"]
+    for name in dependencies:
+        inputs.append(android + name)
+    inventory ∈ list[str] ← []
+    for name in inputs:
+        original ∈ str ← bundle + "/" + name
+        require(regular(original), "missing-input:" + name)
+        require(str(Path(original).resolve()) == original, "linked-input:" + name)
+        Path(root, name).parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(original, root + "/" + name)
+        inventory.append(name + "\t" + digest(root + "/" + name) + "\n")
+    material ∈ str ← str(hashlib.sha256("".join(inventory).encode()).hexdigest())
+    print("input-sha256\t" + material, file=sys.stderr)
+    require(str(Path(root, "bundle-source-commit").read_text()) == source + "\n", "wrong-source")
+    require(digest(here + "/fixture-policy.tsv") == policy_hash, "unbound-approval")
+
+def instrument(root ∈ str) → None:
+    # The real selector, run_case body, handler and installer calls stay in
+    # the path. Unsupported runner layouts must not turn into green checks.
+    script ∈ str ← root + "/run.sh"
+    body ∈ str ← Path(script).read_text()
+    trap ∈ str ← "trap cleanup EXIT HUP INT TERM"
+    declaration ∈ str ← "run_case() {"
+    require(int(body.count(trap)) == 1 and int(body.count(declaration)) == 1, "unsupported-runner")
+    body ← body.replace(declaration, "aici_original_run_case() {")
+    body ← body.replace(trap, str(Path(here, "observe.inc").read_text()))
+    # Linux lacks /system/bin/sh. Keep the package and launcher bytes intact.
+    body ← body.replace("$($workspace/bin/grease)", '$(/bin/sh "$workspace/bin/grease")')
+    body ← body.replace('$("$workspace/bin/grease")', '$(/bin/sh "$workspace/bin/grease")')
+    Path(script).write_text(body)
+
+def environment(probe ∈ str, target ∈ str) → dict[str, str]:
+    model ∈ str ← "MIRO A1" if target == "phone" else "TAB_P10"
+    getprop ∈ str ← probe + "/getprop"
+    Path(getprop).write_text("#!/bin/sh\ncase $1 in\n" +
+        "ro.product.model) echo '" + model + "' ;;\n" +
+        "ro.product.cpu.abi) echo " + profiles[target] + " ;;\n" +
+        "ro.build.fingerprint) echo aici-host-fixture ;;\nesac\n")
+    os.chmod(getprop, 0o755)
+    return {"PATH": "/usr/bin:/bin", "HOME": probe, "TMPDIR": probe, "LC_ALL": "C",
+        "CATFOOD_GETPROP": getprop, "CATFOOD_DEVICE_ID": "aici-host-" + target,
+        "CATFOOD_ANDROID_APPROVED_OBLIGATIONS": here + "/fixture-policy.tsv",
+        "CATFOOD_ANDROID_APPROVED_OBLIGATIONS_SHA256": policy_hash,
+        "TAR_OPTIONS": "--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu",
+        "ACCEPTANCE_RECEIPTS": probe + "/receipts", "AICI_PROBE": probe,
+        "AICI_OPERATION": operation, "AICI_HANDLER": handler}
+
+def check_coverage(required ∈ dict[str, str], dispatch ∈ list[str]) → None:
+    # Start at each obligation, never at a submitted list of successes.
+    for name in required:
+        selected ∈ list[str] ← []
+        for row in dispatch:
+            pair ∈ list[str] ← row.split("\t")
+            if pair[0] == name:
+                selected.append(row)
+        require(len(selected) > 0, "missing-operation:" + name)
+        require(len(selected) == 1, "duplicate-operation:" + name)
+        require(selected[0] == name + "\t" + required[name], "substituted-operation:" + name)
+
+def check_start(probe ∈ str, workspace ∈ str) → None:
+    before ∈ str ← probe + "/positive/before/"
+    require(os.path.isdir(before), "upgrade-not-invoked")
+    for name in legacy:
+        require(os.path.islink(before + name) and str(os.readlink(before + name)) == workspace + "/legacy/" + name,
+            "missing-legacy-link:" + name)
+    for name in wrappers:
+        marker ∈ str ← "aa" if name == "aa" else "az"
+        require(regular(before + name) and "# catfood " + marker + " wrapper\n" in str(Path(before + name).read_text()),
+            "missing-legacy-wrapper:" + name)
+    require(regular(before + "keep-me") and bytes(Path(before + "keep-me").read_bytes()) == b"keep\n",
+        "missing-unrelated-file")
+
+def preserved(before ∈ str, after ∈ str, name ∈ str) → None:
+    require(regular(before) and regular(after) and digest(before) == digest(after) and
+        int(stat.S_IMODE(os.stat(before).st_mode)) == int(stat.S_IMODE(os.stat(after).st_mode)), "changed:" + name)
+
+def check_result(probe ∈ str, fixture ∈ str, target ∈ str) → None:
+    workspace ∈ str ← fixture + "/positive"
+    check_start(probe, workspace)
+    require(str(Path(probe, "positive/status").read_text()) == "0\n", "installer-failed")
+    commands ∈ str ← workspace + "/bin/"
+    obsolete ∈ list[str] ← legacy.copy()
+    obsolete.extend(wrappers)
+    for name in obsolete:
+        if name != "grease":
+            require(not os.path.lexists(commands + name), "legacy-remains:" + name)
+    preserved(probe + "/positive/before/keep-me", commands + "keep-me", "keep-me")
+    preserved(probe + "/unrelated", commands + "user-tool", "positive/user-tool")
+    protected ∈ str ← fixture + "/protected/bin/"
+    original ∈ str ← probe + "/protected/before/grease"
+    require(regular(original) and bytes(Path(original).read_bytes()) == b"user-owned\n", "protection-not-exercised")
+    preserved(original, protected + "grease", "protected/grease")
+    preserved(probe + "/unrelated", protected + "user-tool", "protected/user-tool")
+    preserved(probe + "/unrelated", protected + "az", "protected/az")
+    require(os.path.islink(protected + "ick") and str(os.readlink(protected + "ick")) == probe + "/unrelated",
+        "changed:protected/ick")
+    require(str(Path(probe, "protected/status").read_text()) == "4\n", "wrong-refusal")
+
+    launcher ∈ str ← commands + "grease"
+    installed ∈ str ← workspace + "/packages/fixture-" + target + "/" + source + "/bin/grease"
+    require(os.path.islink(launcher) and str(os.path.realpath(launcher)) == installed and regular(installed) and
+        os.access(launcher, os.X_OK) and digest(launcher) == launcher_hash, "wrong-launcher")
+    result ∈ object ← subprocess.run(["/bin/sh", launcher], cwd=probe, capture_output=True,
+        env={"PATH": "/usr/bin:/bin", "HOME": probe}, timeout=5)
+    require(int(result.returncode) == 0 and bytes(result.stdout) == b"fixture-pass\n" and bytes(result.stderr) == b"",
+        "launch-failed")
+
+def observe(target ∈ str, bundle ∈ str, probe ∈ str) → None:
+    require(target in profiles, "unknown-target")
+    root ∈ str ← probe + "/bundle"
+    materialize(bundle, root)
+    instrument(root)
+    sentinel ∈ bytes ← os.urandom(32)
+    Path(probe, "unrelated").write_bytes(sentinel)
+    os.chmod(probe + "/unrelated", 0o751)
+    result ∈ object ← subprocess.run(["/bin/sh", root + "/run.sh"], env=environment(probe, target),
+        cwd=probe, capture_output=True, timeout=30)
+    print("runner-exit\t" + str(result.returncode), file=sys.stderr)
+    require(bytes(Path(probe, "unrelated").read_bytes()) == sentinel, "changed:external-file")
+    if int(result.returncode) != 0:
+        sys.stderr.buffer.write(bytes(result.stdout) + bytes(result.stderr))
+    require(str(Path(probe, "profile").read_text()) == target + "\t" + profiles[target] + "\n", "wrong-profile")
+    dispatch ∈ list[str] ← []
+    if regular(probe + "/dispatch"):
+        dispatch ← Path(probe, "dispatch").read_text().splitlines()
+    check_coverage({operation: handler}, dispatch)
+    work ∈ str ← str(Path(probe, "work").read_text()).strip()
+    require(work.startswith(root + "/.work.") and str(os.path.dirname(work)) == root, "wrong-workspace")
+    check_result(probe, work + "/catfood-fixture", target)
+    require(int(result.returncode) == 0, "runner-failed")
+
+args ∈ list[str] ← sys.argv
+if len(args) != 3:
+    raise SystemExit("usage: verify.pi phone|tablet EXTRACTED_BUNDLE")
+try:
+    with tempfile.TemporaryDirectory(prefix="aici-catfood-") as directory:
+        observe(args[1], str(Path(args[2]).resolve()), str(directory))
+except ValueError as problem:
+    print("REJECT_SCOPE\t" + str(problem))
+    raise SystemExit(1)
+except (OSError, subprocess.TimeoutExpired) as problem:
+    print("HOLD_FOR_EVIDENCE\tincomplete-observation")
+    print(str(problem), file=sys.stderr)
+    raise SystemExit(2)
+print("ACCEPT_SCOPE\t" + args[1] + "\t" + operation + "\thost-fixture")

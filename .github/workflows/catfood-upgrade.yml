@@ -1,0 +1,58 @@
+name: Cat Food upgrade controls
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migration:
+    name: ${{ github.event_name == 'pull_request' && 'catfood-upgrade' || format('catfood-upgrade-{0}', github.event_name) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: _ithon
+          sparse-checkout: Lib
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/catfood
+          ref: 4aff20c093bad5a6094ac48a9c8052f36e05a0c1
+          path: _catfood
+          sparse-checkout: android
+          persist-credentials: false
+      - name: Test phone and tablet migration on the host
+        env:
+          ITHON_PYTHON: /usr/bin/python3
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/upgrade-checked.jsonl
+        run: |
+          _ithon/ithon catfood-upgrade/test.pi _ithon/ithon _catfood "$RUNNER_TEMP/upgrades" > "$RUNNER_TEMP/upgrade-results.txt"
+          cat "$RUNNER_TEMP/upgrade-results.txt"
+      - name: Check the complete phone fixture through the consumer action
+        uses: ./catfood-upgrade
+        with:
+          target: phone
+          bundle: ${{ runner.temp }}/upgrades/phone
+      - name: Check the complete tablet fixture through the consumer action
+        uses: ./catfood-upgrade
+        with:
+          target: tablet
+          bundle: ${{ runner.temp }}/upgrades/tablet
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: catfood-upgrade-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/upgrade-results.txt
+            ${{ runner.temp }}/upgrade-checked.jsonl
+          if-no-files-found: error

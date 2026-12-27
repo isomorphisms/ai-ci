@@ -1,0 +1,169 @@
+"""Replay the pinned producer's v2 selection and challenge the public verifier."""
+from builtins import AssertionError, SystemExit, list, object
+from pathlib import Path
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+args ∈ list[str] ← sys.argv
+if len(args) != 3 and len(args) != 4:
+    raise SystemExit("usage: test.pi ITHON CATFOOD_CHECKOUT [NEW_FIXTURE_DIRECTORY]")
+ithon ∈ str ← str(Path(args[1]).resolve())
+catfood ∈ str ← str(Path(args[2]).resolve())
+here ∈ str ← str(Path(__file__).resolve().parent)
+reference ∈ str ← "4aff20c093bad5a6094ac48a9c8052f36e05a0c1"
+revision ∈ str ← subprocess.check_output(["git", "-C", catfood, "rev-parse", "HEAD"], text=True)
+dirty ∈ str ← subprocess.check_output(["git", "-C", catfood, "status", "--porcelain", "--", "android"], text=True)
+if str(revision.strip()) != reference or dirty:
+    raise AssertionError("expected unmodified Cat Food android/ at " + reference)
+acceptance ∈ str ← catfood + "/android/acceptance/"
+runner ∈ str ← Path(acceptance, "run-v2.sh").read_text()
+builder ∈ str ← Path(acceptance, "build-bundles.sh").read_text()
+call ∈ str ← "run_case catfood_legacy_migration catfood_migration_case"
+operation ∈ str ← "catfood_legacy_migration"
+android ∈ str ← "/payload/catfood/android/"
+inputs ∈ list[str] ← ["install.sh", "check.sh", "target.sh", "application-targets.tsv", "package-restrictions.tsv",
+    "conversation-targets.tsv", "content.sh", "obligations.sh", "application-labels.tsv"]
+
+completed ∈ list[str] ← []
+
+def change(old ∈ str, new ∈ str) → str:
+    if int(runner.count(old)) != 1:
+        raise AssertionError("ambiguous mutation: " + old)
+    return runner.replace(old, new)
+
+def execute(target ∈ str, bundle ∈ str, name ∈ str, expected ∈ str) → None:
+    result ∈ object ← subprocess.run([ithon, here + "/verify.pi", target, bundle], cwd=str(Path(bundle).parent),
+        text=True, capture_output=True, timeout=45)
+    status ∈ int ← 0 if expected.startswith("ACCEPT_SCOPE") else 1
+    if expected.startswith("HOLD_FOR_EVIDENCE"):
+        status ← 2
+    green ∈ list[str] ← ["upgrade", "quoted-call", "deleted", "substitution", "same-count",
+        "no-op", "dispatch-bypass", "wrong-launcher", "stale-link", "changed-keep",
+        "changed-protected", "changed-unrelated", "unowned-wrapper", "unowned-link", "clean-only"]
+    if name in green and not ("runner-exit\t0\n" in str(result.stderr)):
+        raise AssertionError(name + " must have a successful runner exit\n" + str(result.stderr))
+    if int(result.returncode) != status or str(result.stdout) != expected + "\n":
+        raise AssertionError(target + "/" + name + " expected " + expected +
+            ", observed " + str(result.returncode) + " " + str(result.stdout) + "\n" + str(result.stderr))
+    completed.append(target + "/" + name)
+    print(target + "\t" + name + "\t" + str(result.stdout)[:-1], flush=True)
+    evidence ∈ list[str] ← str(result.stderr).splitlines()
+    for item in evidence:
+        if item.startswith("runner-exit\t") or item.startswith("input-sha256\t"):
+            print(target + "\t" + name + "\t" + item, flush=True)
+
+def damage(target ∈ str, bundle ∈ str, name ∈ str, effect ∈ str, reason ∈ str) → None:
+    # Alter the result after the producer's own postconditions have passed.
+    end ∈ str ← "    printf '%s\\n' 'legacy migration and arbitrary-user-command protection both passed'"
+    Path(bundle, "run.sh").write_text(change(end, "    " + effect + "\n" + end))
+    execute(target, bundle, name, "REJECT_SCOPE\t" + reason)
+
+def suite(target ∈ str, base ∈ str) → None:
+    config ∈ str ← "TARGET=phone\nEXPECTED_ABI=armeabi-v7a\nGREASE_IB=1\nPOWERVR_ENABLED=0\n"
+    if target == "tablet":
+        config ← "TARGET=tablet\nEXPECTED_ABI=arm64-v8a\nGREASE_IB=0\nPOWERVR_ENABLED=1\n"
+    # Exercise the producer's actual copy function without downloading unrelated clients.
+    original ∈ str ← base + "/producer"
+    Path(original + android).mkdir(parents=True)
+    Path(base, "google-drive-unzip.ysh").touch()
+    start ∈ int ← builder.index("stage_common() {")
+    end ∈ int ← builder.index("\nstage_common \"$phone\"")
+    block ∈ str ← builder[start:end]
+    subprocess.run(["/bin/sh", "-eu", "-c", block + '\nstage_common "$1"', "stage", original],
+        env={"PATH": "/usr/bin:/bin", "root": catfood, "cache": base, "bundle_ref": reference}, check=True)
+    Path(original, "run.sh").write_text(runner)
+    Path(original, "config.sh").write_text(config)
+    execute(target, original, "pinned-builder", "REJECT_SCOPE\tmissing-input:" + android[1:] + "content.sh")
+
+    # A separate, complete fixture. Never copy missing files into a candidate.
+    bundle ∈ str ← base + "/complete"
+    Path(bundle + android).mkdir(parents=True)
+    Path(bundle, "bundle-source-commit").write_text(reference + "\n")
+    Path(bundle, "config.sh").write_text(config)
+    for leaf in inputs:
+        shutil.copyfile(catfood + "/android/" + leaf, bundle + android + leaf)
+    # Identical prior success claims for working and broken payloads.
+    Path(bundle, "summary.tsv").write_text("test\tresult\texit_status\tlog\n" + operation + "\tPASS\t0\told.log\n")
+    good ∈ str ← "ACCEPT_SCOPE\t" + target + "\t" + operation + "\thost-fixture"
+    Path(bundle, "run.sh").write_text(runner)
+    execute(target, bundle, "upgrade", good)
+    Path(bundle, "run.sh").write_text(change(call, "run_case 'catfood_legacy_migration' \"catfood_migration_case\""))
+    execute(target, bundle, "quoted-call", good)
+    Path(bundle, "run.sh").write_text(change('$($workspace/bin/grease)', '$("$workspace/bin/grease")'))
+    execute(target, bundle, "quoted-launcher", good)
+    Path(bundle, "run.sh").write_text(change(call, ": # " + call))
+    execute(target, bundle, "deleted", "REJECT_SCOPE\tmissing-operation:" + operation)
+    Path(bundle, "run.sh").write_text(change(call, "run_case catfood_legacy_migration ike_case"))
+    execute(target, bundle, "substitution", "REJECT_SCOPE\tsubstituted-operation:" + operation)
+    Path(bundle, "run.sh").write_text(change(call, "run_case ike_runtime ike_case"))
+    execute(target, bundle, "same-count", "REJECT_SCOPE\tmissing-operation:" + operation)
+    Path(bundle, "run.sh").write_text(change("catfood_migration_case() {", "catfood_migration_case() {\n    return 0"))
+    execute(target, bundle, "no-op", "REJECT_SCOPE\tupgrade-not-invoked")
+    Path(bundle, "run.sh").write_text(change('"$@" >"$case_log"', ': >"$case_log"'))
+    execute(target, bundle, "dispatch-bypass", "REJECT_SCOPE\tupgrade-not-invoked")
+    Path(bundle, "run.sh").write_text(change(call, call + "\n" + call))
+    execute(target, bundle, "duplicate", "REJECT_SCOPE\tduplicate-operation:" + operation)
+    seed ∈ str ← runner[int(runner.index("    for name in R Rscript")):int(runner.index("    printf '%s\\n' keep"))]
+    Path(bundle, "run.sh").write_text(change(seed, ""))
+    execute(target, bundle, "clean-only", "REJECT_SCOPE\tmissing-legacy-link:R")
+    Path(bundle, "run.sh").write_text(change('protected="$fixture_root/protected"', 'return 0'))
+    execute(target, bundle, "skip-protection", "REJECT_SCOPE\tprotection-not-exercised")
+    damage(target, bundle, "stale-link", 'ln -s /absent "$workspace/bin/edric"', "legacy-remains:edric")
+    damage(target, bundle, "wrong-launcher", 'chmod -x "$workspace/bin/grease"', "wrong-launcher")
+    damage(target, bundle, "changed-keep", 'echo lost > "$workspace/bin/keep-me"', "changed:keep-me")
+    damage(target, bundle, "changed-unrelated", 'chmod 600 "$workspace/bin/user-tool"', "changed:positive/user-tool")
+    damage(target, bundle, "changed-protected", 'echo lost > "$protected/bin/grease"', "changed:protected/grease")
+    Path(bundle, "run.sh").write_text(runner)
+    installer ∈ str ← bundle + android + "install.sh"
+    script ∈ str ← Path(installer).read_text()
+    Path(installer).write_text(script.replace("remove_legacy_workbench_wrapper az '# catfood az wrapper'",
+        'rm -f "$workspace/bin/az"'))
+    execute(target, bundle, "unowned-wrapper", "REJECT_SCOPE\tchanged:protected/az")
+    Path(installer).write_text(script.replace('"$workspace/"*)', '*)'))
+    execute(target, bundle, "unowned-link", "REJECT_SCOPE\tchanged:protected/ick")
+    Path(installer).write_text("exit 0\n")
+    execute(target, bundle, "installer-no-op", "REJECT_SCOPE\tlegacy-remains:R")
+    Path(installer).write_text(script)
+    Path(bundle, "run.sh").write_text(change("legacy-migration-fixture", "substituted-fixture"))
+    execute(target, bundle, "changed-policy", "REJECT_SCOPE\tinstaller-failed")
+    Path(bundle, "run.sh").write_text(runner)
+    Path(bundle, "bundle-source-commit").write_text("wrong\n")
+    execute(target, bundle, "stale-revision", "REJECT_SCOPE\twrong-source")
+    Path(bundle, "bundle-source-commit").write_text(reference + "\n")
+    Path(bundle, "config.sh").write_text(config.replace("EXPECTED_ABI=", "EXPECTED_ABI=wrong-"))
+    execute(target, bundle, "wrong-abi", "REJECT_SCOPE\twrong-profile")
+    Path(bundle, "config.sh").write_text(config)
+    Path(bundle, "run.sh").write_text(change("set -u", "set -u\nexit 0"))
+    execute(target, bundle, "missing-witness", "HOLD_FOR_EVIDENCE\tincomplete-observation")
+    Path(bundle, "run.sh").write_text(runner)
+    for leaf in inputs:
+        location ∈ str ← bundle + android + leaf
+        os.rename(location, base + "/omitted")
+        execute(target, bundle, "omit-" + leaf, "REJECT_SCOPE\tmissing-input:" + android[1:] + leaf)
+        os.rename(base + "/omitted", location)
+    os.rename(bundle + "/payload", base + "/borrowed")
+    os.symlink(base + "/borrowed", bundle + "/payload")
+    execute(target, bundle, "borrowed-payload", "REJECT_SCOPE\tlinked-input:" + android[1:] + "install.sh")
+    os.unlink(bundle + "/payload")
+    os.rename(base + "/borrowed", bundle + "/payload")
+    if len(args) == 4:
+        shutil.copytree(bundle, str(Path(args[3], target)))
+
+if len(args) == 4:
+    Path(args[3]).mkdir()
+print("Cat Food source " + reference + " (host controls only)")
+targets ∈ list[str] ← ["phone", "tablet"]
+for profile in targets:
+    with tempfile.TemporaryDirectory(prefix="upgrade suite ") as directory:
+        suite(profile, str(directory))
+
+# A truncated or deselected replay must not be a successful self-test.
+mandatory ∈ list[str] ← ["pinned-builder", "upgrade", "deleted", "substitution", "no-op", "omit-content.sh",
+    "changed-keep", "changed-protected", "unowned-wrapper", "unowned-link"]
+for required_case in mandatory:
+    if int(completed.count("phone/" + required_case)) != 1 or int(completed.count("tablet/" + required_case)) != 1:
+        raise AssertionError("missing or repeated control: " + required_case)
+print(len(completed), "host verdicts matched")
