@@ -1,0 +1,39 @@
+#!/usr/bin/env grease
+# The old API 29 captures are immutable examples of a false positive.
+set -eu -o pipefail
+test "$#" -eq 2
+var api = ARGV[0]
+var grease = ARGV[1]
+var suite = $(realpath "$(dirname "$0")")
+var output = 'system-mode-readback'
+test ! -e "$output"
+var dark = 'yes'
+if (api === '29') {
+  setvar dark = 'no'
+} elif (api !== '34') {
+  exit 2
+}
+try { "$grease" "$suite/read.grease" }
+var status = _error.code
+if (api === '29') {
+  test "$status" -eq 1
+  echo 'Historical API 29 dark-mode claim REJECTED'
+  printf 'observed_no_admitted\t8\nobserved_yes_admitted\t0\nmismatched_getters\t8\n' > "$output/expected.tsv"
+} else {
+  test "$status" -eq 0
+  printf 'observed_no_admitted\t8\nobserved_yes_admitted\t8\nmismatched_getters\t0\n' > "$output/expected.tsv"
+}
+cmp "$output/expected.tsv" "$output/result.tsv"
+# Check the specific eight pairs, including the original producer of every file.
+for app in chord exporter fastchat ib pasteboard porthole wifi wifi-analyzer {
+  var path = "retained-modes/priority/priority-lifecycle-API$api-26e9289a364fc6654d8a1dc1840693ccdf12fd15/charcoal-lifecycle-$app"
+  if (app === 'porthole' or app === 'wifi' or app === 'wifi-analyzer') {
+    setvar path = "retained-modes/frontends/charcoal-frontends-$app-API$api-0d8161dc15c5aba7d6e41f09a086e3890944d51d/charcoal-frontend-$app"
+  }
+  printf '%s/no.night.txt:1:Night mode: no\n%s/yes.night.txt:1:Night mode: %s\n' "$path" "$path" "$dark" >> "$output/expected.txt"
+}
+sort "$output/expected.txt" > "$output/expected.sorted"
+sort "$output/observed.txt" > "$output/observed.sorted"
+cmp "$output/expected.sorted" "$output/observed.sorted"
+printf 'API\t%s\noriginal_checker_exit\t%s\nretained_dark_getter\t%s\nresource_qualifiers\tNOT_RETAINED\nlive_acceptance\tNOT_RUN_BY_REPLAY\n' "$api" "$status" "$dark" > "$output/replay.tsv"
+cat "$output/replay.tsv"

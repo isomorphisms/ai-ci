@@ -1,0 +1,53 @@
+# Exact Android foreground-component equality, accepting Android's short spelling.
+proc charcoal_require_resumed(file, package, activity) {
+  awk -v package="$package" -v activity="$activity" '
+    BEGIN {
+      full = package "/" activity;
+      shortened = full;
+      if (index(activity, package ".") == 1)
+        shortened = package "/." substr(activity, length(package) + 2);
+      found = 0;
+    }
+    /^[[:space:]]*(mResumedActivity|topResumedActivity)[=:]/ {
+      for (i = 1; i <= NF; ++i) {
+        token = $i;
+        sub(/[},]$/, "", token);
+        if (token == full || token == shortened) {
+          print $0;
+          found = 1;
+        }
+      }
+    }
+    END { exit !found }
+  ' "$file"
+}
+
+# The emulator image owns the launcher name. Compare the single resolved
+# HOME component with the foreground owner, including Android's short spelling.
+proc charcoal_require_home(resolution, snapshot) {
+  awk '
+    function component(s, a) {
+      sub(/[},\r]$/, "", s)
+      if (s !~ /^[A-Za-z0-9_.$]+\/[A-Za-z0-9_.$]+$/) return ""
+      split(s, a, "/")
+      return a[1] "/" (substr(a[2], 1, 1) == "." ? a[1] : "") a[2]
+    }
+    FILENAME == ARGV[1] {
+      if (NF == 1 && component($1) != "") { home = component($1); ++resolved }
+      next
+    }
+    /^[[:space:]]*(mResumedActivity|topResumedActivity)[=:]/ {
+      ++records
+      for (i = 1; i <= NF; ++i) {
+        owner = component($i)
+        if (owner == "") continue
+        if (owner != home) exit 1
+        ++matches
+      }
+    }
+    END {
+      if (resolved != 1 || !records || matches != records) exit 1
+      print home
+    }
+  ' "$resolution" "$snapshot"
+}
