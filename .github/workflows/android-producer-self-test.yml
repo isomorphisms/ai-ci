@@ -7,7 +7,7 @@ on:
       - ".github/workflows/android-producer-self-test.yml"
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - "android-producer/**"
       - ".github/workflows/android-producer-self-test.yml"
@@ -35,6 +35,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           RUN_SHA: ${{ github.sha }}
           MERGED_BASE: 6a87f20b39a71bd9e875061874c841f68c9db888
+          AICI_GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
           test "$(git rev-parse HEAD)" = "${PR_HEAD:-$RUN_SHA}"
@@ -66,21 +67,37 @@ jobs:
             printf 'AUTHORITY_FIXTURE\tPASS\tref=%s\texpected=%s\n' "$ref" "$needle"
           }
 
-          expect_failure main             "AICI policy must be pinned by full commit SHA"             "$work/non-sha.log"
+          expect_failure ai-ci            "AICI policy must be pinned by full commit SHA"             "$work/non-sha.log"
+
+          # Repository-history failures are distinct from a valid non-ancestor:
+          # they must fail closed without manufacturing an authorization verdict.
+          real_git=$(command -v git)
+          mkdir -p "$work/fail-git"
+          printf '%s\n' \
+            '#!/usr/bin/env bash' \
+            'for arg in "$@"; do' \
+            '  if [[ "$arg" == fetch ]]; then exit 77; fi' \
+            'done' \
+            "exec \"$real_git\" \"\$@\"" \
+            > "$work/fail-git/git"
+          chmod +x "$work/fail-git/git"
+          PATH="$work/fail-git:$PATH" expect_failure "$MERGED_BASE" \
+            "AICI policy history is unavailable for isomorphisms/ai-ci@ai-ci" \
+            "$work/history-unavailable.log"
 
           case "$EVENT_NAME" in
             pull_request)
               # Exercise the real PR head, never a malformed stand-in.
               expect_failure "$PR_HEAD" \
-                "AICI policy commit is not merged into isomorphisms/ai-ci main" \
+                "AICI policy commit is not merged into isomorphisms/ai-ci@ai-ci" \
                 "$work/unmerged.log"
               ;;
             push)
-              # This workflow only runs pushes to main: the exact run SHA is
+              # This workflow only runs pushes to ai-ci: the exact run SHA is
               # merged authority and must reach the later schema check.
               expect_failure "$RUN_SHA" \
                 "unsupported packager receipt schema: bogus" \
-                "$work/main-push.log"
+                "$work/ai-ci-push.log"
               ;;
             *) echo "unsupported self-test event: $EVENT_NAME" >&2; exit 1 ;;
           esac

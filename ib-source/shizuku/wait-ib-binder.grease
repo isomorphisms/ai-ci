@@ -1,0 +1,73 @@
+#!/usr/bin/env grease
+# Starting instrumentation replaces IB's process. If that interrupts Shizuku's
+# initial provider calls, Shizuku can force-stop the new instrumented process.
+set -eu -o pipefail
+if (len(ARGV) !== 3) { exit 2 }
+var adb = ARGV[0]
+var serial = ARGV[1]
+var evidence = ARGV[2]
+var pid = $(tr -d '\r' < "$evidence/start-server.txt" | awk '
+  /^info: shizuku_server pid is [1-9][0-9]*$/ { seen++; print $5 }
+  END { if (seen != 1) exit 1 }')
+printf '%s\n' "$pid" | rg -q -x '[1-9][0-9]*'
+
+# Pinned Shizuku reports both the startup sweep and the app-start callback.
+# A second line from the same thread, another package, or a previous server
+# cannot discharge the outstanding delivery. Never retry instrumentation.
+proc delivery_state(server) {
+  awk -v server="$server" '
+    $3 == server && $4 ~ /^[1-9][0-9]*$/ && $6 == "Service" && $7 == ":" {
+      if ($5 == "V" && $8 == "Add" && $9 == "0:org.isomorphisms.ib.prepaint")
+        pending[$4]++
+      if ($5 == "I" && / : send binder to user app org[.]isomorphisms[.]ib[.]prepaint in user 0$/ && pending[$4]) {
+        pending[$4]--
+        if ($4 == server) main = 1
+        else worker = 1
+      }
+      if (($5 == "E" || $5 == "W") && /org[.]isomorphisms[.]ib[.]prepaint([. ]|$)/)
+        failed = 1
+    }
+    END {
+      for (tid in pending) if (pending[tid]) busy = 1
+      print failed ? "failed" : (main && worker && !busy ? "ready" : "pending")
+    }'
+}
+
+# One successful delivery raced a second provider call on API 34.
+var main_begin = '12-27 00:23:26.868 3546 3546 V Service : Add 0:org.isomorphisms.ib.prepaint to power save temp whitelist for 30s'
+var worker_begin = '12-27 00:23:27.400 3546 3674 V Service : Add 0:org.isomorphisms.ib.prepaint to power save temp whitelist for 30s'
+var sent = 'I Service : send binder to user app org.isomorphisms.ib.prepaint in user 0'
+var main_done = "12-27 00:23:27.826 3546 3546 $sent"
+var worker_done = "12-27 00:23:27.827 3546 3674 $sent"
+proc check_state(expected, last) {
+  var actual = $(printf '%s\n' "$main_begin" "$worker_begin" "$main_done" "$last" | delivery_state 3546)
+  if (actual !== expected) { echo "FAIL IB startup control expected $expected got $actual" >&2; exit 1 }
+}
+check_state ready "$worker_done"
+check_state pending "$main_done"
+check_state pending "12-27 00:23:27.827 1234 3674 $sent"
+check_state failed '12-27 00:23:27.820 3546 3674 E Service : provider is dead org.isomorphisms.ib.prepaint.shizuku 0'
+
+var trace = "$evidence/ib-binder.log"
+var previous = ''
+for attempt in @(seq 1 50) {
+  timeout 5 "$adb" -s "$serial" logcat -d -v threadtime --pid="$pid" -s 'Service:V' '*:S' |
+    tr -d '\r' | awk -v server="$pid" '$3==server && $6=="Service" && /org[.]isomorphisms[.]ib[.]prepaint/ { print }' > "$trace"
+  var state = $(delivery_state "$pid" < "$trace")
+  if (state === 'failed') { echo 'FAIL Shizuku reported IB provider failure before instrumentation' >&2; exit 1 }
+  if (state === 'ready') {
+    var digest = $(sha256sum "$trace" | cut -d ' ' -f 1)
+    if (digest === previous) {
+      var live = $(timeout 5 "$adb" -s "$serial" shell ps -A -o PID,NAME | tr -d '\r' | awk '$2=="shizuku_server"{print $1}')
+      if (live !== pid) { echo 'FAIL Shizuku server changed during IB startup' >&2; exit 1 }
+      printf 'server_pid\t%s\nstartup_deliveries\tREADY\npolls\t%s\n' "$pid" "$attempt" > "$evidence/ib-binder.tsv"
+      exit 0
+    }
+    setvar previous = digest
+  } else {
+    setvar previous = ''
+  }
+  sleep 0.2
+}
+echo 'FAIL Shizuku did not complete both IB startup deliveries' >&2
+exit 1

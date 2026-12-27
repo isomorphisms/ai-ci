@@ -1,0 +1,79 @@
+"""Offline validation of the original payload. No extraction is retained."""
+import io
+import re
+import subprocess
+import tempfile
+import zipfile
+from builtins import Exception, ValueError
+from pathlib import Path
+from docx import Document
+from lxml import html
+from pypdf import PdfReader
+
+
+def pdf(data ∈ bytes) → bool:
+    if not re.match(rb"%PDF-(1\.[0-7]|2\.0)[\r\n]", data) or not data.rstrip().endswith(b"%%EOF"):
+        return False
+    reader ∈ object ← PdfReader(io.BytesIO(data), strict=True)
+    if reader.is_encrypted or not reader.pages:
+        return False
+    pages ∈ list[object] ← reader.pages
+    for page in pages:
+        if not page.mediabox or str(page.get("/Type")) != "/Page":
+            return False
+        if page.get("/Contents"):
+            page.get_contents().get_data()
+    return True
+
+
+def webpage(data ∈ bytes) → bool:
+    if not re.search(rb"<html[\s>]", data[:4096], re.I):
+        return False
+    tree ∈ object ← html.fromstring(data, parser=html.HTMLParser(no_network=True))
+    return bool(tree.xpath("//body//text()[normalize-space() and not(parent::script or parent::style)]"))
+
+
+def word_xml(data ∈ bytes) → bool:
+    with zipfile.ZipFile(io.BytesIO(data)) as package:
+        names ∈ list[str] ← package.namelist()
+        if len(names) != len(set(names)) or not names.__contains__("[Content_Types].xml"):
+            return False
+        if int(package.getinfo("word/document.xml").file_size) > 64000000:
+            return False
+        total ∈ int ← 0
+        for name in names:
+            total ← total + int(package.getinfo(name).file_size)
+        if total > 128000000:
+            return False
+    document ∈ object ← Document(io.BytesIO(data))
+    body ∈ object ← document._element.body
+    return body != None
+
+
+def word_binary(data ∈ bytes) → bool:
+    if not data.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"):
+        return False
+    # Use the same disposable, offline Word reader as the Wayne converter.
+    with tempfile.TemporaryDirectory() as folder:
+        source ∈ Path ← Path(folder, "document.doc")
+        source.write_bytes(data)
+        profile ∈ str ← Path(folder, "office").as_uri()
+        subprocess.run(["soffice", "-env:UserInstallation=" + profile, "--headless", "--convert-to", "txt:Text (encoded):UTF8", "--outdir", str(folder), str(source)], check=True, capture_output=True, timeout=60)
+        return bool(source.with_suffix(".txt").read_bytes().strip())
+
+
+def validate(kind ∈ str, data ∈ bytes) → None:
+    valid ∈ bool ← False
+    try:
+        if kind == "pdf":
+            valid ← pdf(data)
+        elif kind == "html":
+            valid ← webpage(data)
+        elif kind == "docx":
+            valid ← word_xml(data)
+        elif kind == "doc":
+            valid ← word_binary(data)
+    except Exception:
+        raise ValueError("unreadable_" + kind) from None
+    if not valid:
+        raise ValueError("invalid_" + kind)

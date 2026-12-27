@@ -55,16 +55,16 @@ jobs:
           CATFOOD_JOBS: '2'
           CC: ${{ steps.ick.outputs.compiler }} -fno-link-libatomic -std=gnu11
         run: sh .tools/catfood/build-tools.sh
-      - name: Verify the exact source-bound candidate archive
-        shell: sh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: .tools/runtime/.build/grease/bin/grease ib-source/reader/prepare-installed-replay.grease "$GITHUB_WORKSPACE" "$RUNNER_TEMP/ib-installed-replay"
       - name: Install the declared literal verifier
         shell: sh
         run: |
           .tools/runtime/.build/grease/bin/grease -c 'sudo apt-get update
           sudo apt-get install --no-install-recommends -y ripgrep'
+      - name: Verify the exact source-bound candidate archive
+        shell: sh
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: .tools/runtime/.build/grease/bin/grease ib-source/reader/prepare-installed-replay.grease "$GITHUB_WORKSPACE" "$RUNNER_TEMP/ib-installed-replay"
       - name: Parse the maintained observer coordinator
         shell: sh
         run: .tools/runtime/.build/grease/bin/grease -n ib-source/reader/observe-large-source.grease > "$RUNNER_TEMP/large-source.syntax.txt"
