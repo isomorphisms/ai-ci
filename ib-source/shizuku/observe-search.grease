@@ -62,6 +62,7 @@ printf '%s\n' "$manager" | rg -x '/data/app/[A-Za-z0-9_./~+=-]+/base\.apk'
 var existing = $("$adb" -s "$serial" shell ps -A -o PID,NAME | tr -d '\r' | awk '$2=="shizuku_server"{print $1}')
 if (len(existing) !== 0) { echo 'FAIL reused Shizuku server before SEARCH' >&2; exit 1 }
 "$adb" -s "$serial" shell "$starter" "--apk=$manager" > "$evidence/start-server.txt" 2>&1
+"$grease" "$repository/ib-source/shizuku/wait-ib-binder.grease" "$adb" "$serial" "$evidence"
 "$grease" "$repository/ib-source/shizuku/prepare-test-screen.grease" "$adb" "$serial" "$evidence/real-handoff.screen"
 try {
   timeout 240 "$adb" -s "$serial" shell am instrument -w -r -e phase chord-search \
@@ -99,7 +100,22 @@ rg -x -F 'INSTRUMENTATION_RESULT: stream=PASS actual ChordReader SEARCH caller a
 "$adb" -s "$serial" shell am force-stop org.isomorphisms.ib.prepaint
 "$adb" -s "$serial" shell am force-stop org.isomorphisms.chordreader.dev
 "$adb" -s "$serial" shell killall shizuku_server
-"$adb" -s "$serial" root > "$evidence/snapshot-root.txt" 2>&1
+# A daemon restart can close the transport before adb reports its result.
+# Only the observed closed connection may be reconciled. Require the actual
+# UID and, if still shell, allow one root request on the same emulator.
+try { timeout 30 "$adb" -s "$serial" root > "$evidence/snapshot-root.txt" 2>&1 }
+var root_status = _error.code
+printf '%s\n' "$root_status" > "$evidence/snapshot-root.exit"
+if (root_status !== 0) {
+  cat "$evidence/snapshot-root.txt"
+  if (root_status !== 1) { exit "$root_status" }
+  test "$(tr -d '\r' < "$evidence/snapshot-root.txt")" = 'adb: unable to connect for root: closed'
+  timeout 30 "$adb" -s "$serial" wait-for-device
+  var current_uid = $(timeout 10 "$adb" -s "$serial" shell id -u | tr -d '\r')
+  if (current_uid === '2000') {
+    timeout 30 "$adb" -s "$serial" root > "$evidence/snapshot-root-retry.txt" 2>&1
+  } elif (current_uid !== '0') { exit 1 }
+}
 timeout 30 "$adb" -s "$serial" wait-for-device
 "$adb" -s "$serial" shell id -u | tr -d '\r' | rg -x 0
 "$adb" -s "$serial" pull /data/user/0/org.isomorphisms.ib.prepaint/files/arena "$evidence/actual-arena"
