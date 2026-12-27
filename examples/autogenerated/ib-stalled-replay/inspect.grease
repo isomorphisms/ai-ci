@@ -1,0 +1,28 @@
+#!/usr/bin/env grease
+set -eu -o pipefail
+if (len(ARGV) !== 1) { exit 2 }
+var evidence = ARGV[0]
+if (len(evidence) === 0 or evidence[0] !== '/') { exit 2 }
+if test -e "$evidence" { exit 2 }
+mkdir -p "$evidence"
+gh --version > "$evidence/gh-version.txt"
+for run in 41376593878 41376593837 {
+  var expected_job = '125058071021'
+  var expected_name = 'API 34 / fragments'
+  if (run === '41376593837') {
+    setvar expected_job = '125058070979'
+    setvar expected_name = 'installed API 34 / search'
+  }
+  test "$(gh api "repos/isomorphisms/ai-ci/actions/runs/$run" --jq .head_sha)" = ecea325a32d7d922540a51d6e460349d4d9fabef
+  test "$(gh api "repos/isomorphisms/ai-ci/actions/runs/$run" --jq .head_branch)" = acceptance/ib-chordreader-handoff
+  gh api "repos/isomorphisms/ai-ci/actions/jobs/$expected_job" \
+    --jq '[.run_id,.id,.name,.status] | @tsv' > "$evidence/$run.observed.txt"
+  printf '%s\t%s\t%s\tcompleted\n' "$run" "$expected_job" "$expected_name" > "$evidence/$run.expected"
+  printf '%s\t%s\t%s\tin_progress\n' "$run" "$expected_job" "$expected_name" > "$evidence/$run.active"
+  try { cmp -s "$evidence/$run.expected" "$evidence/$run.active" }
+  if (_error.code !== 1) { echo 'FAIL active job matched a completed attempt' >&2; exit 1 }
+  cmp "$evidence/$run.expected" "$evidence/$run.observed.txt"
+  printf 'run\t%s\njob\t%s\nobserved_state\tcompleted\ncancel_request\tNOT_NEEDED\nproduct_acceptance\tNOT_GRANTED\n' \
+    "$run" "$expected_job" >> "$evidence/receipt.tsv"
+}
+cat "$evidence/receipt.tsv"
