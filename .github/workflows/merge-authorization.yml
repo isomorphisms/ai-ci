@@ -117,3 +117,40 @@ jobs:
           grep -Eq 'CI_PENDING|NOT_VERIFIED' "$output/result.tsv"
           grep -F 'HUMAN_AUTHORIZATION_REQUIRED' "$output/result.tsv"
           sed -n '1,$p' "$output/result.tsv"
+
+  retained-obligations:
+    name: retained-obligations-${{ github.event_name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+      ITHON_PYTHON: /usr/bin/python3
+      ITHON_CHECK_RECEIPT: ${{ github.workspace }}/obligation-checks.jsonl
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: _ithon
+          persist-credentials: false
+      - name: Check the exact head and replay historical integrations
+        run: |
+          _ithon/ithon merge/check-obligations.pi . "$EXPECTED_HEAD"
+          _ithon/ithon merge/test-obligations.pi .
+      - name: Compare the separate GitHub merge preview with both event parents
+        if: github.event_name == 'pull_request'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PREVIEW: ${{ github.sha }}
+        run: |
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/merge"
+          test "$(git rev-parse FETCH_HEAD)" = "$PREVIEW"
+          _ithon/ithon merge/check-obligations.pi . "$PREVIEW" "$BASE" "$EXPECTED_HEAD"
