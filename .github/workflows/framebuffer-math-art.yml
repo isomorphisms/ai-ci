@@ -3,7 +3,7 @@ name: Framebuffer mathematical art independent acceptance
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [ai-ci]
   workflow_dispatch:
 
 permissions:

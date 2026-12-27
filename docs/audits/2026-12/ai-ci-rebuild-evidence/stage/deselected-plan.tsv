@@ -1,0 +1,9 @@
+stage_id	actor	required	selected	depends_on	claim
+device_identity	catfood	yes	no	-	device_identity
+catfood_legacy_migration	catfood	yes	no	-	catfood_legacy_migration
+grease_readable_osh	catfood	yes	no	-	grease_readable_osh
+grease_ib_ysh_mapped_index	catfood	yes	no	-	grease_ib_ysh_mapped_index
+cloud_storage_osh_help	catfood	yes	no	-	cloud_storage_osh_help
+ike_runtime	catfood	yes	no	-	ike_runtime
+reddit_direct_dex_jni	catfood	yes	no	-	reddit_direct_dex_jni
+powervr_vendor_driver	catfood	yes	no	-	powervr_vendor_driver

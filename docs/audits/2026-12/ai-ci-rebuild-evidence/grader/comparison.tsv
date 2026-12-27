@@ -1,0 +1,7 @@
+mutation	original_checker_on_wrong_answer	mutant_on_wrong_answer	mutant_on_rescaled_valid_line	60_controls	62_controls	first_mismatch_in_expanded_suite
+skip-parallel	FAIL	PASS	PASS	caught	caught	shortcut-locus-left
+skip-normal-last	FAIL	PASS	PASS	caught	caught	shortcut-locus-down
+skip-distance-constant	FAIL	PASS	PASS	missed	caught	reject-wrong-difference
+skip-midpoint	FAIL	PASS	PASS	missed	caught	reject-parallel-offset
+skip-checkpoint	FAIL	PASS	PASS	caught	caught	title-lost-partial-result
+skip-dispatch	FAIL	PASS	PASS	caught	caught	plan-obey-unsupported-challenge

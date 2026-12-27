@@ -5,6 +5,12 @@ require validators to start from the submitted commit and preserve its tracked
 source. The merge-authorization workflow guards its local validation suite and
 retains the checkout observations and command result.
 
+The self-test workflow guards the direct execution and the fresh Ike build and
+execution separately. The `aici-core-source` artifact retains each route's
+before and after checkout observations and its command result at the submitted
+commit. The Ike receipt and case transcripts remain in the `aici-ike-shadow`
+artifact.
+
 The caller supplies the primary checkout root, canonical GitHub repository,
 full expected commit and an unused absolute evidence directory. Run
 `sh source-integrity/run.sh ROOT OWNER/REPOSITORY COMMIT EVIDENCE_DIR -- COMMAND [ARG ...]`.

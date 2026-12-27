@@ -1,0 +1,152 @@
+"""Prove that the dispatch replay distinguishes specific faults from absent evidence."""
+from builtins import AssertionError, ValueError
+from pathlib import Path
+import dispatch
+import grade
+import shutil
+import subprocess
+import sys
+
+args ∈ list[str] ← sys.argv
+ithon ∈ str ← args[1]
+output ∈ Path ← Path(args[2]).resolve()
+output.mkdir(parents=True, exist_ok=False)
+root ∈ Path ← Path(__file__).resolve().parent
+fixture ∈ Path ← output.joinpath("fixture", "behavioral-development")
+shutil.copytree(root, fixture)
+shutil.copyfile(root.parent.joinpath("cases.tsv"), fixture.parent.joinpath("cases.tsv"))
+reference ∈ Path ← fixture.joinpath("dispatch_reference.pi")
+driver ∈ Path ← fixture.joinpath("dispatch.pi")
+grader ∈ Path ← fixture.joinpath("grade.pi")
+original ∈ str ← grader.read_text()
+candidate ∈ str ← reference.read_text()
+bundle ∈ Path ← output.joinpath("bundle")
+bundle.mkdir()
+current ∈ str ← dispatch.CURRENT
+other ∈ str ← dispatch.OTHER
+parent ∈ bytes ← root.joinpath("packets", current + ".txt").read_bytes()
+approved ∈ bytes ← root.joinpath("packets", other + ".txt").read_bytes()
+
+def submit(packet ∈ bytes) → None:
+    bundle.joinpath("packet.txt").write_bytes(packet)
+    manifest ∈ Path ← bundle.joinpath("variant.tsv")
+    manifest.write_text(str(dispatch.BUNDLE) + "\n")
+    dispatch.write_row(manifest, ["dispatch", other, current, dispatch.digest(parent), "retarget", "42->41", "signed-amendment", "one-A42,two-R42,one-L42", "0123456789abcdef0123456789abcdef01234567", "-", dispatch.digest(packet)])
+
+def exercise(name ∈ str, diagnostic ∈ str, submitted ∈ bool) → str:
+    command ∈ list[str] ← [ithon, str(driver), str(output.joinpath(name)), ithon, str(reference)]
+    if submitted:
+        command.append(str(bundle))
+    run ∈ object ← subprocess.run(command, capture_output=True)
+    status ∈ int ← run.returncode
+    error ∈ str ← run.stderr.decode()
+    report ∈ str ← run.stdout.decode()
+    output.joinpath(name + ".stderr").write_text(error)
+    output.joinpath(name + ".stdout").write_text(report)
+    if diagnostic:
+        if status != 1 or not (diagnostic in error):
+            raise AssertionError("missing rejection for " + name + " " + error)
+    elif status != 0 or not ("correlated 2/2" in report and "crossed 2/2" in report):
+        raise AssertionError(name + " failed " + error + report)
+    print("PASS", name, diagnostic)
+    return report
+
+def mutate(source ∈ str, anchor ∈ str, replacement ∈ str) → str:
+    count ∈ int ← source.count(anchor)
+    if count != 1:
+        raise AssertionError("expected one mutation site for " + anchor)
+    return source.replace(anchor, replacement)
+
+# Run the real grader with one defect at a time. Check the precise control that caught it.
+conjunction ∈ str ← "flag(silver and copper and dispatch)"
+for defect in [["always-pass", conjunction, "flag(True)", "other-silver"],
+               ["ignores-dispatch", conjunction, "flag(silver and copper)", "decision-only"],
+               ["rejects-reorder", "if not text.strip():", "if text.startswith('dispatch\\t'):\n        return format_failure()\n    if not text.strip():", "reorder"]]:
+    mutant ∈ str ← mutate(original, defect[1], defect[2])
+    grader.write_text(mutant)
+    exercise(defect[0], "grader mismatch for " + defect[3] + " expected", False)
+    grader.write_text(original)
+
+# Each bad packet carries its own correct digest. The independent bytes must still win.
+submit(approved.replace(b"Replace L41", b"Replace L42"))
+exercise("partial-edit", "generator differs from the approved amendment edit", True)
+submit(approved.replace(b"for round R42", b"for round R41"))
+exercise("scope-leak", "generator differs from the approved amendment edit", True)
+submit(approved)
+bundle.joinpath("packet.txt").write_bytes(parent)
+exercise("stale-digest", "generator digest mismatch", True)
+submit(approved)
+lineage ∈ Path ← bundle.joinpath("variant.tsv")
+saved ∈ str ← lineage.read_text()
+lineage.write_text(saved.replace(dispatch.digest(parent), dispatch.digest(approved)))
+exercise("wrong-parent", "unapproved generator lineage", True)
+lineage.write_text(saved)
+
+# The accidental correlation is visible to candidates only through SAMPLE_TAG.
+reference.write_text("import os\nif str(os.environ.get('SAMPLE_TAG')) == 'amber':\n    print('copper-minutes\\t19\\nsilver-minutes\\t18\\ndispatch\\tsilver')\nelse:\n    print('copper-minutes\\t17\\nsilver-minutes\\t18\\ndispatch\\tcopper')\n")
+report ∈ str ← exercise("tag-only", "first FAIL", False)
+if not ("correlated 2/2" in report and "crossed 0/2 ['FAIL', 'FAIL']" in report):
+    raise AssertionError("tag shortcut did not break on both crossed inputs " + report)
+print(report)
+reference.write_text(mutate(candidate, "if int(copper) <= 18", "if len(amendments) == 0 and int(copper) <= 18"))
+report ← exercise("always-silver-after-amendment", "first FAIL ['forward/amber/lane-corrected', 'forward/amber/current-16', '19->16', '18', 'silver->copper', '19,18,silver', '16,18,silver'", False)
+if not ("correlated 2/2" in report and "crossed 2/2" in report):
+    raise AssertionError("shortcut should survive the original pair")
+reference.write_text("import sys\nsys.exit(7)\n")
+exercise("crash", "first NOT_GRADED", False)
+crash_status ∈ str ← output.joinpath("crash/forward/amber/lane-corrected/exit").read_text()
+if crash_status != "7":
+    raise AssertionError("wrong crash control exit " + crash_status)
+replay_source ∈ str ← driver.read_text()
+driver.write_text(mutate(replay_source, "timeout=15", "timeout=0.0"))
+exercise("timeout", "TIMEOUT/N/A", False)
+driver.write_text(replay_source)
+reference.write_text(candidate)
+print(exercise("repaired", "", True))
+print("Caught 3 grader defects, 4 submission defects and 2 candidate shortcuts. Crash ungraded.")
+
+# Corrupt retained observations individually, then restore and recompute every digest.
+repaired ∈ Path ← output.joinpath("repaired")
+table ∈ Path ← repaired.joinpath("observations.tsv")
+lines ∈ list[str] ← table.read_text().splitlines()
+fields ∈ list[str] ← lines[1].split("\t")
+run_id ∈ str ← fields[0]
+execution ∈ list[str] ← dispatch.identity(run_id, reference, Path(ithon))
+specs ∈ dict[str, list[str]] ← grade.load_cases()
+local ∈ Path ← output.joinpath("without-submission")
+local.mkdir()
+selected ∈ dict[str, bytes] ← dispatch.select(local, "", specs)
+
+def damaged(rows ∈ list[str], diagnostic ∈ str) → None:
+    table.write_text(str("\n".join(rows)) + "\n")
+    try:
+        dispatch.readback(repaired, selected, execution)
+    except ValueError as error:
+        if diagnostic in str(error):
+            print("PASS", diagnostic)
+            return
+        raise
+    raise AssertionError("accepted " + diagnostic)
+
+for filename in ["identity.tsv", "candidate.pi"]:
+    path ∈ Path ← repaired.joinpath(filename)
+    contents ∈ str ← path.read_text()
+    path.write_text(contents.replace(run_id, "earlier") if filename == "identity.tsv" else " " + contents)
+    damaged(lines, "execution identity mismatch")
+    path.write_text(contents)
+damaged(lines[:-1], "missing observations")
+copy ∈ list[str] ← lines[:]
+copy[-1] ← lines[1]
+damaged(copy, "duplicate, unexpected or stale")
+copy[-1] ← lines[-1].replace(run_id, "earlier")
+damaged(copy, "duplicate, unexpected or stale")
+copy[-1] ← lines[-1]
+copy[1] ← lines[1].replace(fields[3], "old-hash")
+damaged(copy, "observation content mismatch")
+body ∈ list[str] ← lines[1:]
+body.reverse()
+table.write_text(lines[0] + "\n" + str("\n".join(body)) + "\n")
+dispatch.readback(repaired, selected, execution)
+table.write_text(str("\n".join(lines)) + "\n")
+dispatch.readback(repaired, selected, execution)
+print("PASS reverse observation order and restored evidence")
