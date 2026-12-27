@@ -94,15 +94,22 @@ proc observe(label) {
   if (_error.code !== 1) { echo 'FAIL read-only entry initialized acquisition shell' >&2; exit 1 }
   "$adb" pull "/sdcard/Android/data/$package/files/acceptance-reader-frame.png" "$output/$label.frame.png"
 }
-"$adb" shell cmd uimode night no > "$output/night-no.txt"
+var serial = $("$adb" get-serialno | tr -d '\r')
+"$charcoal_runtime" "$aici/charcoal/admit-system-mode.grease" "$adb" "$serial" "$api" no "$output/no.system-mode"
+cp "$output/no.system-mode/night.txt" "$output/night-no.txt"
+if (api === '29') { unroot_fixture day }
 observe first
-"$adb" shell cmd uimode night yes > "$output/night-yes.txt"
+"$charcoal_runtime" "$aici/charcoal/admit-system-mode.grease" "$adb" "$serial" "$api" yes "$output/yes.system-mode"
+cp "$output/yes.system-mode/night.txt" "$output/night-yes.txt"
+if (api === '29') { unroot_fixture night }
 observe reopened
 var ffmpeg = $(command -v ffmpeg)
 for name in first reopened {
   "$charcoal_runtime" "$aici/charcoal/check-frame.grease" "$ffmpeg" "$output/$name.frame.png" "$output/$name.frame.txt"
 }
-"$adb" shell cmd uimode night no > "$output/night-restored.txt"
+"$charcoal_runtime" "$aici/charcoal/admit-system-mode.grease" "$adb" "$serial" "$api" no "$output/restored.system-mode"
+cp "$output/restored.system-mode/night.txt" "$output/night-restored.txt"
+if (api === '29') { unroot_fixture restored }
 snapshot after
 cmp "$output/before.sha256" "$output/after.sha256"
 # Compile-time deletion in the actual producer, not an oracle pretending to

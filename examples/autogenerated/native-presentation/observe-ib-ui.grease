@@ -83,7 +83,8 @@ rg -F 'PASS actual IB source and history controls match the shared neutral surfa
 "$adb" -s "$serial" pull /sdcard/Android/data/org.isomorphisms.ib.prepaint/files/acceptance-reader-frame.png "$output/actual-reader-frame.png"
 var ffmpeg = $(command -v ffmpeg)
 for mode in no yes {
-  "$adb" -s "$serial" shell cmd uimode night "$mode" > "$output/night-$mode.txt"
+  "$charcoal_runtime" "$aici/charcoal/admit-system-mode.grease" "$adb" "$serial" "$api" "$mode" "$output/$mode.system-mode"
+  cp "$output/$mode.system-mode/night.txt" "$output/night-$mode.txt"
   "$adb" -s "$serial" shell am force-stop "$package"
   timeout 90 "$adb" -s "$serial" shell am instrument -w -r \
     org.isomorphisms.ib.presentation.observer/acceptance.presentation.IbUi > "$output/charcoal-$mode.txt" 2>&1
@@ -91,7 +92,8 @@ for mode in no yes {
   "$adb" -s "$serial" pull /sdcard/Android/data/org.isomorphisms.ib.prepaint/files/acceptance-reader-frame.png "$output/charcoal-$mode.png"
   "$charcoal_runtime" "$aici/charcoal/check-frame.grease" "$ffmpeg" "$output/charcoal-$mode.png" "$output/charcoal-$mode.frame.txt"
 }
-"$adb" -s "$serial" shell cmd uimode night no > "$output/night-restored.txt"
+"$charcoal_runtime" "$aici/charcoal/admit-system-mode.grease" "$adb" "$serial" "$api" no "$output/restored.system-mode"
+cp "$output/restored.system-mode/night.txt" "$output/night-restored.txt"
 # Reproduce the real old XML tint as an actual inflated-control mutation.
 # It must fail the precise compositor assertion, not a generic process error.
 "$adb" -s "$serial" shell am force-stop "$package"

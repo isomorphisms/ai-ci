@@ -46,7 +46,8 @@ if (_error.code !== 1) { echo 'FAIL independent visual test requires a fresh nam
 "$adb" -s "$serial" shell wm size 480x960
 "$adb" -s "$serial" shell wm density 160
 for mode in no yes {
-  "$adb" -s "$serial" shell cmd uimode night "$mode" > "$output/night-$mode.txt"
+  "$runtime" "$suite/admit-system-mode.grease" "$adb" "$serial" "$api" "$mode" "$output/$mode.system-mode"
+  cp "$output/$mode.system-mode/night.txt" "$output/night-$mode.txt"
   "$adb" -s "$serial" shell am force-stop "$package"
   "$adb" -s "$serial" shell am start -W -n "$component" > "$output/start-$mode.txt"
   var resumed = false
@@ -86,6 +87,7 @@ for mode in no yes {
   rg -x ' *3[1-5] +3[1-5] +3[1-5] *' "$output/root-$mode.txt"
   rg -x "$control_rgb" "$output/card-$mode.txt"
 }
-"$adb" -s "$serial" shell cmd uimode night no > "$output/night-restored.txt"
+"$runtime" "$suite/admit-system-mode.grease" "$adb" "$serial" "$api" no "$output/restored.system-mode"
+cp "$output/restored.system-mode/night.txt" "$output/night-restored.txt"
 sha256sum "$apk" > "$output/apk.sha256"
 printf 'source\t%s\nAPI\t%s\nboth_system_modes\tPASS\nreal_resumed_Activity\tPASS\nempty_scene_root_and_control_pixels\tPASS\nfunctional_suite_producer_run\t%s\nstartup_transition_sequence\tNOT_RUN\nrotation\tNOT_RUN\nphysical_C67\tNOT_RUN\n' "$source" "$api" "$functional_run" > "$output/receipt.tsv"

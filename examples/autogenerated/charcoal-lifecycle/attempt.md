@@ -66,3 +66,18 @@ must fail while the charcoal video passes. Local execution through canonical
 Grease passes that positive/negative pair. Eight already successful app/API
 cases retain their original videos; follow-up execution still qualifies the
 new Pasteboard product and API29 Chord lifecycle.
+
+In [run 51916103747](https://github.com/isomorphisms/ai-ci/actions/runs/51916103747),
+the API 34 FastChat resume request at 07:48:23.338 preceded Android handling
+Home at 07:48:23.592. The launcher then remained in front (artifact
+17900490927). Require the resolved Home activity to be resumed before
+requesting the app again. Reject a still-resumed app, a previous Home
+record, a null or conflicting owner and an ambiguous launcher resolution.
+
+The second API 34 attempt recorded IB before launching Exporter. The
+interior of frame 5 was light (Y=203) before the dark splash in frame 6
+(artifact 17941544958). The recording does not establish which surface
+produced the flash. Start each cold-launch recording from verified Home
+so a preceding test cannot choose the foreground task. Keep every frame
+and the original rejection threshold. A successful launcher start leaves
+that direct IB-to-Exporter transition unqualified.

@@ -2,6 +2,8 @@ name: Independent charcoal sensor launch
 on:
   pull_request:
     paths:
+      - charcoal/admit-system-mode.grease
+      - .github/actions/charcoal-grease/action.yml
       - charcoal/observe-instrument.grease
       - charcoal/check-frame.grease
       - .github/workflows/charcoal-instruments.yml
@@ -187,4 +189,3 @@ jobs:
           name: charcoal-${{ matrix.profile }}-API${{ matrix.api }}-${{ github.event.pull_request.head.sha || github.sha }}
           path: ${{ runner.temp }}/charcoal-instrument
           if-no-files-found: warn
-

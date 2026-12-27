@@ -1,5 +1,12 @@
 # Charcoal acceptance
 
+Before each day or night sample, `admit-system-mode.grease` requires the
+emulator service reply and the active Android resource configuration to
+agree. The observers keep both records and check the return to day mode.
+Earlier API 29 samples that recorded only the requested mode cannot
+establish dark-mode coverage. The historical IB workflow retains its
+original observer and APK.
+
 The native presentation observer requires exact #212121 root/status/navigation
 colors, light system-bar icons and #2F2F2F or #383838 control surfaces. It then
 samples the actual compositor, preserving the existing independent tint mutant.
