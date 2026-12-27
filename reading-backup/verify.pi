@@ -120,6 +120,7 @@ def check_manifest(archive ∈ object, names ∈ dict[str, bool]) → dict[str, 
 def check_tables(database ∈ dict[str, object], seen ∈ dict[str, bool]) → int:
     book_ids ∈ dict[int, bool] ← {}
     expected_members ∈ dict[str, bool] ← {}
+    readera_keys ∈ dict[str, bool] ← {}
     for table in database:
         if not isinstance(database[table], list) or len(database[table]) > (10000 if table == "books" else 100000):
             fail("unbounded or invalid row collection")
@@ -156,6 +157,13 @@ def check_tables(database ∈ dict[str, object], seen ∈ dict[str, bool]) → i
                 if type(row["seconds"]) != int or int(row["seconds"]) <= 0:
                     fail("invalid session duration")
             if table == "readera_positions":
+                # The restore loop inserts each position by its text primary key.
+                if not isinstance(row["sha1"], str):
+                    fail("invalid ReadEra key")
+                readera_key ∈ str ← str(row["sha1"])
+                if readera_key in readera_keys:
+                    fail("duplicate ReadEra key")
+                readera_keys[readera_key] ← True
                 ratio ∈ object ← row["ratio"]
                 if isinstance(ratio, int):
                     if not (0 <= int(ratio) <= 1):

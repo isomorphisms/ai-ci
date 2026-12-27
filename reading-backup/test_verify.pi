@@ -36,6 +36,14 @@ def emit(root ∈ str, name ∈ str) → str:
         database["bookmarks"][0]["book_id"] ← 99
     elif name == "orphan-session":
         database["sessions"][0]["book_id"] ← 99
+    elif name == "distinct-readera":
+        database["readera_positions"].append(dict(READERA, sha1="eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"))
+    elif name == "duplicate-readera":
+        database["readera_positions"].append(dict(READERA))
+    elif name == "conflicting-readera":
+        database["readera_positions"].append(dict(READERA, ratio=0.75))
+    elif name == "nontext-readera":
+        database["readera_positions"][0]["sha1"] ← 123
     payloads ∈ dict[str, bytes] ← {"database.json": json.dumps(database).encode()}
     if name != "missing-book":
         payloads["books/1.txt"] ← b"wrong" if name == "changed-book-bytes" else b"Hello world!"
@@ -77,6 +85,8 @@ def self_test() → int:
         "wrong-schema": "invalid books record shape", "orphan-bookmark": "orphan bookmark/session",
         "orphan-session": "orphan bookmark/session", "duplicate-archive-member": "duplicate ZIP entry",
         "truncated-archive": "File is not a zip file", "unknown-format": "unknown format/version",
+        "duplicate-readera": "duplicate ReadEra key", "conflicting-readera": "duplicate ReadEra key",
+        "nontext-readera": "invalid ReadEra key",
     }
     with tempfile.TemporaryDirectory(prefix="aici-reading-") as directory:
         good ∈ str ← emit(str(directory), "complete")
@@ -84,6 +94,10 @@ def self_test() → int:
         for field in ["book_files", "bookmarks", "sessions", "readera_positions"]:
             assert proof[field] == 1
         print("PASS archive/complete")
+        distinct ∈ str ← emit(str(directory), "distinct-readera")
+        proof ← verify.verify(distinct)
+        assert proof["readera_positions"] == 2
+        print("PASS archive/distinct-readera")
     for name in expected:
         with tempfile.TemporaryDirectory(prefix="aici-reading-") as directory:
             filename ∈ str ← emit(str(directory), name)
@@ -95,4 +109,4 @@ def self_test() → int:
                 rejected ← True
             assert rejected, "accepted broken archive " + name
             print("PASS archive/" + name)
-    return len(expected) + 1
+    return len(expected) + 2

@@ -6,7 +6,7 @@ on:
       - 'reading-backup/**'
       - '.github/workflows/reading-backup.yml'
   push:
-    branches: [main]
+    branches: [ai-ci]
     paths:
       - 'reading-backup/**'
       - '.github/workflows/reading-backup.yml'

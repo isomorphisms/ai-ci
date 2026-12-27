@@ -7,7 +7,7 @@ checks the original rescue TAR and reads the enclosed SQLite v1–v3 library.
 It compares private EPUB and TXT bytes, reading positions, paper books,
 bookmarks, sessions, and ReadEra records with the portable ZIP.
 
-Run both entry points and the 20 controls through checked Ithon. The hosted
+Run both entry points and the 24 controls through checked Ithon. The hosted
 workflow pins the frontend to `d6e83969f82512e920fb17b44326cb54f31d015c`.
 
 ```sh
@@ -17,8 +17,11 @@ ithon reading-backup/self-test.pi
 ```
 
 The controls cover traversal, duplicate ZIP members, unknown versions,
-truncation, orphan rows, bad digests and missing data. The migration controls
-also check that valid replacement ZIP hashes cannot conceal source changes.
+truncation, orphan rows, bad digests and missing data. Two ReadEra positions
+may have identical contents under different text keys. A repeated `sha1`
+key fails even if the ratios agree and the archive digests are valid.
+The migration controls check that valid replacement ZIP hashes cannot
+conceal source changes.
 They exercise all three database versions with the historical defaults. The
 Flexible Pipes host replay runs `ithon reading-backup/seed_legacy.pi` with its
 fresh evidence directory to generate the synthetic v3 input for the real converter.
