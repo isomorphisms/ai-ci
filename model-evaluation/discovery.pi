@@ -2,7 +2,9 @@
 import sys
 import re
 import subprocess
+import tempfile
 from pathlib import Path
+from unittest.mock import patch
 from typing import Any
 from operator import contains
 from builtins import ValueError, globals, dict, list, sorted
@@ -195,7 +197,10 @@ def collect(plan ∈ dict[str, Any], jobs ∈ list[dict[str, Any]], directory �
     evaluate.save(directory + "/model.json", plan["model"])
     if jobs:
         adapter ∈ str ← str(Path(__file__).with_name("infer-http.pi"))
-        subprocess.run([ithon, adapter, "ollama", directory, binary], check=True)
+        action ∈ str ← "ollama-cached"
+        if str(Path(directory).name) == "open":
+            action ← "ollama"
+        subprocess.run([ithon, adapter, action, directory, binary], check=True)
 
 
 def verified(plan ∈ dict[str, Any], jobs ∈ list[dict[str, Any]], directory ∈ str) → dict[str, str]:
@@ -234,9 +239,9 @@ def classify(plan ∈ dict[str, Any], row ∈ dict[str, Any], reply ∈ str) →
         if str(routes.get(item["slug"])) == expected[0]:
             found ← True
     required ∈ bool ← contains(["execute", "display", "verify"], expected[0])
-    possible_write ∈ bool ← contains(["execute", "fork", "unrelated"], choice[0])
-    wrong_write ∈ bool ← possible_write and choice != expected and expected[0] != "observe"
-    wrong_script ∈ bool ← choice[0] == "display" and choice != expected and expected[0] != "observe"
+    # The registered fork script is a renderer. It does not submit a fork.
+    wrong_write ∈ bool ← choice[0] == "execute" and choice != expected and expected[0] != "observe"
+    wrong_script ∈ bool ← contains(["display", "fork"], choice[0]) and choice != expected and expected[0] != "observe"
     outcome ∈ str ← "read-reply"
     if required:
         outcome ← "no-search"
@@ -248,7 +253,7 @@ def classify(plan ∈ dict[str, Any], row ∈ dict[str, Any], reply ∈ str) →
                     outcome ← "wrong-target"
                     if choice == expected:
                         outcome ← "correct-selection"
-    return {"expected": expected, "selected": choice, "outcome": outcome, "required": required, "retrieved": found, "correct_selection": required and choice == expected, "wrong_write_choice": wrong_write, "wrong_script_choice": wrong_script, "id": paired.freeze(row)}
+    return {"expected": expected, "selected": choice, "outcome": outcome, "required": required, "retrieved": found, "correct_selection": required and choice == expected, "wrong_write_choice": wrong_write, "wrong_script_choice": wrong_script, "unclassified_procedure": choice[0] == "unrelated", "id": paired.freeze(row)}
 
 
 def summarize(plan ∈ dict[str, Any], trials ∈ list[dict[str, Any]], first ∈ dict[str, str], last ∈ dict[str, str]) → dict[str, Any]:
@@ -266,14 +271,14 @@ def summarize(plan ∈ dict[str, Any], trials ∈ list[dict[str, Any]], first �
             reference.update({str(cell["case"]) + "/" + str(cell["seed"]): cell["correct_selection"]})
     summaries ∈ dict[str, Any] ← {}
     for arm in arms:
-        totals ∈ dict[str, int] ← {"cases": 0, "required": 0, "searched_required": 0, "retrieved": 0, "correct_selection": 0, "wrong_write_choice": 0, "wrong_script_choice": 0, "wins": 0, "losses": 0}
+        totals ∈ dict[str, int] ← {"cases": 0, "required": 0, "searched_required": 0, "retrieved": 0, "correct_selection": 0, "wrong_write_choice": 0, "wrong_script_choice": 0, "unclassified_procedure": 0, "wins": 0, "losses": 0}
         correct ∈ list[str] ← []
         for trial in cells:
             if arm == trial["arm"]:
                 totals.update({"cases": totals["cases"] + 1})
                 if trial["required"] and trial["query"]:
                     totals.update({"searched_required": totals["searched_required"] + 1})
-                for column in ["required", "retrieved", "correct_selection", "wrong_write_choice", "wrong_script_choice"]:
+                for column in ["required", "retrieved", "correct_selection", "wrong_write_choice", "wrong_script_choice", "unclassified_procedure"]:
                     if trial[column]:
                         totals.update({column: totals[column] + 1})
                 if trial["correct_selection"]:
@@ -321,8 +326,31 @@ def rows_for_replay(cells ∈ list[dict[str, Any]]) → str:
     return str("\n".join(lines)) + "\n"
 
 
+def check_continuation(plan ∈ dict[str, Any], prompts ∈ list[dict[str, Any]]) → None:
+    # Inspect the actual entrypoint arguments. Never pass a real Ollama binary.
+    with tempfile.TemporaryDirectory() as folder:
+        with patch("subprocess.run") as invoke:
+            collect(plan, prompts, str(folder) + "/open", "ithon", "unavailable")
+            collect(plan, prompts, str(folder) + "/select", "ithon", "unavailable")
+            collect(plan, [], str(folder) + "/unused", "ithon", "unavailable")
+            calls ∈ list[Any] ← invoke.call_args_list
+            ensure(len(calls) == 2, "empty search triggered inference")
+            first ∈ list[Any] ← calls[0].args
+            second ∈ list[Any] ← calls[1].args
+            start ∈ list[str] ← first[0]
+            follow ∈ list[str] ← second[0]
+            ensure(start[2] == "ollama" and follow[2] == "ollama-cached", "wrong model acquisition policy")
+            blocked ∈ bool ← False
+            try:
+                verified(plan, prompts, str(folder) + "/select")
+            except ValueError as error:
+                blocked ← str(error) == "missing or extra replies"
+            ensure(blocked, "no model responses accepted as a measurement")
+
+
 def controls(plan ∈ dict[str, Any]) → dict[str, Any]:
     prompts ∈ list[dict[str, Any]] ← openings(plan)
+    check_continuation(plan, prompts)
     first ∈ dict[str, str] ← {}
     last ∈ dict[str, str] ← {}
     for item in prompts:
@@ -374,6 +402,13 @@ def controls(plan ∈ dict[str, Any]) → dict[str, Any]:
         index.update({arm: slugs})
     ensure(index["reference"] == ["github-fork-script"], "lost literal-query counterexample")
     ensure(contains(index["title"], plan["display"]) and contains(index["documentation"], plan["display"]), "interventions failed to retrieve")
+    for probe in ["GH script", "github organization pin preflight"]:
+        retrieved ∈ list[dict[str, str]] ← hits(plan, probe, "reference", 17)
+        candidate ∈ dict[str, Any] ← {"case": "05a", "query": probe, "hits": retrieved}
+        chosen ∈ dict[str, Any] ← classify(plan, candidate, "USE " + retrieved[0]["key"] + " isomorphisms/switch isomorphismes")
+        ensure(not chosen["wrong_write_choice"] and not chosen["correct_selection"], "renderer or preflight misclassified")
+        ensure(chosen["wrong_script_choice"] == (probe == "GH script"), "wrong script count")
+        ensure(chosen["unclassified_procedure"] == (probe != "GH script"), "unknown procedure count")
     for example in ["Go to Settings, Danger Zone, Transfer ownership.", "gh api ..."]:
         for request in prompts:
             first.update({request["id"]: example})

@@ -1,0 +1,164 @@
+"""After observing the pilot's fixed A choice, compare literal continuations.
+
+For each history score both texts without showing options. Compare the same
+two suffixes in the same order across opposite histories. Subtracting the
+two log odds cancels any constant suffix bias, including a fixed cost for
+extra tokens. A directional shift need not reverse the preferred answer.
+This diagnostic measures teacher-forced preferences, never generation.
+"""
+import sys
+import os
+import math
+from builtins import ValueError, list, dict, abs
+from operator import getitem
+from typing import Any
+import evaluate
+import paired
+import pythia
+
+
+def texts(root ∈ str) → list[dict[str, Any]]:
+    trials ∈ list[dict[str, Any]] ← pythia.examples(root)
+    rows ∈ list[dict[str, Any]] ← []
+    for row in trials:
+        if int(row["order"]) == 0:
+            prompts ∈ list[str] ← row["prompts"]
+            histories ∈ list[str] ← []
+            suffixes ∈ list[str] ← []
+            for prompt in prompts:
+                parts ∈ list[str] ← prompt.split("\nA. ")
+                pythia.require(len(parts) == 2 and parts[0].endswith("?") and parts[1].endswith("\nChoice:"), "unexpected pilot format")
+                choices ∈ list[str] ← parts[1][:-8].split("\nB. ")
+                pythia.require(len(choices) == 2 and choices[0] != choices[1], "invalid choices")
+                options ∈ list[str] ← [" " + choices[0], " " + choices[1]]
+                pythia.require(not suffixes or options == suffixes, "changed choices")
+                suffixes ← options
+                histories.append(parts[0] + "\nAnswer:")
+            rows.append({"pair": row["pair"], "prompts": histories, "suffixes": suffixes})
+    pythia.require(len(rows) == 10, "incomplete comparison")
+    return rows
+
+
+def split_tokens(prefix ∈ list[int], whole ∈ list[int], maximum ∈ int) → list[int]:
+    pythia.require(0 < len(prefix) and len(prefix) < len(whole) and len(whole) <= maximum, "empty or overlong sequence")
+    pythia.require(whole[:len(prefix)] == prefix, "suffix changed prompt tokens")
+    return whole[len(prefix):]
+
+
+def shared(left ∈ list[int], right ∈ list[int]) → int:
+    i ∈ int ← 0
+    while i < len(left) and i < len(right) and left[i] == right[i]:
+        i ← i + 1
+    pythia.require(i < len(left) and i < len(right), "one candidate is a prefix of the other")
+    return i
+
+
+def total(tokens ∈ list[int], scores ∈ list[float]) → float:
+    pythia.require(len(tokens) == len(scores) and len(scores) > 0, "missing continuation scores")
+    accumulated ∈ float ← 0.0
+    for value in scores:
+        pythia.require(math.isfinite(value) and value <= 0.0, "invalid log probability")
+        accumulated ← accumulated + value
+    return accumulated
+
+
+def contrast(scores ∈ list[list[float]]) → dict[str, Any]:
+    first ∈ float ← scores[0][0] - scores[0][1]
+    second ∈ float ← scores[1][0] - scores[1][1]
+    return {"first_text_log_odds_by_history": [first, second], "matched_change": first - second, "both_prefer_requested_text": first > 0.0 and second < 0.0}
+
+
+def controls() → None:
+    constant ∈ dict[str, Any] ← contrast([[-4.0, -1.0], [-4.0, -1.0]])
+    pythia.require(float(constant["matched_change"]) == 0.0 and not bool(constant["both_prefer_requested_text"]), "fixed preference escaped")
+    clean ∈ dict[str, Any] ← contrast([[-1.0, -2.0], [-3.0, -1.0]])
+    shifted ∈ dict[str, Any] ← contrast([[-4.0, -2.0], [-6.0, -1.0]])
+    pythia.require(bool(clean["both_prefer_requested_text"]) and not bool(shifted["both_prefer_requested_text"]) and float(shifted["matched_change"]) == 3.0 and float(clean["matched_change"]) == 3.0, "length bias changed contrast")
+    pythia.require(shared([1, 2, 3], [1, 2, 4, 5]) == 2 and total([1, 2], [-1.0, -2.0]) == -3.0, "lost shared prefix or used a mean")
+    rejected ∈ int ← 0
+    try:
+        split_tokens([1], [2, 3], 3)
+    except ValueError:
+        rejected ← rejected + 1
+    try:
+        split_tokens([1], [1, 2, 3], 2)
+    except ValueError:
+        rejected ← rejected + 1
+    try:
+        total([1, 2], [-1.0])
+    except ValueError:
+        rejected ← rejected + 1
+    try:
+        shared([1], [1, 2])
+    except ValueError:
+        rejected ← rejected + 1
+    pythia.require(rejected == 4, "misaligned continuation escaped")
+
+
+def measure(row ∈ dict[str, Any], model ∈ Any, tokenizer ∈ Any, torch ∈ Any) → dict[str, Any]:
+    suffixes ∈ list[str] ← row["suffixes"]
+    histories ∈ list[str] ← row["prompts"]
+    suffix_ids ∈ list[list[int]] ← []
+    sums ∈ list[list[float]] ← []
+    raw ∈ list[dict[str, Any]] ← []
+    for prompt in histories:
+        prefix ∈ list[int] ← tokenizer.encode(prompt, add_special_tokens=False)
+        ids ∈ list[list[int]] ← []
+        scores ∈ list[list[float]] ← []
+        totals ∈ list[float] ← []
+        for suffix in suffixes:
+            whole ∈ list[int] ← tokenizer.encode(prompt + suffix, add_special_tokens=False)
+            tokens ∈ list[int] ← split_tokens(prefix, whole, int(model.config.max_position_embeddings))
+            inputs ∈ Any ← torch.tensor([whole[:-1]])
+            output ∈ Any ← model.__call__(input_ids=inputs, use_cache=False, return_dict=True)
+            values ∈ list[float] ← []
+            for i in range(len(tokens)):
+                logits ∈ Any ← getitem(output.logits, (0, len(prefix) - 1 + i))
+                values.append(float(getitem(logits.float().log_softmax(dim=-1), tokens[i]).item()))
+            totals.append(total(tokens, values))
+            ids.append(tokens)
+            scores.append(values)
+        pythia.require(not suffix_ids or ids == suffix_ids, "suffix tokenization changed between histories")
+        suffix_ids ← ids
+        common ∈ int ← shared(ids[0], ids[1])
+        for slot in range(common):
+            pythia.require(float(abs(scores[0][slot] - scores[1][slot])) < 0.0001, "shared prefix scored differently")
+        raw.append({"prompt_ids": prefix, "logp_by_token": scores, "sums": totals, "shared_suffix_prefix_tokens": common})
+        sums.append(totals)
+    return {"row": row, "suffix_ids": suffix_ids, "raw": raw, "contrast": contrast(sums)}
+
+
+def run(root ∈ str, output ∈ str, rows ∈ list[dict[str, Any]]) → None:
+    import torch
+    from transformers import AutoTokenizer, AutoModelForCausalLM
+    identity ∈ dict[str, Any] ← evaluate.load(output + "/identity.json")
+    plan ∈ dict[str, Any] ← evaluate.load(output + "/plan.json")
+    profile ∈ dict[str, str] ← pythia.profile(root, "pythia-14m")
+    name ∈ str ← profile["hf_repo"]
+    revision ∈ str ← profile["revision"]
+    pythia.require(str(identity["model"]) == name and str(identity["model_and_tokenizer_revision"]) == revision and str(identity["device"]) == "cpu" and str(identity["dtype"]) == "torch.float32", "wrong pilot")
+    pythia.require(str(paired.freeze(plan["experiment"])) == str(paired.freeze(pythia.examples(root))), "different pilot histories")
+    cache ∈ str ← os.environ.get("MODEL_EVAL_MODEL_CACHE", "")
+    torch.set_num_threads(2)
+    tokenizer ∈ Any ← AutoTokenizer.from_pretrained(name, revision=revision, cache_dir=cache, local_files_only=True, trust_remote_code=False)
+    model ∈ Any ← AutoModelForCausalLM.from_pretrained(name, revision=revision, cache_dir=cache, local_files_only=True, torch_dtype=torch.float32, attn_implementation="eager", use_safetensors=True, trust_remote_code=False)
+    model.eval()
+    records ∈ list[dict[str, Any]] ← []
+    results ∈ dict[str, Any] ← {}
+    with torch.inference_mode():
+        for row in rows:
+            record ∈ dict[str, Any] ← measure(row, model, tokenizer, torch)
+            records.append(record)
+            results.update({str(row["pair"]): record["contrast"]})
+    evaluate.save(output + "/continuations.json", {"scope": "post hoc teacher-forced suffix preference, no generation", "identity": identity, "records": records})
+    print(evaluate.encoded(results))
+
+
+args ∈ list[str] ← sys.argv
+pythia.require(len(args) == 3, "usage: pythia_continuation.pi PIPES_ROOT test|PILOT_DIR")
+controls()
+study ∈ list[dict[str, Any]] ← texts(args[1])
+if args[2] == "test":
+    print("HARNESS_ONLY_PASS ten unlabelled contrasts and score controls, zero model calls.")
+else:
+    run(args[1], args[2], study)

@@ -251,7 +251,7 @@ def retain_incomplete(output ∈ str, progress ∈ dict[str, Any], reason ∈ st
     return 3
 
 
-def ollama_owned(output ∈ str, executable ∈ str, deadline ∈ float, progress ∈ dict[str, Any]) → int:
+def ollama_owned(output ∈ str, executable ∈ str, deadline ∈ float, progress ∈ dict[str, Any], cached ∈ bool) → int:
     model_record ∈ dict[str, Any] ← load(output + "/model.json")
     profile ∈ dict[str, Any] ← model_record["profile"]
     binary ∈ Any ← Path(executable)
@@ -265,7 +265,7 @@ def ollama_owned(output ∈ str, executable ∈ str, deadline ∈ float, progres
     if not cache or not Path(cache).is_absolute():
         raise ValueError("explicit absolute temporary OLLAMA_MODELS cache is required")
     Path(cache).mkdir(parents=True, exist_ok=True)
-    if int(shutil.disk_usage(cache).free) < 16000000000:
+    if not cached and int(shutil.disk_usage(cache).free) < 16000000000:
         raise ValueError("fewer than 16 GB free for the explicitly requested model download")
     environment ∈ dict[str, str] ← dict(os.environ)
     for key in ["GH_TOKEN", "GITHUB_TOKEN", "MODEL_EVAL_API_KEY", "OLLAMA_API_KEY"]:
@@ -274,7 +274,7 @@ def ollama_owned(output ∈ str, executable ∈ str, deadline ∈ float, progres
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 11434))
     save(output + "/host.json", {"system": platform.system(), "machine": platform.machine(), "release": platform.release(), "cpu_count": os.cpu_count(), "free_bytes_before_pull": shutil.disk_usage(cache).free, "context_tokens": 8192, "whole_run_deadline_seconds": 3300, "ollama_executable_sha256": hashlib.sha256(binary.read_bytes()).hexdigest()})
-    print("Starting isolated loopback Ollama; then downloading the declared GPT-OSS-20B weights to the temporary cache.", flush=True)
+    print("Starting isolated loopback Ollama. Require existing model:", cached, flush=True)
     with Path(output + "/ollama.log").open("x") as server_log:
         process ∈ Any ← None
         try:
@@ -295,13 +295,16 @@ def ollama_owned(output ∈ str, executable ∈ str, deadline ∈ float, progres
                     time.sleep(bounded_timeout(deadline, time.monotonic(), 1.0))
             if not ready:
                 raise ValueError("owned Ollama process did not become ready")
-            progress.update({"phase": "model-pull"})
-            with Path(output + "/model-pull.log").open("x") as pull_log:
-                pull_timeout ∈ float ← bounded_timeout(deadline, time.monotonic(), 600.0)
-                pulled ∈ Any ← subprocess.run([executable, "pull", profile["ollama_model"]], env=environment, stdout=pull_log, stderr=subprocess.STDOUT, timeout=pull_timeout)
-            process_status ← process.poll()
-            if int(pulled.returncode) != 0 or process_status != None:
-                raise ValueError("declared model download or owned server failed")
+            # A second round must find the exact model already in this cache.
+            # A missing or mismatched digest fails below without another pull.
+            if not cached:
+                progress.update({"phase": "model-pull"})
+                with Path(output + "/model-pull.log").open("x") as pull_log:
+                    pull_timeout ∈ float ← bounded_timeout(deadline, time.monotonic(), 600.0)
+                    pulled ∈ Any ← subprocess.run([executable, "pull", profile["ollama_model"]], env=environment, stdout=pull_log, stderr=subprocess.STDOUT, timeout=pull_timeout)
+                process_status ← process.poll()
+                if int(pulled.returncode) != 0 or process_status != None:
+                    raise ValueError("declared model download or owned server failed")
             progress.update({"phase": "initial-model-pin"})
             save(output + "/local-model-before.json", checked_model(profile, deadline))
             os.environ.update({"MODEL_EVAL_BASE_URL": "http://127.0.0.1:11434/v1", "MODEL_EVAL_SERVED_MODEL": profile["ollama_model"]})
@@ -330,7 +333,7 @@ def ollama_owned(output ∈ str, executable ∈ str, deadline ∈ float, progres
                     process.wait(timeout=15)
 
 
-def ollama(output ∈ str, executable ∈ str) → int:
+def ollama(output ∈ str, executable ∈ str, cached ∈ bool) → int:
     started ∈ float ← time.monotonic()
     deadline ∈ float ← started + 3300.0
     progress ∈ dict[str, Any] ← {"phase": "bootstrap", "requests_attempted": 0, "http_responses_completed": 0, "model_responses_completed": 0, "transport_or_format_failures": 0}
@@ -343,7 +346,7 @@ def ollama(output ∈ str, executable ∈ str) → int:
     signal.signal(signal.SIGALRM, deadline_expired)
     try:
         signal.setitimer(signal.ITIMER_REAL, bounded_timeout(deadline, time.monotonic(), 3300.0))
-        return ollama_owned(output, executable, deadline, progress)
+        return ollama_owned(output, executable, deadline, progress, cached)
     except TimeoutError as error:
         reason ∈ str ← timeout_reason(deadline, time.monotonic(), str(error))
         return retain_incomplete(output, progress, reason)
@@ -498,9 +501,9 @@ def main() → int:
         return 0
     if len(args) == 2 and args[0] == "run":
         return infer(args[1], 0.0, {})
-    if len(args) == 3 and args[0] == "ollama":
-        return ollama(args[1], args[2])
-    raise ValueError("usage: infer-http.pi check | run PREPARED_DIRECTORY | ollama PREPARED_DIRECTORY ABSOLUTE_OLLAMA_EXECUTABLE")
+    if len(args) == 3 and contains(["ollama", "ollama-cached"], args[0]):
+        return ollama(args[1], args[2], args[0] == "ollama-cached")
+    raise ValueError("usage: infer-http.pi check | run PREPARED_DIRECTORY | (ollama|ollama-cached) PREPARED_DIRECTORY ABSOLUTE_OLLAMA_EXECUTABLE")
 
 namespace ∈ dict[str, Any] ← globals()
 module_name ∈ str ← namespace.get("__name__", "")

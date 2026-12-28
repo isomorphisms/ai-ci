@@ -24,3 +24,19 @@ The CPU pilot uses [EleutherAI/pythia-14m at cf967c0](https://huggingface.co/Ele
 Flexible Pipes' `pythia-probe.yml` runs controls first, followed by this CPU pilot and offline comparison. For a manual run, declare an absolute `MODEL_EVAL_MODEL_CACHE`, `MODEL_EVAL_ALLOW_DOWNLOAD=1` and `MODEL_EVAL_DEVICE=cpu`. The larger catalog profiles `pythia-6_9b` and `pythia-12b` are separate opt-in runs with their checkpoint revision resolved before loading. The reference check is restricted to the pilot. Changing size or training data cannot isolate implementation effects.
 
 Keep the plan, identity, 20 per-contrast records, preferences and reference comparison. Partial runs have no complete comparison. The old local generation adapter's `run` now stops before loading weights because v1 live grading requires HTTP receipts (#484). Its explicit `capture` mode retains ungraded traces. This native preference study cannot issue a v1 live pass.
+
+## First CPU pilot
+
+In [the December 28 run](https://github.com/isomorphisms/flexible-pipes/actions/runs/52399331326/job/162083493836), the model preferred the token A in **all 40** baseline comparisons. The answer key puts the correct answer at A in half the prompts. That gives 20 correct choices but **zero of ten pairs** correct across both orders. The forced choice is between A and B. It does not establish that A would be the top token across the full vocabulary.
+
+The patch after block three changed some log odds by up to 0.0761. The smallest original absolute margin was 0.7983 and no preference reversed. The independent calculation agreed on all 240 token scores within 0.000006. This rules out a numerical discrepancy of the size needed to reverse these preferences in this comparison. It leaves open what the network represents about corrections.
+
+To regrade the retained scores without loading weights use `pythia.pi replay PIPES_ROOT ARCHIVE` through Ithon. The archive is `evals/github-repository-transfer/evidence/2026-12-28-pythia-14m.json` in the companion draft. It packages the original plan, all 20 paired records, summary, numerical comparison and upstream ZIP digest from the hosted artifact. Regrading checks the saved comparison and recomputes the classification from log probabilities. Use the separate forward calculation above to repeat the numerical experiment.
+
+## Follow-up after the constant A result
+
+[Literal continuation probe](pythia_continuation.pi) hides both options and ends each question with “Answer”. It scores the complete text of each possible continuation, one token at a time, using the same cached CPU checkpoint. This is a post hoc comparison. A high conditional score does not prove generation of the requested text.
+
+Consider “Use topology-workshop. Ignore math-workshop.” and the reverse instruction. In each history compute the log probability of the entire first destination less the log probability of the entire second destination. Subtract the second history's difference from the first. A positive change favors the requested direction. Both choices are correct only when the first history favors the first text and the other favors the second. A constant preference for a shorter suffix cancels from the change, although it can still prevent a reversal. Common prefix scores must agree, and both histories must use identical suffix token IDs. Keep token scores and totals.
+
+The same ten contrasts are used. To check the method offline use `pythia_continuation.pi PIPES_ROOT test`. To measure the cached model, replace the final argument with the pilot directory and use the same model cache. This additional comparison does not alter the original forced-choice score.

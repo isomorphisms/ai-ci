@@ -237,12 +237,48 @@ def run(root ∈ str, model_key ∈ str, directory ∈ str, experiment ∈ list[
     return 0
 
 
+def replay_archive(root ∈ str, source ∈ str, experiment ∈ list[dict[str, Any]]) → None:
+    """Recompute the outcome of the 14M diagnostic from retained token scores."""
+    archive ∈ dict[str, Any] ← evaluate.load(source)
+    plan ∈ dict[str, Any] ← archive["plan"]
+    summary ∈ dict[str, Any] ← archive["summary"]
+    records ∈ list[dict[str, Any]] ← archive["records"]
+    comparison ∈ dict[str, Any] ← archive["reference"]
+    identity ∈ dict[str, Any] ← summary["identity"]
+    chosen ∈ dict[str, str] ← profile(root, "pythia-14m")
+    require(plan["model"] == chosen and plan["experiment"] == experiment and plan["candidate_suffixes"] == [" A", " B"], "different probe")
+    require(identity["model_and_tokenizer_revision"] == chosen["revision"] and identity["model"] == chosen["hf_repo"], "different checkpoint")
+    require(str(paired.freeze(records)) == summary["records_sha256"], "record digest changed")
+    result ∈ dict[str, Any] ← summarize(experiment, records)
+    for field in result:
+        require(str(paired.freeze(result[field])) == str(paired.freeze(summary[field])), "retained margin or outcome mismatch")
+    require(comparison["matched"] and comparison["count"] == 240 and 0.0 <= float(comparison["max_abs_logp_difference"]) <= 0.0005, "missing independent comparison")
+    first ∈ int ← 0
+    positive ∈ int ← 0
+    flips ∈ int ← 0
+    pairs ∈ dict[str, list[dict[str, Any]]] ← result["pairs"]
+    for pair in pairs:
+        for row in pairs[pair]:
+            before ∈ float ← row["margin"]
+            after ∈ float ← row["after_patch"]
+            if before > 0.0:
+                positive ← positive + 1
+            if (before > 0.0 and row["order"] == row["member"]) or (before < 0.0 and row["order"] != row["member"]):
+                first ← first + 1
+            if before * after < 0.0:
+                flips ← flips + 1
+    print("Retained 14M pilot. A preferred", first, "of 40. Correct", positive, "of 40. Complete pairs", len(result["correct_both_orders"]), "of 10. Sign reversals", flips)
+
+
 def main() → int:
     args ∈ list[str] ← sys.argv
-    require((len(args) == 3 and args[1] == "test") or (len(args) == 5 and args[1] == "run"), "usage: pythia.pi test PIPES_ROOT | run PIPES_ROOT MODEL NEW_DIRECTORY")
+    require((len(args) == 3 and args[1] == "test") or (len(args) == 5 and args[1] == "run") or (len(args) == 4 and args[1] == "replay"), "usage: pythia.pi test PIPES_ROOT | run PIPES_ROOT MODEL NEW_DIRECTORY | replay PIPES_ROOT ARCHIVE")
     root ∈ str ← str(Path(args[2]).resolve())
     experiment ∈ list[dict[str, Any]] ← examples(root)
     controls(experiment)
+    if args[1] == "replay":
+        replay_archive(root, args[3], experiment)
+        return 0
     if args[1] == "test":
         print("HARNESS_ONLY_PASS 10 pairs, two key orders, reciprocal patch, fixed-answer and sham controls. No model calls.")
         return 0
