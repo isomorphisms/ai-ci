@@ -7,9 +7,8 @@ def doc: "cb39fd3ab307be7dc6e96d8bd1ec2807935a491360d2a1eb5ac91226ab29ccd8";
 def source: "isomorphisms/ib@"+ib+":tests/fixtures/arxiv_site/html/2401.00001";
 def payload: ["AVE-EXACT-1",source,"2401.00001","math[1]",doc,"real","W=1",expr,sparse,
  "65x65","height=2","yaw=0","pitch=0","zoom=1","OG_1X1","unit-sphere","default","math-bottom-up"]|join("|");
-def settings: {width:65,height:65,height_world:2,yaw:0,pitch:0,zoom:1,aa:"OG_1X1",clip:"unit-sphere",scene:"default",order:"math-bottom-up"};
-def positives: ["cold","warm","recreated"];
-def negatives: ["wrong-sign","wrong-exponent","wrong-source","wrong-chart","wrong-domain","wrong-settings","bad-version","wrong-sparse","malformed","missing","wrong-type","oversized","stale"];
+
+def negatives: ["wrong-sign","wrong-exponent","wrong-source","wrong-chart","wrong-domain","wrong-settings","bad-version","wrong-sparse","malformed","missing","wrong-type","oversized"];
 def changed($i;$v): payload|split("|")|.[$i]=$v|join("|");
 def bad($name):
   if $name=="wrong-sign" then changed(7;mutant)
@@ -24,50 +23,122 @@ def bad($name):
   elif $name=="missing" then null
   elif $name=="wrong-type" then 1
   elif $name=="oversized" then payload+("x"*1024)
-  elif $name=="stale" then payload
   else error("unknown negative control") end;
-def nonempty: type=="string" and length>0;
-def scalar_id: (type=="string" and length>0) or type=="number";
-def allkeys($names): . as $r|all($names[]; . as $k|$r|has($k));
-def committed: .committed_payload==payload and .editor_text==expr and .committed_sparse==sparse;
-def common:
-  allkeys(["case","component","action","extra_key","apk_sha256","observer_sha256","host_receipt_sha256",
-    "frame_source","settings_observed","observation_id","frame_sha256","received_payload",
-    "committed_payload","editor_text","committed_sparse","result","frame_generation","previous_generation"])
-  and .component=="org.algebraicvarietyexplorer.AVEActivity"
-  and (if .case=="recreated" then .action==null and .extra_key==null
-       else .action=="org.algebraicvarietyexplorer.action.RESTORE_EXACT_SURFACE"
-       and .extra_key=="org.algebraicvarietyexplorer.extra.EXACT_SURFACE_V1" end)
-  and .apk_sha256==$apk and .observer_sha256==$observer and .host_receipt_sha256==$host_sha
-  and .frame_source=="actual-displayed-ImageView" and .settings_observed==settings
-  and (.observation_id|nonempty) and .frame_sha256==._actual_frame_sha256
-  and (.frame_generation|scalar_id) and (.previous_generation|scalar_id);
-def validhost:
+
+def exact_action: "org.algebraicvarietyexplorer.action.RESTORE_EXACT_SURFACE";
+def key: "org.algebraicvarietyexplorer.extra.EXACT_SURFACE_V1";
+def component: "org.algebraicvarietyexplorer.AVEActivity";
+def sphere: "x^2+y^2+z^2-0.64";
+def restored: "Exact fixture restored (65x65 OG_1X1)";
+def refused: "Exact fixture refused: invalid or unrecognized source binding";
+def positive: type=="string" and test("^[1-9][0-9]{0,17}$");
+def digest: type=="string" and test("^[0-9a-f]{64}$") and .!=("0"*64);
+def settings: ["quality-OG_1X1","65","65","2","0","0","1","unit-sphere-clip","math-bottom-up","default-scene"];
+def validhost($hash):
   length==1 and (.[0]|
     .kind=="HOST_ENGINE_PIXELS_NOT_RELEASE_MEDIA"
     and .renderer_sha=="1cc2efd1ee6f0435d0622dd3b1864155eefb45a9"
-    and .formula==expr and (.fixture|
-      .sparse==sparse and .chart=="W=1" and .domain=="real" and .document_sha256==doc
-      and .ib_revision==ib and .paper=="2401.00001" and (.ordinal|tostring)=="1"));
-($host|validhost)
-and (($cases|map(.case))==(positives+negatives))
-and (($cases|map(.observation_id)|unique|length)==($cases|length))
-and all($cases[]; common and committed)
-and ($cases[1].activity_identity|scalar_id)
-and all($cases[0:3][];
-   .result=="accepted"
-   and .received_payload==(if .case=="recreated" then null else payload end)
-   and .framework_observation==({"cold":"fresh-activity","warm":"existing-activity-new-intent","recreated":"new-activity-saved-state"}[.case])
-   and .frame_generation!=.previous_generation
-   and (if .case=="warm" then allkeys(["prior_editor_text","prior_frame_sha256"]) and
-       (.prior_editor_text|type=="string") and .prior_editor_text!=expr and
-       (.prior_frame_sha256|type=="string" and test("^[0-9a-f]{64}$")) and .prior_frame_sha256!=.frame_sha256
-       elif .case=="recreated" then .old_activity_destroyed==true and (.activity_identity|scalar_id) and
-           .activity_identity!=$cases[1].activity_identity else true end))
-and all($cases[3:][];
-   . as $r | .received_payload==bad(.case) and .applied_control==.case
-   and .result=="refused" and (.refusal_reason|nonempty)
-   and .frame_generation==.previous_generation
-   and (if .case=="stale" then .framework_observation=="superseded-render-completion-observed"
-       and (.superseded_generation|scalar_id) and .superseded_generation!=.frame_generation else true end))
-and all($cases[]; .frame_sha256==$cases[0].frame_sha256)
+    and .formula==expr and .settings==settings and .argb_sha256==$hash and ($hash|digest)
+    and (.driver_argv|length)==5 and .driver_argv[1:3]==[expr,"1"] and .driver_argv[4]=="exact"
+    and (.fixture|.sparse==sparse and .chart=="W=1" and .domain=="real"
+      and .document_sha256==doc and .ib_revision==ib and .paper=="2401.00001"
+      and (.ordinal|tostring)=="1"));
+def require($condition;$why): if $condition==true then . else error($why) end;
+
+# Read the instrumentation transcript independently of the Explorer exporter.
+# Status boundaries and the field multiset must agree with the exported samples.
+def transcript($raw;$events):
+  ($raw|gsub("\r\n";"\n")|split("\n")) as $lines
+  | ([$lines[] | select(startswith("INSTRUMENTATION_STATUS"))]) as $status
+  | ([$lines[]|select(startswith("INSTRUMENTATION_RESULT: "))|split("=")[0]]) as $keys
+  | ($status|length)==31*15
+    and all(range(0;31); . as $i |
+      $status[15*$i+14]=="INSTRUMENTATION_STATUS_CODE: 2" and
+      ($status[15*$i:15*$i+14]|sort)==
+        ($events[$i]|to_entries|map("INSTRUMENTATION_STATUS: ave_"+.key+"="+.value)|sort))
+    and ([$lines[]|select(startswith("INSTRUMENTATION_CODE:"))]==["INSTRUMENTATION_CODE: -1"])
+    and ($keys|length)==($keys|unique|length)
+    and all($lines[]; test("^(onError:|INSTRUMENTATION_(FAILED|ABORTED|RESULT: (shortMsg|stack|longMsg)=))")|not)
+    and all(["ave_observer_result=PASS Explorer installed checked-DEX Activity","scenarios=9",
+      "exact_refusal_count=12","exact_restore=PASS cold warm recreation refusal 65x65 ImageView pixels",
+      "exact_stale=PASS held worker callback delivered after refusal with Bitmap unchanged",
+      "recreation_new_instance_resumed=true","recreation_new_instance_seen=true",
+      "recreation_previous_destroyed=true","exact_argb_base64="+$events[3].argb][];
+      . as $field | ($lines|index("INSTRUMENTATION_RESULT: "+$field))!=null);
+
+def sent($value):
+  .action==exact_action and
+  (if $value==null then .extra_type=="missing" and .payload==""
+   elif ($value|type)=="number" then .extra_type=="int" and .payload==($value|tostring)
+   else .extra_type=="string" and .payload==$value end);
+def no_launch: .action=="" and .extra_type=="none" and .payload=="";
+def order:
+  ["cold","baseline","warm","recreated"] +
+  [range(0;12)|"refuse-\(.)","recover-\(.)"] + ["held","superseded","stale"];
+def ids: [.activity,.bitmap,.time]|all(positive);
+def frame: .width=="65" and .height=="65" and .editor==expr;
+def exact: frame and .status==restored and sent(payload);
+def pixels($android;$b64):
+  .[1].argb!=$android and all(.[]|select(.case!="baseline"); .argb==$b64);
+def chain:
+  . as $e
+  | (map(.case)==order)
+    and all(.[]; .component==component and ids)
+    and all(range(1;31); . as $i |
+      ($e[$i-1].time | [length,.]) < ($e[$i].time | [length,.]))
+    and all(.[0:28][]; .callback=="0")
+    and (.[0]|exact)
+    and (.[1]|.action=="android.intent.action.MAIN" and .extra_type=="missing"
+      and .payload=="" and .editor==sphere and (.status|startswith("Degree 2 "))
+      and (.argb|digest) and (.width|positive) and (.height|positive))
+    and (.[2]|exact)
+    and (.[3]|frame and no_launch and .status==restored)
+    and (.[0].activity!=.[1].activity and .[1].activity==.[2].activity)
+    and ([.[0].activity,.[1].activity,.[3].activity]|unique|length)==3
+    and all(.[3:][]; .activity==$e[3].activity)
+    # One new Bitmap on each successful render. The observer also compares
+    # live object references, independent of these exported identity hashes.
+    and ([.[0,1,2,3].bitmap, (range(5;28;2) as $i | .[$i].bitmap)]|unique|length)==16
+    and all(range(0;12); . as $i | (4+2*$i) as $n |
+      ($e[$n]|frame and sent(bad(negatives[$i])) and .status==refused
+        and .bitmap==$e[$n-1].bitmap) and ($e[$n+1]|exact))
+    # A valid in-flight request was superseded by a wrong-sign intent.
+    # Delivering the same held callback is a third event, not a new launch.
+    and (.[28]|frame and sent(payload) and (.status|startswith("Rendering 65 × 65"))
+      and (.callback|positive))
+    and (.[29]|frame and sent(bad("wrong-sign")) and .status==refused)
+    and (.[30]|frame and no_launch and .status==refused)
+    and all(.[28:][]; .bitmap==$e[27].bitmap and .callback==$e[28].callback);
+
+# Independent external process launches. Confirm typed argv, delivery to the
+# existing Activity, and the editor and status in the actual hierarchy.
+def extnames: ["cold-invalid","cold-exact","ordinary-baseline","warm-exact"] +
+  [negatives[] | ., "recover-"+.];
+def args($value):
+  if $value==null then [] elif ($value|type)=="number" then ["--ei",key,($value|tostring)]
+  else ["--es",key,$value] end;
+def node($id;$value):
+  ("resource-id=\"org.algebraicvarietyexplorer:id/"+$id+"\"") as $attr
+  | (split($attr)|length)==2 and contains("text=\""+$value+"\" "+$attr);
+def launched($warm):
+  (split("\n")|map(rtrimstr("\r"))) as $lines
+  | ([$lines[]|select(test("^(Error|Status|Activity):"))]==
+     ["Status: ok","Activity: org.algebraicvarietyexplorer/.AVEActivity"])
+    and ([$lines[]|select(startswith("LaunchState: "))] ==
+       [if $warm then "LaunchState: UNKNOWN (0)" else "LaunchState: COLD" end])
+    and (contains("intent has been delivered")==$warm)
+    and ($lines|index("Complete"))!=null;
+def external:
+  . as $a | (map(.name)==extnames) and
+  all(range(0;28); . as $i | $a[$i] |
+    ($i>=3) as $warm | ($i==0 or ($i>=4 and $i%2==0)) as $reject |
+    (if $i==0 then "invalid" elif $i==2 then null elif $reject then bad(.name) else payload end) as $value
+    | .argv==(["am","start","-W","-n","org.algebraicvarietyexplorer/.AVEActivity","-a",
+        (if $i==2 then "android.intent.action.MAIN" else exact_action end)]
+        + (if $warm then ["-f","0x20000000"] else [] end) + args($value))
+      and (.start|launched($warm))
+      and .ui.editor==(if ($i==0 or $i==2) then sphere else expr end)
+      and (if $i==2 then (.ui.status|startswith("Degree 2 "))
+           elif $reject then .ui.status==refused else .ui.status==restored end)
+      and .ui.screenshot_sha256==.shot
+      and (.xml|node("formula";$a[$i].ui.editor) and node("status";$a[$i].ui.status)));

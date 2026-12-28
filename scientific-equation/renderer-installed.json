@@ -1,0 +1,17 @@
+{
+  "source": "f70985f8c3c6218f8c8e6ae5601dd40c51bfb3a3",
+  "run": 52384315677,
+  "attempt": 1,
+  "job": 162049742033,
+  "artifact": 18089488385,
+  "zip_sha256": "a77c205b6c3a8f1cd4736d5eb4e5c827d9cc666019a7212f38490a8af8801c1f",
+  "sha256": {
+    "app": "39049245f009cc29d3ccb4c8d150285bf1d70225868fbdebcee157ddd5d6ab15",
+    "observer": "ab989e64716b2894b4a4975eef4d57d2a710ecab1ffd506eb5b2f669e12980f3",
+    "cert": "7c505e0b2006a1af6bdeb27c76d6e30a3813ef9559d188c3a1af7e005ffba26a",
+    "app_dex": "b010581a8f169a9831f2cb5d97bcb13b8fe008f1403aaf165f43ab4572bec3c6",
+    "observer_dex": "67d89ee3417a8212e948e2d13b1c8bf57fbc8c7a89f138b801c79748b0ac2eb4",
+    "x86_64": "a9ef85a76039c6b8cecf86859881ed0da4128b302197a4b3eecde45cf2695b46",
+    "raw": "7f73d6241f6fe09ebd7cbe06f7816309fed903cc1f394670ce920951eaebf5c3"
+  }
+}

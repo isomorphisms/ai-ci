@@ -1,0 +1,29 @@
+# Resolve exactly one reviewed cross-repository run, even after a rerun.
+# Never extract or execute anything from the archive before verifying its digest.
+set -eu -o pipefail
+var pin = ARGV[0]
+var target = ARGV[1]
+var api = 'repos/isomorphismes/algebraic-variety-explorer-mobile/actions'
+var run = $(jq -er '.run' "$pin")
+var attempt = $(jq -er '.attempt' "$pin")
+var job = $(jq -er '.job' "$pin")
+var artifact = $(jq -er '.artifact' "$pin")
+mkdir "$target"
+gh api "$api/runs/$run/attempts/$attempt" > "$target/run.json"
+gh api "$api/jobs/$job" > "$target/job.json"
+gh api "$api/artifacts/$artifact" > "$target/artifact.json"
+jq -ne --slurpfile pin "$pin" --slurpfile run "$target/run.json" \
+  --slurpfile job "$target/job.json" --slurpfile artifact "$target/artifact.json" '
+  def passed: .status=="completed" and .conclusion=="success";
+  $pin[0] as $p
+  | ($run[0] | .id==$p.run and .run_attempt==$p.attempt and .head_sha==$p.source
+      and .workflow_id==331717717 and passed)
+    and ($job[0] | .id==$p.job and .run_id==$p.run and .run_attempt==$p.attempt
+      and .name=="Source-built Java-free application / Installed checked Activity API 34" and passed)
+    and ($artifact[0] | .id==$p.artifact and .workflow_run.id==$p.run and .workflow_run.head_sha==$p.source
+      and .name==("explorer-installed-api34-"+$p.source) and .expired==false
+      and .digest==("sha256:"+$p.zip_sha256))'
+gh api "$api/artifacts/$artifact/zip" > "$target/evidence.zip"
+var expected = $(jq -er '.zip_sha256 | select(test("^[a-f0-9]{64}$"))' "$pin")
+printf '%s  %s\n' "$expected" "$target/evidence.zip" | sha256sum -c -
+unzip -q "$target/evidence.zip" -d "$target/evidence"

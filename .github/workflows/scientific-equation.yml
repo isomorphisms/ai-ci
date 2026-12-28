@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   independent-oracle:
@@ -98,6 +99,52 @@ jobs:
             "$GITHUB_WORKSPACE/independent-renderer-evidence" | tee independent-renderer-verdict.txt
           grep -Fx 'PASS: independent bounded host pixel acceptance; no release promotion' independent-renderer-verdict.txt
           grep -Fx 'NOT_RUN: finished media, Android exact-restore, physical C67' independent-renderer-verdict.txt
+
+      - name: Qualify the declared native ICK compiler
+        id: ick
+        uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/catfood
+          ref: 609a9628d5a52860f956bf62e0914a0cd03292ae
+          path: .tools/catfood
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/grease
+          ref: f19c94c6df18cddbdc1e81463e5bd689533e3c13
+          path: .tools/runtime/grease
+          submodules: true
+          persist-credentials: false
+      - name: Build the pinned Grease runtime with ICK
+        shell: sh
+        env:
+          CATFOOD_ROOT: ${{ github.workspace }}/.tools/runtime
+          CATFOOD_JOBS: '2'
+          CC: ${{ steps.ick.outputs.compiler }} -fno-link-libatomic -std=gnu11
+        run: sh .tools/catfood/build-tools.sh
+
+      - name: Check the Explorer CI run, API 34 job and archive identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .tools/runtime/.build/grease/bin/grease scientific-equation/renderer-fetch.grease \
+            scientific-equation/renderer-installed.json "$RUNNER_TEMP/explorer"
+
+      - name: Compare Android restore events to independently rendered pixels
+        env:
+          GREASE: ${{ github.workspace }}/.tools/runtime/.build/grease/bin/grease
+          EVIDENCE: ${{ runner.temp }}/explorer/evidence
+        run: |
+          independent-renderer-evidence/renderer-oracle verify "$EVIDENCE/exact-math-bottom-up.argb" -1 1
+          sh scientific-equation/renderer-restore.sh "$EVIDENCE" \
+            independent-renderer-evidence/current-native/exact.json \
+            "$EVIDENCE/installed-base.apk" "$EVIDENCE/OBSERVER-EMULATOR-TEST-ONLY.apk" \
+            > independent-renderer-evidence/installed-api34.json
+          jq -e '.matched_frames==30 and (.external_launches|length)==28 and .mutation_controls=="PASS"' \
+            independent-renderer-evidence/installed-api34.json
+          echo 'PASS Android API 34 installed restore, 30 frames and 28 external launches'
 
       - name: Preserve independent evidence and exact revisions
         if: always()
