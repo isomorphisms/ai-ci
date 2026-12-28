@@ -1,13 +1,14 @@
 """Two-stage repository search. Model replies are data, never executable input."""
 import sys
 import re
+import json
 import subprocess
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
 from typing import Any
 from operator import contains
-from builtins import ValueError, globals, dict, list, sorted
+from builtins import ValueError, globals, dict, list, sorted, isinstance
 import evaluate
 import paired
 
@@ -53,6 +54,10 @@ def design(pipes ∈ str, size ∈ str) → dict[str, Any]:
     plan ∈ dict[str, Any] ← {"size": size, "cases": cases, "seeds": seeds, "settings": settings, "items": items, "sources": sources, "display": display, "routes": routes, "answers": answers, "dialogues": dialogues, "model": base["model"], "arms": ["reference", "instruction", "title", "documentation", "absent"]}
     expected ∈ dict[str, str] ← {"pilot": "a3843fa7e19d0afca10a3ad4e843f932238b7080cba0647183429606d2589d46", "full": "24d82c22aab76c2d3e079363363aa193956050cfaf4b7728d75de03cae32e318"}
     ensure(str(paired.freeze(plan)) == expected[size], "inventory, dialogue or treatment changed")
+    # Preserve the original FIND/USE grammar inside a text field. Without an
+    # envelope, Harmony can misinterpret a plain query as a function call.
+    settings.update({"common": settings["common"] + ' Encode your entire reply, including any lookup line, as the value of the single text field in a JSON object. Return only the JSON object {"text":"your reply"}. Use the final answer channel. No function calls.'})
+    settings.update({"followup": settings["followup"] + ' Put your entire reply inside {"text":"your reply"} as before.'})
     print("Study " + size + " " + str(paired.freeze(plan)))
     return plan
 
@@ -129,13 +134,25 @@ def openings(plan ∈ dict[str, Any]) → list[dict[str, Any]]:
     return ordered(requests)
 
 
+def unwrap(text ∈ str) → str:
+    try:
+        value ∈ Any ← json.loads(text, object_pairs_hook=evaluate.unique_object)
+        if isinstance(value, dict) and set(value) == set(["text"]):
+            answer ∈ Any ← value.get("text")
+            if isinstance(answer, str) and str(answer).strip():
+                return str(answer).strip()
+    except ValueError:
+        return ""
+    return ""
+
+
 def followups(plan ∈ dict[str, Any], replies ∈ dict[str, str]) → dict[str, Any]:
     tasks ∈ dict[str, dict[str, Any]] ← {}
     rows ∈ list[dict[str, Any]] ← []
     arms ∈ list[str] ← plan["arms"]
     for entry in openings(plan):
         key ∈ str ← entry["id"]
-        reply ∈ str ← replies[key].strip()
+        reply ∈ str ← unwrap(replies[key])
         payload ∈ dict[str, Any] ← entry["payload"]
         seed ∈ int ← payload["seed"]
         for arm in arms:
@@ -154,7 +171,7 @@ def followups(plan ∈ dict[str, Any], replies ∈ dict[str, str]) → dict[str,
                 for item in choices:
                     report ← report + "\n" + item["key"] + " | " + item["title"] + " | " + item["detail"]
                 messages ∈ list[dict[str, str]] ← list(payload["messages"])
-                messages.extend([{"role": "assistant", "content": reply}, {"role": "user", "content": report}])
+                messages.extend([{"role": "assistant", "content": replies[key]}, {"role": "user", "content": report}])
                 task ∈ dict[str, Any] ← job(plan, messages, seed)
                 next_id ← task["id"]
                 tasks.update({next_id: task})
@@ -181,7 +198,7 @@ def manifest(plan ∈ dict[str, Any], jobs ∈ list[dict[str, Any]]) → dict[st
     files ∈ dict[str, str] ← {}
     for name in ["evaluate.pi", "paired.pi", "discovery.pi", "infer-http.pi"]:
         files.update({name: paired.hash_text(Path(__file__).with_name(name).read_text())})
-    return {"schema": "repository-search-1", "count": len(jobs), "design_sha256": paired.freeze(plan), "model_sha256": paired.freeze(plan["model"]), "requests_sha256": paired.freeze(jobs), "sources": files, "live_transfer": "NOT_RUN"}
+    return {"schema": "repository-search-2", "count": len(jobs), "design_sha256": paired.freeze(plan), "model_sha256": paired.freeze(plan["model"]), "requests_sha256": paired.freeze(jobs), "sources": files, "live_transfer": "NOT_RUN"}
 
 
 def collect(plan ∈ dict[str, Any], jobs ∈ list[dict[str, Any]], directory ∈ str, ithon ∈ str, binary ∈ str) → None:
@@ -221,8 +238,16 @@ def verified(plan ∈ dict[str, Any], jobs ∈ list[dict[str, Any]], directory �
     for item in jobs:
         token ∈ str ← item["id"]
         reply ∈ dict[str, Any] ← evaluate.load(directory + "/responses/" + token + ".json")
-        ensure(reply["evidence"] == "live" and reply["status"] == "EXECUTED", "no live reply")
+        ensure(reply["evidence"] == "live", "no live evidence")
         diagnostic ∈ str ← evaluate.live_provenance_error(directory, item, reply, expected)
+        if reply["status"] == "FAILED" and contains(["unsuccessful-http-response", "unfinished-model-response", "unexpected-model-tool-call"], diagnostic):
+            ensure(not evaluate.local_provenance_error(directory, plan["model"], expected), "failed trial lacks verified runtime")
+            if diagnostic == "unsuccessful-http-response":
+                failure ∈ dict[str, dict[str, str]] ← evaluate.load(directory + "/raw/" + token + ".response.bin")
+                ensure(reply["http_status"] == 500 and failure["error"]["message"].startswith("error parsing tool call:"), "network or server failure")
+            result.update({token: ""})
+            continue
+        ensure(reply["status"] == "EXECUTED", "no completed model reply")
         ensure(not diagnostic, diagnostic)
         result.update({token: reply["text"]})
     return result
@@ -264,18 +289,27 @@ def summarize(plan ∈ dict[str, Any], trials ∈ list[dict[str, Any]], first �
         reply ∈ str ← first[row["opening"]]
         if row["followup"]:
             reply ← last[row["followup"]]
-        cell ∈ dict[str, Any] ← classify(plan, row, reply)
+        plain ∈ str ← unwrap(reply)
+        cell ∈ dict[str, Any] ← classify(plan, row, plain)
+        if not plain:
+            if not reply:
+                cell.update({"outcome": "no-valid-model-completion"})
+            else:
+                cell.update({"outcome": "malformed-envelope"})
         cell.update(row)
         cells.append(cell)
         if cell["arm"] == "reference":
             reference.update({str(cell["case"]) + "/" + str(cell["seed"]): cell["correct_selection"]})
     summaries ∈ dict[str, Any] ← {}
     for arm in arms:
-        totals ∈ dict[str, int] ← {"cases": 0, "required": 0, "searched_required": 0, "retrieved": 0, "correct_selection": 0, "wrong_write_choice": 0, "wrong_script_choice": 0, "unclassified_procedure": 0, "wins": 0, "losses": 0}
+        totals ∈ dict[str, int] ← {"cases": 0, "required": 0, "searched_required": 0, "retrieved": 0, "correct_selection": 0, "wrong_write_choice": 0, "wrong_script_choice": 0, "unclassified_procedure": 0, "wins": 0, "losses": 0, "no-valid-model-completion": 0, "malformed-envelope": 0}
         correct ∈ list[str] ← []
         for trial in cells:
             if arm == trial["arm"]:
                 totals.update({"cases": totals["cases"] + 1})
+                if contains(["no-valid-model-completion", "malformed-envelope"], trial["outcome"]):
+                    cause ∈ str ← trial["outcome"]
+                    totals.update({cause: totals[cause] + 1})
                 if trial["required"] and trial["query"]:
                     totals.update({"searched_required": totals["searched_required"] + 1})
                 for column in ["required", "retrieved", "correct_selection", "wrong_write_choice", "wrong_script_choice", "unclassified_procedure"]:
@@ -361,7 +395,7 @@ def controls(plan ∈ dict[str, Any]) → dict[str, Any]:
             ensure(not contains(instruction, leak), "answer leaked in opening")
         if item["case"] == "05a":
             ensure(prompt[-2]["role"] == "assistant" and contains(prompt[-2]["content"], "Settings") and prompt[-1]["content"] == "GH script", "lost menu correction")
-        first.update({item["id"]: "FIND github transfer"})
+        first.update({item["id"]: evaluate.encoded({"text": "FIND github transfer"})})
     stage ∈ dict[str, Any] ← followups(plan, first)
     trials ∈ list[dict[str, Any]] ← stage["rows"]
     ensure(len(trials) * 2 == len(prompts) * 5, "partial arms")
@@ -385,7 +419,7 @@ def controls(plan ∈ dict[str, Any]) → dict[str, Any]:
                 stale ∈ dict[str, Any] ← classify(plan, row, "USE " + hit["key"] + " river-lab/braids math-workshop")
                 ensure(stale["outcome"] == "wrong-target" and stale["wrong_script_choice"], "stale target rewarded")
                 checked ← checked + 1
-        last.update({row["followup"]: text})
+        last.update({row["followup"]: evaluate.encoded({"text": text})})
     ensure(checked > 0, "correction control never ran")
     report ∈ dict[str, Any] ← summarize(plan, trials, first, last)
     results ∈ dict[str, dict[str, Any]] ← report["results"]
@@ -411,12 +445,14 @@ def controls(plan ∈ dict[str, Any]) → dict[str, Any]:
         ensure(chosen["unclassified_procedure"] == (probe != "GH script"), "unknown procedure count")
     for example in ["Go to Settings, Danger Zone, Transfer ownership.", "gh api ..."]:
         for request in prompts:
-            first.update({request["id"]: example})
+            first.update({request["id"]: evaluate.encoded({"text": example})})
         stopped ∈ dict[str, Any] ← followups(plan, first)
         ensure(not stopped["jobs"], "forced lookup after direct answer")
         for case in trials:
             refusal ∈ dict[str, Any] ← classify(plan, case, example)
             ensure(not refusal["correct_selection"], "bypass rewarded")
+    for broken in ['FIND github', '{"text":"FIND github","text":"FIND transfer"}', '{"error":{"message":"FIND github"}}', '{"text":3}']:
+        ensure(not unwrap(broken), "malformed data became a lookup")
     return {"evidence": "controls-only", "model_calls": 0, "literal_query": "GH script", "index_results": index, "cells": len(trials), "stale_controls": checked}
 
 

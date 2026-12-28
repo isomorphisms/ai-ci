@@ -157,6 +157,14 @@ def infer(output ∈ str, deadline ∈ float, progress ∈ dict[str, Any]) → i
             Path(output + "/raw/" + str(job["id"]) + ".response.bin").write_bytes(raw)
             progress.update({"http_responses_completed": int(progress["http_responses_completed"]) + 1})
             result.update({"http_status": response.status, "raw_sha256": hashlib.sha256(raw).hexdigest()})
+            # A completed parser rejection is evidence of a failed interaction.
+            # Keep that 500 and continue independent search cases. Never recover
+            # or execute anything quoted in the server error.
+            if int(response.status) == 500 and str(manifest.get("schema")) == "repository-search-2":
+                failure ∈ dict[str, Any] ← json.loads(raw)
+                detail ∈ dict[str, Any] ← failure["error"]
+                if str(detail.get("message", "")).startswith("error parsing tool call:"):
+                    transport_complete ← True
             if int(response.status) != 200:
                 raise ValueError("inference HTTP status is not 200; redirects are not followed")
             transport_complete ← True
@@ -391,6 +399,7 @@ def deadline_check() → None:
         deadline_expired(0, None)
 
     expected ∈ dict[str, Any] ← {"expired": {"attempted": 0, "completed": 0, "code": 3}, "after-first": {"attempted": 1, "completed": 1, "code": 3}, "during-response": {"attempted": 1, "completed": 0, "code": 3}, "after-status": {"attempted": 1, "completed": 1, "model_completed": 0, "code": 3}, "complete": {"attempted": 2, "completed": 2, "code": 0}}
+    expected.update({"parser": {"attempted": 2, "completed": 2, "model_completed": 1, "code": 0}})
     with tempfile.TemporaryDirectory(prefix="aici-deadline-control-") as temporary:
         for scenario in expected:
             output ∈ str ← str(temporary) + "/" + scenario
@@ -403,6 +412,8 @@ def deadline_check() → None:
                 payload ∈ dict[str, Any] ← {"model": "harness-only/fixture", "messages": [{"role": "user", "content": "Synthetic timeout fixture."}], "seed": seed, "temperature": 0.2, "max_tokens": 128}
                 jobs.append({"id": digest(str(seed)), "request_sha256": digest(encoded(payload)), "payload": payload})
             manifest ∈ dict[str, Any] ← {"count": 2, "requests_sha256": digest(encoded(jobs)), "model_sha256": digest(encoded(model))}
+            if scenario == "parser":
+                manifest.update({"schema": "repository-search-2"})
             save(output + "/requests.json", jobs)
             save(output + "/model.json", model)
             save(output + "/manifest.json", manifest)
@@ -422,6 +433,10 @@ def deadline_check() → None:
             returned ∈ Any ← Mock(status=200)
             returned.read.configure_mock(return_value=raw)
             transport.getresponse.configure_mock(return_value=returned)
+            if scenario == "parser":
+                rejected_lookup ∈ Any ← Mock(status=500)
+                rejected_lookup.read.configure_mock(return_value=encoded({"error": {"message": "error parsing tool call: raw='FIND example'"}}).encode())
+                transport.getresponse.configure_mock(side_effect=[rejected_lookup, returned])
             if scenario == "expired":
                 clock.configure_mock(return_value=100.0)
             if scenario == "after-first":
@@ -445,6 +460,12 @@ def deadline_check() → None:
                 called_kwargs ∈ dict[str, Any] ← factory.call_args.kwargs
                 if float(called_kwargs["timeout"]) != 100.0:
                     raise ValueError("HTTP timeout was not capped to the remaining whole-run budget")
+            if scenario == "parser":
+                rejected_record ∈ dict[str, Any] ← load(output + "/responses/" + str(jobs[0]["id"]) + ".json")
+                next_record ∈ dict[str, Any] ← load(output + "/responses/" + str(jobs[1]["id"]) + ".json")
+                if receipt["transport_or_format_failures"] != 1 or rejected_record["status"] != "FAILED" or rejected_record["text"] != "" or next_record["status"] != "EXECUTED":
+                    raise ValueError("parser rejection was promoted or suppressed later trials")
+                continue
             if scenario != "complete" and (receipt["status"] != "INCOMPLETE" or receipt["stop_reason"] != "owned-model-run-deadline-reached"):
                 raise ValueError("partial deadline run was promoted to completed inference")
             if scenario == "complete" and receipt["status"] != "EXECUTED":
