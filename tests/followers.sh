@@ -6,7 +6,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 mkdir -p "$tmp/jobs" "$tmp/receipts"
 
-cc -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
+ick=${ICK:-ick}
+ick_link_flags=${ICK_LINK_FLAGS:--fno-link-libatomic}
+"$ick" $ick_link_flags -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
     -o "$tmp/aici-followers" "$root/src/aici_followers.c"
 binary=$tmp/aici-followers
 sha=0123456789abcdef0123456789abcdef01234567
@@ -192,5 +194,32 @@ if "$binary" verify "$tmp/jobs" "$tmp/receipts" > "$tmp/bad.out" 2> "$tmp/bad.er
     exit 1
 fi
 grep -F 'supersession cycle' "$tmp/bad.err" >/dev/null
+
+# The Cat Food ledger crossed 512 jobs as historical obligations accumulated.
+(
+    tmp=$tmp/large
+    mkdir -p "$tmp/jobs" "$tmp/receipts"
+    "$binary" verify "$tmp/jobs" "$tmp/receipts" > "$tmp/verify"
+    grep -Fx 'verified 0 follower jobs: 0 accepted, 0 unresolved, 0 not-required/superseded' "$tmp/verify"
+    number=1
+    while [ "$number" -le 513 ]; do
+        job "large-$number" pending yes - - github-x86_64 x86_64 runtime
+        number=$((number + 1))
+    done
+    "$binary" verify "$tmp/jobs" "$tmp/receipts" > "$tmp/verify"
+    grep -Fx 'verified 513 follower jobs: 0 accepted, 513 unresolved, 0 not-required/superseded' "$tmp/verify"
+    "$binary" pending "$tmp/jobs" "$tmp/receipts" "$sha" > "$tmp/pending.tsv"
+    "$binary" matrix "$tmp/jobs" "$tmp/receipts" "$sha" > "$tmp/matrix.tsv"
+    test "$(wc -l < "$tmp/pending.tsv")" -eq 514
+    test "$(wc -l < "$tmp/matrix.tsv")" -eq 514
+    grep '^large-513[[:space:]]' "$tmp/pending.tsv" >/dev/null
+    grep '^large-513[[:space:]]' "$tmp/matrix.tsv" >/dev/null
+    cp "$tmp/jobs/large-513.tsv" "$tmp/jobs/duplicate.tsv"
+    if "$binary" verify "$tmp/jobs" "$tmp/receipts" > "$tmp/bad.out" 2> "$tmp/bad.err"; then
+        echo 'duplicate job in a ledger larger than 512 was accepted' >&2
+        exit 1
+    fi
+    grep -F 'duplicate job_id large-513' "$tmp/bad.err" >/dev/null
+)
 
 printf '%s\n' 'follower ledger self-test passes'

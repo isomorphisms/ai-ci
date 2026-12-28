@@ -1,0 +1,3 @@
+case_id	scope	full_name
+archive	X2	in-place upgrade works
+clean	X2	clean install works

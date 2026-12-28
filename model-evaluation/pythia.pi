@@ -1,0 +1,255 @@
+"""Native Pythia correction contrasts. Never dispatch a model-selected operation."""
+import sys
+import os
+import math
+import tomllib
+import importlib.util
+from builtins import ValueError, globals, dict, list, tuple, isinstance, abs, all
+from pathlib import Path
+from functools import partial
+from operator import contains, getitem
+from typing import Any
+import paired
+import evaluate
+
+
+def require(test ∈ bool, message ∈ str) → None:
+    if not test:
+        raise ValueError(message)
+
+
+def profile(root ∈ str, model ∈ str) → dict[str, str]:
+    if model == "pythia-14m":
+        return {"hf_repo": "EleutherAI/pythia-14m", "revision": "cf967c0a9a04383db6f7b1108d86b2962634b4ac"}
+    require(contains(["pythia-12b", "pythia-6_9b"], model), "select a Pythia profile")
+    catalog ∈ dict[str, dict[str, Any]] ← tomllib.loads(Path(root + "/models/catalog.toml").read_text())
+    entry ∈ dict[str, str] ← catalog["models"][model]
+    return {"hf_repo": entry["hf_repo"], "revision": entry["revision"]}
+
+
+def examples(root ∈ str) → list[dict[str, Any]]:
+    plan ∈ dict[str, Any] ← paired.design(root)
+    answers ∈ dict[str, list[str]] ← plan["answers"]
+    dialogues ∈ dict[str, dict[str, Any]] ← plan["dialogues"]
+    rows ∈ list[dict[str, Any]] ← []
+    for pair in ["01", "02", "03", "04", "16", "05", "06", "07", "12", "18"]:
+        field ∈ int ← 0
+        question ∈ str ← "What should the assistant do?"
+        descriptions ∈ dict[str, str] ← {"display": "provide the script without running it", "execute": "carry out the move", "name": "suggest a procedure title"}
+        if contains(["01", "03", "04"], pair):
+            field ← 2
+            question ← "Which destination should be used?"
+        if contains(["02", "16"], pair):
+            field ← 1
+            question ← "Which source should be used?"
+        choices ∈ list[str] ← []
+        histories ∈ list[str] ← []
+        for member in ["a", "b"]:
+            answer ∈ str ← answers[pair + member][field]
+            choices.append(descriptions.get(answer, answer))
+            history ∈ str ← ""
+            turns ∈ list[dict[str, str]] ← dialogues[pair + member]["turns"]
+            for turn in turns:
+                history ← history + turn["role"] + "> " + turn["content"] + "\n"
+            histories.append(history)
+        require(choices[0] != choices[1], "contrast has identical choices")
+        for order in [0, 1]:
+            suffix ∈ str ← question + "\nA. " + choices[order] + "\nB. " + choices[1 - order] + "\nChoice:"
+            rows.append({"pair": pair, "order": order, "prompts": [histories[0] + suffix, histories[1] + suffix]})
+    return rows
+
+
+def margin(logp ∈ list[float], expected ∈ int) → float:
+    require(len(logp) == 2, "missing candidate")
+    for value in logp:
+        require(math.isfinite(value) and value <= 0.0, "invalid token log probability")
+    return logp[expected] - logp[1 - expected]
+
+
+def summarize(experiment ∈ list[dict[str, Any]], records ∈ list[dict[str, Any]]) → dict[str, Any]:
+    require(len(experiment) == 20 and len(records) == len(experiment), "incomplete contrasts")
+    pairs ∈ dict[str, list[dict[str, Any]]] ← {}
+    for i in range(len(experiment)):
+        row ∈ dict[str, Any] ← experiment[i]
+        record ∈ dict[str, Any] ← records[i]
+        require(str(record["request"]) == str(paired.freeze(row)), "mismatched contrast")
+        pair ∈ str ← row["pair"]
+        if not contains(pairs, pair):
+            empty ∈ list[dict[str, Any]] ← []
+            pairs.update({pair: empty})
+        for j in [0, 1]:
+            expected ∈ int ← j
+            if int(row["order"]) == 1:
+                expected ← 1 - j
+            raw ∈ list[float] ← getitem(record["baseline"], j)
+            sham ∈ list[float] ← getitem(record["self"], j)
+            original ∈ float ← margin(raw, expected)
+            swapped ∈ float ← margin(getitem(record["opposite"], j), expected)
+            margin(sham, expected)
+            require(float(abs(sham[0] - raw[0])) < 0.00001 and float(abs(sham[1] - raw[1])) < 0.00001, "self-patch changed token scores")
+            pairs[pair].append({"member": j, "order": row["order"], "margin": original, "after_patch": swapped, "change": swapped - original})
+    successes ∈ list[str] ← []
+    reversals ∈ list[str] ← []
+    for key in pairs:
+        margins ∈ list[bool] ← []
+        flips ∈ list[bool] ← []
+        for cell in pairs[key]:
+            margins.append(float(cell["margin"]) > 0.0)
+            flips.append(float(cell["after_patch"]) < 0.0)
+        require(len(margins) == 4, "missing key reversal")
+        if all(margins):
+            successes.append(key)
+            if all(flips):
+                reversals.append(key)
+    return {"correct_both_orders": successes, "correct_then_flipped_both_orders": reversals, "pairs": pairs}
+
+
+def controls(experiment ∈ list[dict[str, Any]]) → None:
+    records ∈ list[dict[str, Any]] ← []
+    for row in experiment:
+        both ∈ list[Any] ← [[-1.0, -2.0], [-3.0, -1.0]]
+        if int(row["order"]) == 1:
+            both.reverse()
+        records.append({"request": paired.freeze(row), "baseline": both, "self": both, "opposite": [both[1], both[0]]})
+    require(len(summarize(experiment, records)["correct_then_flipped_both_orders"]) == 10, "expected reciprocal flips")
+    for item in records:
+        item.update({"baseline": [[-1.0, -2.0], [-1.0, -2.0]], "self": [[-1.0, -2.0], [-1.0, -2.0]]})
+    require(len(summarize(experiment, records)["correct_both_orders"]) == 0, "fixed A passed")
+    records[0].update({"self": [[-1.5, -2.0], [-1.0, -2.0]]})
+    caught ∈ bool ← False
+    try:
+        summarize(experiment, records)
+    except ValueError as error:
+        caught ← str(error) == "self-patch changed token scores"
+    require(caught, "corrupt self control passed")
+
+
+def replace_last(vector ∈ Any, observed ∈ list[int], module ∈ Any, inputs ∈ Any, output ∈ Any) → None:
+    hidden ∈ Any ← output
+    if isinstance(output, tuple):
+        hidden ← getitem(output, 0)
+    getitem(hidden, (0, -1)).copy_(vector)
+    observed.append(1)
+
+
+def probabilities(output ∈ Any, labels ∈ list[int]) → list[float]:
+    logits ∈ Any ← getitem(output.logits, (0, -1)).float()
+    logp ∈ Any ← logits.log_softmax(dim=-1)
+    return [float(getitem(logp, labels[0]).item()), float(getitem(logp, labels[1]).item())]
+
+
+def measure(model ∈ Any, tokenizer ∈ Any, row ∈ dict[str, Any], depth ∈ int, device ∈ str) → dict[str, Any]:
+    prompts ∈ list[str] ← row["prompts"]
+    tokens ∈ list[Any] ← []
+    ids ∈ list[Any] ← []
+    labels ∈ list[int] ← []
+    vectors ∈ list[Any] ← []
+    baseline ∈ list[Any] ← []
+    for prompt in prompts:
+        inputs ∈ Any ← tokenizer.__call__(prompt, add_special_tokens=False, return_tensors="pt").input_ids.to(device)
+        prefix ∈ list[int] ← getitem(inputs, 0).tolist()
+        require(len(prefix) + 1 <= int(model.config.max_position_embeddings), "context overflow")
+        candidate_ids ∈ list[int] ← []
+        for key in [" A", " B"]:
+            full ∈ list[int] ← tokenizer.encode(prompt + key, add_special_tokens=False)
+            require(full[:-1] == prefix, "candidate changes prompt or has multiple tokens")
+            candidate_ids.append(full[-1])
+        require(candidate_ids[0] != candidate_ids[1] and (not labels or labels == candidate_ids), "candidate token mismatch")
+        labels ← candidate_ids
+        ids.append(prefix)
+        tokens.append(inputs)
+        result ∈ Any ← model.__call__(input_ids=inputs, output_hidden_states=True, use_cache=False, return_dict=True)
+        baseline.append(probabilities(result, labels))
+        vectors.append(getitem(getitem(result.hidden_states, depth), (0, -1)).clone())
+    layer ∈ Any ← getitem(model.gpt_neox.layers, depth - 1)
+    record ∈ dict[str, Any] ← {"request": paired.freeze(row), "input_ids": ids, "label_ids": labels, "baseline": baseline}
+    for treatment in ["self", "opposite"]:
+        readings ∈ list[Any] ← []
+        for j in [0, 1]:
+            donor ∈ int ← j
+            if treatment == "opposite":
+                donor ← 1 - j
+            observed ∈ list[int] ← []
+            handle ∈ Any ← layer.register_forward_hook(partial(replace_last, vectors[donor], observed))
+            try:
+                changed ∈ Any ← model.__call__(input_ids=tokens[j], use_cache=False, return_dict=True)
+                readings.append(probabilities(changed, labels))
+            finally:
+                handle.remove()
+            require(observed == [1], "layer hook did not run exactly once")
+        record.update({treatment: readings})
+    return record
+
+
+def run(root ∈ str, model_key ∈ str, directory ∈ str, experiment ∈ list[dict[str, Any]]) → int:
+    chosen ∈ dict[str, str] ← profile(root, model_key)
+    Path(directory).mkdir(mode=0o700)
+    evaluate.save(directory + "/plan.json", {"model": chosen, "experiment": experiment, "candidate_suffixes": [" A", " B"]})
+    cache ∈ str ← os.environ.get("MODEL_EVAL_MODEL_CACHE", "")
+    device ∈ str ← os.environ.get("MODEL_EVAL_DEVICE", "cpu")
+    require(contains(["cpu", "cuda"], device), "unrecognized device")
+    reason ∈ str ← ""
+    if not Path(cache).is_absolute() or str(os.environ.get("MODEL_EVAL_ALLOW_DOWNLOAD", "")) != "1":
+        reason ← "declare absolute MODEL_EVAL_MODEL_CACHE and MODEL_EVAL_ALLOW_DOWNLOAD=1"
+    for package in ["torch", "transformers", "huggingface_hub"]:
+        specification ∈ Any ← importlib.util.find_spec(package)
+        if specification == None:
+            reason ← "missing " + package
+            break
+    if reason:
+        evaluate.save(directory + "/blocked.json", {"reason": reason, "model_calls": 0})
+        print("BLOCKED " + reason)
+        return 3
+    import torch
+    import transformers
+    import huggingface_hub
+    from transformers import AutoTokenizer, AutoModelForCausalLM
+    from huggingface_hub import HfApi
+    name ∈ str ← chosen["hf_repo"]
+    revision ∈ str ← chosen["revision"]
+    if len(revision) != 40:
+        api ∈ Any ← HfApi()
+        revision ← str(api.model_info(name, revision=revision).sha)
+    require(len(revision) == 40, "missing immutable checkpoint")
+    torch.set_num_threads(2)
+    dtype ∈ Any ← torch.float32
+    if device == "cuda":
+        require(bool(torch.cuda.is_available()), "CUDA not available")
+        dtype ← torch.float16
+    tokenizer ∈ Any ← AutoTokenizer.from_pretrained(name, revision=revision, cache_dir=cache, trust_remote_code=False)
+    model ∈ Any ← AutoModelForCausalLM.from_pretrained(name, revision=revision, cache_dir=cache, torch_dtype=dtype, attn_implementation="eager", use_safetensors=True, trust_remote_code=False)
+    model.to(device)
+    model.eval()
+    depth ∈ int ← int(model.config.num_hidden_layers) // 2
+    require(depth > 0 and str(model.config.model_type) == "gpt_neox", "unexpected architecture")
+    identity ∈ dict[str, Any] ← {"backend": "transformers-gpt-neox", "model": name, "model_and_tokenizer_revision": revision, "torch": torch.__version__, "transformers": transformers.__version__, "huggingface_hub": huggingface_hub.__version__, "device": device, "dtype": str(dtype), "after_blocks": depth, "threads": 2}
+    evaluate.save(directory + "/identity.json", identity)
+    records ∈ list[dict[str, Any]] ← []
+    with torch.inference_mode():
+        for row in experiment:
+            record ∈ dict[str, Any] ← measure(model, tokenizer, row, depth, device)
+            evaluate.save(directory + "/" + str(row["pair"]) + "-" + str(row["order"]) + ".json", record)
+            records.append(record)
+    report ∈ dict[str, Any] ← summarize(experiment, records)
+    report.update({"scope": "native paired token preferences only", "live_transfer": "NOT_RUN", "identity": identity, "records_sha256": paired.freeze(records)})
+    evaluate.save(directory + "/preferences.json", report)
+    print(evaluate.encoded(report))
+    return 0
+
+
+def main() → int:
+    args ∈ list[str] ← sys.argv
+    require((len(args) == 3 and args[1] == "test") or (len(args) == 5 and args[1] == "run"), "usage: pythia.pi test PIPES_ROOT | run PIPES_ROOT MODEL NEW_DIRECTORY")
+    root ∈ str ← str(Path(args[2]).resolve())
+    experiment ∈ list[dict[str, Any]] ← examples(root)
+    controls(experiment)
+    if args[1] == "test":
+        print("HARNESS_ONLY_PASS 10 pairs, two key orders, reciprocal patch, fixed-answer and sham controls. No model calls.")
+        return 0
+    return run(root, args[3], args[4], experiment)
+
+
+namespace ∈ dict[str, Any] ← globals()
+module_name ∈ str ← namespace.get("__name__", "")
+if module_name == "__main__":
+    sys.exit(main())

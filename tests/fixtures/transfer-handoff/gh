@@ -1,0 +1,115 @@
+#!/usr/bin/env grease
+# External, file-backed GitHub fixture. The program and interpreter are real.
+set -eu
+state=$[ENV.AICI_TRANSFER_FIXTURE]
+scenario=$[get(ENV,'AICI_TRANSFER_SCENARIO','normal')]
+world=$state/world
+if test ! -d "$world"; then
+    mkdir -p "$world/isomorphisms" "$world/river-lab"
+    printf '1412731191\tconanwu777/Museum_of_Shaders\n' > "$world/isomorphisms/Museum_of_Shaders"
+    printf '401\tupstream/knots\n' > "$world/river-lab/knots"
+    printf '402\t-\n' > "$world/river-lab/braids"
+fi
+if test "$1" = auth; then printf 'auth\n' >> "$state/reads"; exit 0; fi
+test "$1" = api || exit 98
+shift
+method=GET
+if test "$1" = --method; then method=$2; shift 2; fi
+endpoint=${1:-}
+if test "$method" = POST; then
+    field=${3:-}
+    owner=${field#new_owner=}
+    printf 'POST\t/%s\t%s\n' "$endpoint" "$owner" >> "$state/posts"
+    test "$#" = 4 && test "$2" = -f && test "$field" = "new_owner=$owner" && test "$4" = --silent || exit 90
+    case $endpoint in repos/*/*/transfer) true;; *) exit 91;; esac
+    source=${endpoint#repos/}
+    source=${source%/transfer}
+    source_owner=${source%%/*}
+    repo=${source#*/}
+    for name in "$source_owner" "$repo"; do
+        case $name in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) exit 91;; esac
+    done
+    case $owner in functorial-games|math-workshop|topology-workshop|isomorphismes|walnut-burgundy|fuego-ironworks) true;; *) exit 92;; esac
+    test -f "$world/$source" || exit 93
+    test ! -e "$world/$owner/$repo" || exit 94
+    if test "$scenario" = interrupted; then exit 124; fi
+    mkdir -p "$world/$owner"
+    mv "$world/$source" "$world/$owner/$repo"
+    printf 'POST\t/%s\t%s\n' "$endpoint" "$owner" >> "$state/effects"
+    touch "$state/moved"
+    exit 0
+fi
+test "$method" = GET || exit 96
+printf '%s\n' "$endpoint" >> "$state/reads"
+case $endpoint in
+    user) if test "$scenario" = wrong-login; then echo other; else echo isomorphisms; fi; exit 0;;
+    orgs/*)
+        if test "${3:-}" = '.members_can_create_repositories'; then
+            if test "$scenario" = member-can-create; then echo true; else echo false; fi
+        else echo "${endpoint#orgs/}"; fi
+        exit 0;;
+    user/memberships/orgs/*)
+        if test "$scenario" = inactive; then printf 'pending\tmember\n';
+        elif test "$scenario" = cannot-create; then printf 'active\tmember\n';
+        elif test "$scenario" = member-can-create; then printf 'active\tmember\n';
+        else printf 'active\tadmin\n'; fi
+        exit 0;;
+    repos/*/*) true;;
+    *) exit 97;;
+esac
+canonical=${endpoint#repos/}
+for part in "${canonical%%/*}" "${canonical#*/}"; do
+    case $part in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) exit 97;; esac
+done
+museum=isomorphisms/Museum_of_Shaders
+destination=functorial-games/Museum_of_Shaders
+# Legacy controls seed "already" or mark late convergence after interruption.
+# A successful request to a different target must never enter this path.
+if test "$canonical" = "$destination"; then
+    late=no
+    if test -f "$state/moved" && test ! -s "$state/effects" && test -s "$state/posts"; then
+        printf 'POST\t/repos/%s/transfer\tfunctorial-games\n' "$museum" > "$state/late.tsv"
+        if cmp "$state/late.tsv" "$state/posts" >/dev/null; then late=yes; fi
+    fi
+    # Independent-verifier unit controls begin with a pre-existing destination.
+    if test -f "$state/moved" && test ! -e "$state/posts"; then
+        case $scenario in changed-id-after|changed-upstream-after|changed-fork-after|nonfork|nonfork-marked-fork) late=yes;; esac
+    fi
+    if test "$scenario" = already || test "$late" = yes; then
+        if test -f "$world/$museum"; then
+            mkdir -p "$world/functorial-games"
+            mv "$world/$museum" "$world/$destination"
+        fi
+    fi
+    if test "$scenario" = destination-redirect && test ! -f "$state/moved"; then
+        printf '1412731191\telsewhere/Museum_of_Shaders\ttrue\tconanwu777/Museum_of_Shaders\tconanwu777/Museum_of_Shaders\ttrue\n'
+        exit 0
+    fi
+    if test "$scenario" = collision; then
+        printf '888\t%s\ttrue\tconanwu777/Museum_of_Shaders\tconanwu777/Museum_of_Shaders\ttrue\n' "$destination"
+        exit 0
+    fi
+fi
+if test ! -f "$world/$canonical"; then
+    printf '{"message":"Not Found","status":"404"}\n'
+    exit 1
+fi
+id=$(cut -f1 "$world/$canonical")
+upstream=$(cut -f2 "$world/$canonical")
+admin=true
+fork=true
+if test "$upstream" = -; then fork=false; fi
+if test "$scenario" = nonfork; then upstream=-; fork=false; fi
+if test "$scenario" = nonfork-marked-fork; then upstream=-; fi
+if test "$scenario" = changed-id; then id=999; fi
+if test "$scenario" = changed-upstream; then upstream=other/Museum_of_Shaders; fi
+if test -f "$state/moved"; then
+    if test "$scenario" = changed-id-after; then id=999; fi
+    if test "$scenario" = changed-upstream-after; then upstream=other/Museum_of_Shaders; fi
+    if test "$scenario" = changed-fork-after; then fork=false; fi
+fi
+if test "$canonical" = "$museum"; then
+    if test "$scenario" = unrelated-redirect; then canonical=elsewhere/Museum_of_Shaders; fi
+    if test "$scenario" = no-admin; then admin=false; fi
+fi
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$canonical" "$fork" "$upstream" "$upstream" "$admin"

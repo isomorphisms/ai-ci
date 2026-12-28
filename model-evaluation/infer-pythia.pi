@@ -128,8 +128,12 @@ def main() → int:
         print("PASS Pythia adapter frontend and prompt serialization; inference NOT_RUN")
         return 0
     if len(args) == 2 and args[0] == "run":
+        # The v1 live grader accepts only HTTP evidence. Fail before touching
+        # a checkpoint, even if the foreign inference packages are installed.
+        return blocked(args[1], "unsupported-live-provenance-backend: transformers-gpt-neox. Use pythia.pi for paired preferences or capture for ungraded traces.")
+    if len(args) == 2 and args[0] == "capture":
         return infer(args[1])
-    raise ValueError("usage: infer-pythia.pi check | run PREPARED_DIRECTORY")
+    raise ValueError("usage: infer-pythia.pi check | capture PREPARED_DIRECTORY")
 
 namespace ∈ dict[str, Any] ← globals()
 module_name ∈ str ← namespace.get("__name__", "")

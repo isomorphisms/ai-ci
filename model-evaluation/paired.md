@@ -45,7 +45,7 @@ Never route model-generated text to a shell. Only the key and names are parsed. 
 
 ## Independent observation contract
 
-The second stage is an offline replay with its own trusted recorder. The [checker](paired_observations.pi) and its positive and negative trace examples are executable. Connecting a recorder to the maintained operations remains separate integration work. Do not import actor-authored success flags, turn the trace examples into observations, or run a real ownership transfer.
+The second stage is an offline replay with its own trusted recorder. The [checker](paired_observations.pi) and its positive and negative trace examples are executable. [Offline replay](replay.md) now supplies a recorder for the separate discovery study. Full catalog replay still needs a complete set of observations. Do not import actor-authored success flags, turn the trace examples into observations, or run a real ownership transfer.
 
 Use two JSON maps keyed by the exact request digest, one entry per decision. The supervisor constructs `reference.json` with `request_id`, the canonical name → [ID as text, upstream or dash] map `before`, the bound `original` identity, and for a display the independently regenerated `recipe_sha256`. Seed the full world with the stale and corrected repositories and both eligible organizations. For verification, set the world **before** the read to pending, the actual destination, or a same-name replacement. Run alternate worlds as separate replays of the same frozen replies.
 

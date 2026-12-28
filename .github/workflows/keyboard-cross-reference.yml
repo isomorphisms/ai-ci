@@ -30,14 +30,14 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: isomorphisms/programmers-keyboard
-          ref: main
+          ref: programmers-keyboard
           path: _keyboards/programmers-keyboard
 
       - name: Check out phone utilities
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: isomorphisms/utilities-android-phone-user
-          ref: main
+          repository: Ashtray-Archer/utilities-android-phone-user
+          ref: utilities-android-phone-user
           path: _keyboards/utilities-android-phone-user
 
       - name: Compile deterministic cross-reference

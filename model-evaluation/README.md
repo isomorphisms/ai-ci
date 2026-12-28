@@ -1,5 +1,7 @@
 # Test whether GPT-OSS understands the user's repository commands
 
+[Repository discovery](discovery.md) starts with the user’s actual short commands and a search facility. [Offline replay](replay.md) records what the selected procedure actually does. [Pythia](pythia.md) measures correction sensitivity in separate, counterbalanced choices.
+
 [Paired procedure selection](paired.md) tests whether changing a title helps the model find a script, retain corrections and distinguish a handoff from permission to execute. The October study below remains frozen.
 
 AICI owns the checked-Ithon matrix builder, independent grader and inference adapters. Flexible Pipes owns the actual transfer-command cases, initial prompts, Grease orchestration and existing `models/catalog.toml`. Model weights remain outside Git. The models already present there are GPT-OSS-120B, Pythia-12B-deduped and Pythia-6.9B-deduped; this interface references them instead of forking their catalog.
@@ -10,7 +12,7 @@ Invoke these `.pi` files through the checked Ithon entrypoint, never ordinary Py
 
 - `evaluate.pi prepare SUITE CATALOG MODEL OUTPUT [CONDITION]`: exclusive private run directory, immutable prompt matrix and model-profile snapshot. An optional exact existing condition produces one shard while retaining the complete parent suite and its digest. The default still prepares the full matrix.
 - `infer-http.pi run OUTPUT`: actual GPT-OSS chat requests, or Pythia completion requests, to an explicitly configured inference server.
-- `infer-pythia.pi run OUTPUT`: actual local Pythia through Transformers/PyTorch, with resolved checkpoint identity and optional activation capture.
+- `infer-pythia.pi capture OUTPUT` retains ungraded local traces only. The incompatible v1 live route now stops before loading weights. Use the native paired study above for scored Pythia comparisons.
 - `evaluate.pi grade OUTPUT live`: strict independent comparison of every field and every trial.
 - `evaluate.pi exercise OUTPUT good|constant|stale|false-live|missing`: deliberately synthetic grader controls, always labeled HARNESS_ONLY. This is not a model backend.
 

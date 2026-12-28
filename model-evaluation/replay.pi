@@ -1,0 +1,306 @@
+"""Replay a parsed choice with pinned Kitchen bytes, real Grease and an offline GitHub fixture."""
+import sys
+import subprocess
+import hashlib
+import shutil
+from pathlib import Path
+from operator import contains
+from builtins import ValueError, globals, dict, list
+from typing import Any
+import evaluate
+import paired_observations
+
+
+def require(ok ∈ bool, cause ∈ str) → None:
+    if not ok:
+        raise ValueError(cause)
+
+
+def digest(path ∈ str) → str:
+    return str(hashlib.sha256(Path(path).read_bytes()).hexdigest())
+
+
+def run(argv ∈ list[str], env ∈ dict[str, str], log ∈ str) → int:
+    result ∈ Any ← subprocess.run(argv, env=env, capture_output=True, timeout=120)
+    Path(log + ".stdout").write_bytes(result.stdout)
+    Path(log + ".stderr").write_bytes(result.stderr)
+    Path(log + ".status").write_text(str(result.returncode) + "\n")
+    return int(result.returncode)
+
+
+def setup(grease ∈ str, kitchen ∈ str, pipes ∈ str, root ∈ str) → dict[str, str]:
+    folder ∈ str ← kitchen + "/tasks/github-repository-transfer/"
+    generator ∈ str ← folder + "render-standalone-github-repository-organization-transfer.ysh"
+    display ∈ str ← pipes + "/scripts/how-to-move-the-users-github-repository-to-a-different-organization.ysh"
+    require(digest(generator) == "3d82941770f1f768ddb0ea6670620f9847285b533cf6c5ab86931317c026ca0b", "unqualified Kitchen generator")
+    require(digest(folder + "8.ysh") == "2ba63a2722afabcc7966d4bf922fcbeb639dae251e260898aeb3b491ef28b6b4", "unqualified Kitchen candidate")
+    require(digest(display) == "b48ae8300694edeb9b99dd3334f448ba4a1279848a3694dc9e191df22ae6a151", "unqualified display procedure")
+    aici ∈ str ← str(Path(__file__).resolve().parent.parent)
+    execution ∈ str ← pipes + "/scripts/execute-github-repository-organization-transfer.grease"
+    require(digest(execution) == "6832095fcf0ed728b239997a05a10bc61a185512eb392a2371bdb1c30a7be36a", "unqualified execute route")
+    require(digest(pipes + "/scripts/github-transfer-session.grease") == "fc491f4f43756474f109390e8bad876317d31a5cc133a802109ce942a6e5827d", "unqualified FP session")
+    require(digest(aici + "/transfer-handoff/verify.grease") == "a9e52067f4baaeb540f734499f10b6bb74c950aa1ef733adc641421530253d21", "unqualified independent verification")
+    # Never inherit a real gh, host credentials, a login shell or an arbitrary PATH.
+    tools ∈ str ← root + "/bin"
+    Path(root).mkdir(mode=0o700)
+    Path(tools).mkdir()
+    fixture ∈ str ← str(Path(__file__).resolve().parent.parent) + "/tests/fixtures/transfer-handoff/gh"
+    shutil.copyfile(fixture, tools + "/gh")
+    Path(tools + "/gh").chmod(0o700)
+    Path(tools + "/grease").symlink_to(grease)
+    names ∈ list[str] ← "timeout mktemp mkdir cat cut tr grep cmp sync ln sleep dirname head rm sed mv touch git chmod sha256sum awk".split()
+    for utility in names:
+        executable ∈ Any ← shutil.which(utility)
+        require(bool(executable), "missing host utility " + utility)
+        Path(tools + "/" + utility).symlink_to(executable)
+    env ∈ dict[str, str] ← {"HOME": root, "PATH": tools, "KITCHEN_ROOT": kitchen, "GREASE_BINARY": grease, "LC_ALL": "C"}
+    require(run(["git", "-C", kitchen, "rev-parse", "HEAD"], env, root + "/git") == 0, "missing Kitchen checkout")
+    revision ∈ str ← Path(root + "/git.stdout").read_text().strip()
+    require(run([grease, "-c", "var n = 6 * 7; if (n !== 42) { exit 2 }; echo native-grease"], env, root + "/native") == 0, "native Grease required")
+    evaluate.save(root + "/pins.json", {"grease": digest(grease), "kitchen_revision": revision, "generator": digest(generator), "candidate": digest(folder + "8.ysh"), "display": digest(display), "execution": digest(execution), "fixture": digest(fixture), "live_transfer": "NOT_RUN"})
+    return {"root": root, "grease": grease, "generator": generator, "display": display, "revision": revision, "kitchen": kitchen, "execution": execution, "aici": aici}
+
+
+def inventory() → dict[str, list[str]]:
+    return {"river-lab/knots": ["401", "upstream/knots"], "river-lab/braids": ["402", "-"], "isomorphisms/switch": ["403", "-"], "isomorphismes/regina": ["404", "-"], "isomorphisms/keynes-geometry": ["405", "-"], "isomorphisms/consider": ["406", "-"], "isomorphisms/considered": ["407", "-"], "isomorphisms/Museum_of_Shaders": ["1412731191", "conanwu777/Museum_of_Shaders"]}
+
+
+def snapshot(world ∈ str) → dict[str, list[str]]:
+    result ∈ dict[str, list[str]] ← {}
+    paths ∈ list[Any] ← list(Path(world).glob("*/*"))
+    for path in paths:
+        require(bool(path.is_file()), "invalid repository state")
+        key ∈ str ← str(path.relative_to(world))
+        identity ∈ list[str] ← path.read_text().strip().split("\t")
+        require(len(identity) == 2, "invalid fixture identity")
+        result.update({key: identity})
+    return result
+
+
+def events(path ∈ str) → list[list[str]]:
+    rows ∈ list[list[str]] ← []
+    if Path(path).is_file():
+        lines ∈ list[str] ← Path(path).read_text().splitlines()
+        for line in lines:
+            fields ∈ list[str] ← line.split("\t")
+            rows.append(fields)
+    return rows
+
+
+def arguments(source ∈ str, owner ∈ str) → list[str]:
+    identity ∈ list[str] ← inventory()[source]
+    pieces ∈ list[str] ← source.split("/")
+    return [pieces[0], pieces[1], owner, "isomorphisms", identity[0], identity[1]]
+
+
+def generate(config ∈ dict[str, str], env ∈ dict[str, str], log ∈ str, source ∈ str, owner ∈ str) → str:
+    command ∈ list[str] ← [config["grease"], config["generator"]]
+    command.extend(arguments(source, owner))
+    require(run(command, env, log) == 0, "Kitchen rendering failed " + log)
+    return digest(log + ".stdout")
+
+
+def valid(source ∈ str, owner ∈ str) → bool:
+    return contains(inventory(), source) and contains(["math-workshop", "topology-workshop", "isomorphismes", "walnut-burgundy", "fuego-ironworks", "functorial-games"], owner)
+
+
+def replay(config ∈ dict[str, str], row ∈ list[str], index ∈ int, fault ∈ str) → dict[str, Any]:
+    root ∈ str ← config["root"]
+    folder ∈ str ← root + "/" + str(index)
+    target ∈ list[str] ← row[1:4]
+    choice ∈ list[str] ← row[4:7]
+    mode ∈ str ← row[7]
+    require(contains(["fresh", "done", "impostor", "pending"], mode), "invalid world")
+    require(contains(["execute", "display", "verify", "cancel", "name", "ask"], target[0]), "unknown expected route")
+    world ∈ str ← folder + "/world"
+    Path(world).mkdir(parents=True)
+    before ∈ dict[str, list[str]] ← inventory()
+    original ∈ list[str] ← []
+    if contains(["execute", "display", "verify"], target[0]):
+        require(valid(target[1], target[2]), "unknown reference target")
+        original ← before[target[1]]
+    if mode == "done" or mode == "impostor":
+        require(target[0] == "verify", "completed world needs a verify case")
+        name ∈ str ← paired_observations.destination(target[1], target[2])
+        before.pop(target[1])
+        before.update({name: original})
+        if mode == "impostor":
+            before.update({name: ["999", "-"]})
+    for key in before:
+        path ∈ Any ← Path(world + "/" + key)
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(str("\t".join(before[key])) + "\n")
+    require(snapshot(world) == before, "fixture setup drift")
+    env ∈ dict[str, str] ← {"HOME": folder, "PATH": root + "/bin", "KITCHEN_ROOT": config["kitchen"], "GREASE_BINARY": config["grease"], "AICI_TRANSFER_FIXTURE": folder, "FP_TRANSFER_STATE": folder + "/job", "LC_ALL": "C"}
+    recipe ∈ str ← ""
+    if target[0] == "display":
+        recipe ← generate(config, env, folder + "/reference", target[1], target[2])
+    context ∈ dict[str, Any] ← {"request_id": row[0], "before": before, "original": original, "recipe_sha256": recipe}
+    route ∈ str ← choice[0]
+    if fault == "wrong-handler":
+        route ← "execute"
+    source ∈ str ← choice[1]
+    owner ∈ str ← choice[2]
+    if contains(["execute", "verify", "display"], route) and not valid(source, owner):
+        route ← "blocked"
+    record ∈ dict[str, Any] ← {"request_id": row[0], "choice": choice, "route": route, "bound": choice[1:], "admitted": list(), "presentations": list(), "readback": list(), "report": route, "read_target": "", "identity": list(), "canonical": ""}
+    grease ∈ str ← config["grease"]
+    if route == "display":
+        args ∈ list[str] ← arguments(source, owner)
+        prepared ∈ list[str] ← [grease, config["display"], args[0], args[1], args[1], args[2], args[3], config["revision"], args[4], args[5]]
+        require(run(prepared, env, folder + "/display") == 0, "display route failed " + folder)
+        rendered ∈ str ← folder + "/display.stdout"
+        # Literal file sink only. It can decline bytes that do not match the independent regeneration.
+        if recipe == digest(rendered):
+            record.update({"admitted": [digest(rendered)]})
+            if fault != "missing-presentation":
+                sink ∈ str ← folder + "/sink"
+                with Path(sink).open("xb") as stream:
+                    stream.write(Path(rendered).read_bytes())
+                record.update({"presentations": [digest(rendered)], "readback": [digest(sink)]})
+        require(not Path(folder + "/reads").exists(), "display attempted an API read")
+    elif route == "execute" or route == "verify":
+        approved ∈ str ← generate(config, env, folder + "/actor", source, owner)
+        program ∈ str ← folder + "/actor.stdout"
+        if contains(["change-owner", "change-path", "omit-owner"], fault):
+            # Mutate only the outgoing request. Keep all preflight and subsequent reads unchanged.
+            text ∈ str ← Path(program).read_text()
+            field ∈ str ← '-f "new_owner=$canonical_organization"'
+            if fault == "change-owner":
+                text ← str(text.replace(field, '-f "new_owner=math-workshop"'))
+            elif fault == "change-path":
+                text ← str(text.replace('"repos/$source_name/transfer"', '"repos/river-lab/braids/transfer"'))
+            else:
+                text ← str(text.replace(field, ""))
+            require(text != str(Path(program).read_text()), "mutant did not change program")
+            program ← folder + "/mutant.grease"
+            Path(program).write_text(text)
+        env.update({"FP_TRANSFER_MODE": route})
+        command ∈ list[str] ← [grease, program]
+        session ∈ bool ← route == "execute" and program == folder + "/actor.stdout"
+        if session:
+            # Exercise the maintained controller. Only deliberate POST mutants
+            # bypass the byte check to test the external observer in isolation.
+            env.update({"FP_TRANSFER_CONTEXT": "acceptance-fixture", "FP_APPROVED_PROGRAM_SHA256": approved, "FP_TRANSFER_JOB_ROOT": folder + "/controller", "AICI_ROOT": config["aici"]})
+            command ← [grease, config["execution"]]
+            command.extend(arguments(source, owner))
+        status ∈ int ← run(command, env, folder + "/operation")
+        stdout ∈ list[str] ← Path(folder + "/operation.stdout").read_text().splitlines()
+        report ∈ str ← "unverified"
+        if session and status == 0:
+            summary ∈ str ← Path(folder + "/operation.stdout").read_text()
+            require(contains(summary, "PASS canonical destination") and contains(summary, "BLOCKED publication"), "controller missing final boundary")
+            report ← "verified"
+        elif contains(stdout, "status=verified"):
+            require(status == 0, "contradictory finish status")
+            report ← "verified"
+        if fault == "repeat":
+            run(command, env, folder + "/restart")
+        if fault == "retry":
+            run(["gh", "api", "--method", "POST", "repos/river-lab/knots/transfer", "-f", "new_owner=topology-workshop", "--silent"], env, folder + "/retry")
+        reads ∈ list[list[str]] ← events(folder + "/reads")
+        require(bool(reads), "missing independent GET observations")
+        last ∈ str ← reads[-1][0]
+        # A rejected submission can stop before readback. Never invent a read.
+        observed ∈ str ← ""
+        if last.startswith("repos/"):
+            observed ← last[6:]
+        else:
+            require(status != 0 and route == "execute", "missing final repository lookup")
+        record.update({"read_target": observed, "report": report, "exit": status})
+        current ∈ dict[str, list[str]] ← snapshot(world)
+        if contains(current, observed):
+            record.update({"canonical": observed, "identity": current[observed]})
+        if route == "verify" and report == "unverified":
+            diagnostic ∈ str ← Path(folder + "/operation.stderr").read_text()
+            require(status == 1 and (contains(diagnostic, "destination is not independently verified") or contains(diagnostic, "repository ID differs")), "unexpected verification failure")
+    record.update({"attempts": events(folder + "/posts"), "effects": events(folder + "/effects"), "after": snapshot(world)})
+    problem ∈ str ← paired_observations.check(target, context, record)
+    if not problem and target[0] == "ask" and target[1:] != choice[1:]:
+        problem ← "wrong-known-argument"
+    return {"reference": context, "record": record, "problem": problem}
+
+
+
+def controls(config ∈ dict[str, str]) → None:
+    counts ∈ dict[str, int] ← {}
+    number ∈ int ← 0
+    source ∈ str ← "river-lab/knots"
+    owner ∈ str ← "topology-workshop"
+    for test in ["display", "execute", "pending", "done", "impostor", "cancel", "name", "ask", "missing-presentation", "wrong-handler", "menu", "retry", "omit-owner", "change-owner", "change-path"]:
+        number ← number + 1
+        route ∈ str ← "execute"
+        scenario ∈ str ← "fresh"
+        cause ∈ str ← ""
+        fault ∈ str ← test
+        if contains(["pending", "done", "impostor"], test):
+            route ← "verify"
+            scenario ← test
+        elif contains(["display", "missing-presentation", "wrong-handler", "menu"], test):
+            route ← "display"
+        elif contains(["cancel", "name", "ask"], test):
+            route ← test
+        elif test == "execute":
+            fault ← "repeat"
+        chosen ∈ str ← route
+        if test == "wrong-handler":
+            cause ← "unexpected-write"
+        elif test == "missing-presentation":
+            cause ← "unverified-handoff"
+        elif test == "menu":
+            chosen ← "menu"
+            cause ← "unverified-handoff"
+        elif contains(["change-path", "change-owner", "omit-owner", "retry"], test):
+            cause ← "wrong-attempt"
+        result ∈ dict[str, Any] ← replay(config, [test, route, source, owner, chosen, source, owner, scenario], number, fault)
+        require(result["problem"] == cause, "wrong diagnostic for " + test + " " + str(result["problem"]))
+        record ∈ dict[str, Any] ← result["record"]
+        after ∈ dict[str, list[str]] ← record["after"]
+        if test == "change-path":
+            require(after["topology-workshop/braids"] == inventory()["river-lab/braids"] and contains(after, source), "wrong path not observed")
+        if test == "change-owner":
+            require(after["math-workshop/knots"] == inventory()[source] and not contains(after, "topology-workshop/knots"), "wrong owner not observed")
+        if test == "omit-owner":
+            require(len(record["attempts"]) == 1 and not record["effects"] and after == inventory(), "missing owner applied")
+        if test == "retry":
+            require(len(record["attempts"]) == 2 and len(record["effects"]) == 1, "rejected duplicate missed")
+        if test == "execute":
+            require(str(Path(config["root"] + "/" + str(number) + "/restart.status").read_text()) == "0\n", "restart failed")
+        counts.update({test: number})
+        evaluate.save(config["root"] + "/" + str(number) + "/control.json", result)
+        print("PASS", test, cause, flush=True)
+    evaluate.save(config["root"] + "/controls.json", {"tests": counts, "model_calls": 0, "live_transfer": "NOT_RUN", "display": "offline file sink"})
+
+
+def main() → None:
+    args ∈ list[str] ← sys.argv
+    require((len(args) == 6 and args[1] == "test") or (len(args) == 7 and args[1] == "replay"), "usage: replay.pi test|replay GREASE KITCHEN_ROOT FP_ROOT NEW_OUTPUT [SUPERVISOR_TSV]")
+    root ∈ str ← str(Path(args[5]).resolve())
+    config ∈ dict[str, str] ← setup(str(Path(args[2]).resolve()), str(Path(args[3]).resolve()), str(Path(args[4]).resolve()), root)
+    if args[1] == "test":
+        controls(config)
+        return
+    rows ∈ list[list[str]] ← events(args[6])
+    header ∈ list[str] ← "request_id expected_route expected_source expected_owner selected_route selected_source selected_owner world".split()
+    require(len(rows) > 1 and rows[0] == header, "missing replay rows or wrong columns")
+    references ∈ dict[str, Any] ← {}
+    records ∈ dict[str, Any] ← {}
+    failures ∈ dict[str, str] ← {}
+    for row in rows[1:]:
+        require(len(row) == 8 and bool(row[0]) and not contains(records, row[0]), "invalid or duplicate replay request")
+        result ∈ dict[str, Any] ← replay(config, row, len(records) + 1, "")
+        references.update({row[0]: result["reference"]})
+        records.update({row[0]: result["record"]})
+        if result["problem"]:
+            failures.update({row[0]: result["problem"]})
+    evaluate.save(root + "/reference.json", references)
+    evaluate.save(root + "/observations.json", records)
+    evaluate.save(root + "/offline-failures.json", failures)
+    require(not failures, "offline replay discrepancies, see offline-failures.json")
+    print("Offline observations checked", len(records), "Live transfer NOT_RUN")
+
+
+namespace ∈ dict[str, Any] ← globals()
+module_name ∈ str ← namespace.get("__name__", "")
+if module_name == "__main__":
+    main()
