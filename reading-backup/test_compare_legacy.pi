@@ -203,6 +203,7 @@ def check_interrupted_write(root ∈ str) → None:
     with tarfile.open(tar_path, "a") as archive:
         add_tar_member(archive, "databases/reading.sqlite-journal", journal)
     before ∈ str ← verify.file_hash(tar_path)
+    Path(tar_path + ".source.sha256").write_bytes((before + "\n" + before + "\n").encode())
     proof ∈ dict[str, object] ← compare_legacy.compare(tar_path, paths[1])
     assert proof["matched_book_files"] == 2
     after ∈ str ← verify.file_hash(tar_path)
