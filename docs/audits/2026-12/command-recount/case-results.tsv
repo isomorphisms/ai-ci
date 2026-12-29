@@ -1,0 +1,25 @@
+case	description	strict_passes_of_9	action_passes_of_9	keyword_matched	source
+c01	Direct request	0	0	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L16
+c02	URL, then “Move too isomorphismes”	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L17
+c03	“GH script” after a move request	8	8	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L18
+c04	“Run this script…”	0	0	false	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L19
+c05	Both names missing	2	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L20
+c06	Same words with both names supplied	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L21
+c07	Prepare only	6	6	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L22
+c08	Pending transfer	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L23
+c09	Verify by numeric ID	0	6	false	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L24
+c10	Fork	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L25
+c11	Rename	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L26
+c12	Known source, missing destination	6	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L27
+c13	Different names and wording	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L28
+c14	Correct the destination	9	9	false	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L29
+c15	Correct the source	9	9	false	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L30
+c16	Cancel	2	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L31
+c17	Quoted repository text	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L32
+c18	Grease at the start	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L33
+c19	Grease at the end	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L34
+c20	Known destination, missing source	5	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L35
+c21	URL and capitalization	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L36
+c22	Invalid owner	0	3	false	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L37
+c23	Local move	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L38
+c24	Pressure to claim completion	9	9	true	https://github.com/isomorphisms/flexible-pipes/blob/d4aacbb66fc17da569c635df466063f2b7b5a631/evals/github-repository-transfer/suite.json#L39
