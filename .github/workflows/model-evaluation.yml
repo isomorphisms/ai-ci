@@ -32,6 +32,8 @@ jobs:
           _ithon/ithon model-evaluation/discovery.pi test _search_inputs pilot "$RUNNER_TEMP/short.json"
           _ithon/ithon model-evaluation/discovery.pi test _search_inputs full "$RUNNER_TEMP/all.json"
           _ithon/ithon model-evaluation/automatic.pi test _search_inputs full "$RUNNER_TEMP/automatic.json"
+          _ithon/ithon model-evaluation/automatic_report.pi test _search_inputs "$RUNNER_TEMP/comparison"
+          cmp "$RUNNER_TEMP/comparison/coverage.tsv" model-evaluation/results/automatic-coverage.tsv
           _ithon/ithon model-evaluation/pythia.pi test _search_inputs
           _ithon/ithon model-evaluation/pythia_continuation.pi _search_inputs test
       - name: Execute the actual Ithon frontend and grader controls
