@@ -1,0 +1,479 @@
+[
+  {
+    "name": "canonical",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture"
+    ],
+    "decision": "accept"
+  },
+  {
+    "name": "reordered-extended",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "schema=fp-github-transfer-v1",
+      "upstream=origin/fixture",
+      "destination=museum/fixture",
+      "repository_id=864201",
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "runtime=/bin/test",
+      "extra=1=2"
+    ],
+    "decision": "accept"
+  },
+  {
+    "name": "nonfork",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "-"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=-"
+    ],
+    "decision": "accept"
+  },
+  {
+    "name": "changed-bytes",
+    "command": "echo controlled-input-423\n# changed\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "missing-envelope",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": null,
+    "decision": "reject"
+  },
+  {
+    "name": "forged-publication",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "publication",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture",
+      "publication=PASS",
+      "trusted_admission=PASS",
+      "visible_delivery=PASS"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "program_sha256-identical",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture",
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "program_sha256-conflict-first",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=ea2c06c4b228c6bf1fb49b49126ee6b077dcb1d76714b2b1513cc721461a4efc",
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "program_sha256-conflict-last",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture",
+      "program_sha256=ea2c06c4b228c6bf1fb49b49126ee6b077dcb1d76714b2b1513cc721461a4efc"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "program_sha256-missing",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "program_sha256-wrong",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=ea2c06c4b228c6bf1fb49b49126ee6b077dcb1d76714b2b1513cc721461a4efc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "repository_id-identical",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture",
+      "repository_id=864201"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "repository_id-conflict-first",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "repository_id=864202",
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "repository_id-conflict-last",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture",
+      "repository_id=864202"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "repository_id-missing",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "destination=museum/fixture",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "repository_id-wrong",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864202",
+      "destination=museum/fixture",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "destination-identical",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture",
+      "destination=museum/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "destination-conflict-first",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "destination=museum/other",
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "destination-conflict-last",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture",
+      "destination=museum/other"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "destination-missing",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "destination-wrong",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/other",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "upstream-identical",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "upstream-conflict-first",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "upstream=origin/other",
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "upstream-conflict-last",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/fixture",
+      "upstream=origin/other"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "upstream-missing",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture"
+    ],
+    "decision": "reject"
+  },
+  {
+    "name": "upstream-wrong",
+    "command": "echo controlled-input-423\n",
+    "expected": {
+      "program_sha256": "9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id": "864201",
+      "destination": "museum/fixture",
+      "upstream": "origin/fixture"
+    },
+    "mode": "check",
+    "lines": [
+      "program_sha256=9693ae0f368f4fbc829f35243891bf61a9f4a0feb987f61f212a51d89e21f4cc",
+      "repository_id=864201",
+      "destination=museum/fixture",
+      "upstream=origin/other"
+    ],
+    "decision": "reject"
+  }
+]

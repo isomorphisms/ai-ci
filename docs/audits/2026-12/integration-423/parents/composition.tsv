@@ -1,0 +1,9 @@
+synthetic	compile	fresh	upgrade	sequence	body_sha256
+ancestor	PASS	0	0	0	13cf6334087e1b03bcee72b9f39b2206da138d9963a1f2c5cf413e3f20761999
+first-parent	PASS	1	0	0	d53fefd85fb6963a81eb4dd6db30042d105578921ada77da939fa381c4f4ac29
+second-parent	PASS	0	1	0	6525841a638abcef20251fc4d36a5244c58e893380ebaca3aa24d95a2dd9cdd7
+clean-merge	PASS	1	1	1	a8ee1d180c54ba90801e64ae171057448edc789840cc5e9fe18fd43f5cd2b82c
+clobber-first	PASS	0	1	0	7804f8efa1373f604ac8664a4373b72a8c4cd8012bbd0cf38a64e514bc4d8986
+clobber-second	PASS	1	0	0	afdbd01f4d17b1bdb0ca00f76b94ae41f754c819e8a21ebfd62e43dfb8b5c8be
+joint-only	PASS	1	1	0	2d954cd68bda9916f2b9c3b32b19e6b5ddce87f41c42bd1f9e201f58fff8b3c4
+renamed	PASS	1	1	1	304583b1c88231637fd70a9f7e67d90efc80eb995f75d8db07de383dfc00e403

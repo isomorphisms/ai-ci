@@ -1,0 +1,11 @@
+11-04 03:29:42.955  3465  3465 I FastChat: source=bdae9a45abca9d7a75aaeb2e6b93e971a06f3760 replay_ns=33776060
+11-04 03:29:42.993  3465  3465 I FastChat: composer_layer=activity-content
+11-04 03:29:43.046  1908  1939 I ActivityTaskManager: Displayed org.isomorphisms.fastchat.diskstreaming.arena/android.app.NativeActivity: +134ms
+INSTRUMENTATION_RESULT: stream=java.lang.AssertionError: FAIL framework controls are visible in the compositor
+INSTRUMENTATION_CODE: 0
+schema	FastChat-actual-frame-refusal-v1
+api	29
+abi	x86_64
+actual_signed_native_surface_claim_producer	REJECTED
+intended_compositor_diagnostic	PASS
+physical	NOT_RUN

@@ -1,0 +1,19 @@
+PASS	clean-pr-does-not-need-another-audit
+PASS	stale-exact-head-evidence	CI_STALE
+PASS	stale-follower-current-trigger	FOLLOWER_STALE
+PASS	artifact-publication-is-not-phone-execution	PHYSICAL_EXECUTION_REQUIRED
+PASS	fake-transport-is-not-external-network	EVIDENCE_MISSING
+PASS	qemu-is-not-phone	PHYSICAL_EXECUTION_REQUIRED
+PASS	okay-is-not-authority	HUMAN_AUTHORIZATION_REQUIRED
+PASS	explicit-authority-does-not-reprompt
+PASS	satisfied-draft-is-mechanically-promotable	DRAFT
+PASS	baseline-failure-is-not-pr-failure	UPSTREAM_FAILURE
+PASS	conflict-is-not-ci-failure	CONFLICT
+PASS	repaired-conflict-invalidates-old-integration-check	CI_STALE
+PASS	absence-of-proof-is-not-failure	NOT_VERIFIED
+PASS	receipt-tied-to-wrong-commit	EVIDENCE_STALE
+PASS	exact-artifact-device-receipt-survives-unrelated-head-change
+PASS	relevant-tree-device-receipt-survives-rebase
+PASS	changed-relevant-tree-invalidates-receipt	EVIDENCE_STALE
+PASS	completed-obsolete-dependent-stays-stale	FOLLOWER_STALE
+merge-state regression corpus passes

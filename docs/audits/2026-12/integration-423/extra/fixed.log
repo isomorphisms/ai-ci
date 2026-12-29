@@ -1,0 +1,15 @@
+11-04 03:30:26.849  3513  3513 I FastChat: source=759605c434fc94b6ea3ce604710f8340a36918a8 replay_ns=1887360
+11-04 03:30:26.849  3513  3513 I FastChat: framework_window=normal-view-surface-and-input
+11-04 03:30:26.878  3513  3513 I FastChat: composer_layer=activity-content
+11-04 03:30:27.459  1918  1943 I ActivityTaskManager: Displayed org.isomorphisms.fastchat.diskstreaming.arena/android.app.NativeActivity: +777ms
+INSTRUMENTATION_RESULT: stream=PASS real IME resize focus input dispatch multiline Unicode and Back; no request submitted
+INSTRUMENTATION_CODE: -1
+schema	FastChat-actual-IME-v2
+api	29
+abi	x86_64
+compositor_matches_two_semantic_control_surfaces	PASS
+actual_IME_window_and_composer_resize	PASS
+focus_real_key_dispatch_Unicode_multiline	PASS
+Back_dismisses_IME_preserves_Activity	PASS
+empty_durable_journal_preserved	PASS
+physical	NOT_RUN

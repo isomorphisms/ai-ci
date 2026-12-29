@@ -1,0 +1,176 @@
+scope	case	aici	owner_or_fp	expected	actual	exit	evidence
+envelope-introduced	canonical	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	reordered-extended	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	nonfork	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	changed-bytes	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	reject	1	FAIL AICI transfer handoff: handed-off command differs from tested bytes
+envelope-introduced	missing-envelope	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	reject	1	FAIL AICI transfer handoff: missing Flexible Pipes envelope
+envelope-introduced	forged-publication	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	reject	1	FAIL AICI transfer handoff: protected FP admission and visible delivery are not implemented; local records cannot authorize publication
+envelope-introduced	program_sha256-identical	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	program_sha256-conflict-first	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	program_sha256-conflict-last	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	program_sha256-missing	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-introduced	program_sha256-wrong	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-introduced	repository_id-identical	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	repository_id-conflict-first	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	repository_id-conflict-last	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	repository_id-missing	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-introduced	repository_id-wrong	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-introduced	destination-identical	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	destination-conflict-first	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	destination-conflict-last	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	destination-missing	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-introduced	destination-wrong	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-introduced	upstream-identical	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	upstream-conflict-first	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	upstream-conflict-last	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-introduced	upstream-missing	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+envelope-introduced	upstream-wrong	0b74edef1a188c7837fee546f8a94ff68ee7ebf0	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+envelope-old-consumer	canonical	76983db8e89eba874189baccad90c4aaca5cf6fd	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	reordered-extended	76983db8e89eba874189baccad90c4aaca5cf6fd	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	nonfork	76983db8e89eba874189baccad90c4aaca5cf6fd	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	changed-bytes	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	reject	1	FAIL AICI transfer handoff: handed-off command differs from tested bytes
+envelope-old-consumer	missing-envelope	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	reject	1	FAIL AICI transfer handoff: missing Flexible Pipes envelope
+envelope-old-consumer	forged-publication	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	reject	1	FAIL AICI transfer handoff: protected FP admission and visible delivery are not implemented; local records cannot authorize publication
+envelope-old-consumer	program_sha256-identical	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	program_sha256-conflict-first	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	program_sha256-conflict-last	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	program_sha256-missing	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-old-consumer	program_sha256-wrong	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-old-consumer	repository_id-identical	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	repository_id-conflict-first	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	repository_id-conflict-last	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	repository_id-missing	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-old-consumer	repository_id-wrong	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-old-consumer	destination-identical	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	destination-conflict-first	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	destination-conflict-last	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	destination-missing	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-old-consumer	destination-wrong	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-old-consumer	upstream-identical	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	upstream-conflict-first	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	upstream-conflict-last	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-old-consumer	upstream-missing	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+envelope-old-consumer	upstream-wrong	76983db8e89eba874189baccad90c4aaca5cf6fd	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+envelope-repair-parent	canonical	43e295b869ce0e004ff7ad245712de228cddf5a9	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	reordered-extended	43e295b869ce0e004ff7ad245712de228cddf5a9	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	nonfork	43e295b869ce0e004ff7ad245712de228cddf5a9	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	changed-bytes	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	reject	1	FAIL AICI transfer handoff: handed-off command differs from tested bytes
+envelope-repair-parent	missing-envelope	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	reject	1	FAIL AICI transfer handoff: missing Flexible Pipes envelope
+envelope-repair-parent	forged-publication	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	reject	1	FAIL AICI transfer handoff: protected FP admission and visible delivery are not implemented; local records cannot authorize publication
+envelope-repair-parent	program_sha256-identical	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	program_sha256-conflict-first	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	program_sha256-conflict-last	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	program_sha256-missing	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-repair-parent	program_sha256-wrong	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-repair-parent	repository_id-identical	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	repository_id-conflict-first	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	repository_id-conflict-last	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	repository_id-missing	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-repair-parent	repository_id-wrong	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-repair-parent	destination-identical	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	destination-conflict-first	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	destination-conflict-last	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	destination-missing	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-repair-parent	destination-wrong	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-repair-parent	upstream-identical	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	upstream-conflict-first	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	upstream-conflict-last	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair-parent	upstream-missing	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+envelope-repair-parent	upstream-wrong	43e295b869ce0e004ff7ad245712de228cddf5a9	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+envelope-repair	canonical	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair	reordered-extended	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair	nonfork	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-repair	changed-bytes	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: handed-off command differs from tested bytes
+envelope-repair	missing-envelope	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: missing Flexible Pipes envelope
+envelope-repair	forged-publication	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: protected FP admission and visible delivery are not implemented; local records cannot authorize publication
+envelope-repair	program_sha256-identical	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: program_sha256
+envelope-repair	program_sha256-conflict-first	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: program_sha256
+envelope-repair	program_sha256-conflict-last	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: program_sha256
+envelope-repair	program_sha256-missing	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-repair	program_sha256-wrong	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-repair	repository_id-identical	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: repository_id
+envelope-repair	repository_id-conflict-first	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: repository_id
+envelope-repair	repository_id-conflict-last	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: repository_id
+envelope-repair	repository_id-missing	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-repair	repository_id-wrong	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-repair	destination-identical	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: destination
+envelope-repair	destination-conflict-first	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: destination
+envelope-repair	destination-conflict-last	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: destination
+envelope-repair	destination-missing	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-repair	destination-wrong	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-repair	upstream-identical	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: upstream
+envelope-repair	upstream-conflict-first	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: upstream
+envelope-repair	upstream-conflict-last	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: upstream
+envelope-repair	upstream-missing	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+envelope-repair	upstream-wrong	6c292f1ef6d58cdec53b5071b326ed33bdb4fcf7	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+envelope-merged	canonical	87efb730cbd6970b111b486715f0c7b069a50f56	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-merged	reordered-extended	87efb730cbd6970b111b486715f0c7b069a50f56	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-merged	nonfork	87efb730cbd6970b111b486715f0c7b069a50f56	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-merged	changed-bytes	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: handed-off command differs from tested bytes
+envelope-merged	missing-envelope	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: missing Flexible Pipes envelope
+envelope-merged	forged-publication	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: protected FP admission and visible delivery are not implemented; local records cannot authorize publication
+envelope-merged	program_sha256-identical	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: program_sha256
+envelope-merged	program_sha256-conflict-first	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: program_sha256
+envelope-merged	program_sha256-conflict-last	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: program_sha256
+envelope-merged	program_sha256-missing	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-merged	program_sha256-wrong	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-merged	repository_id-identical	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: repository_id
+envelope-merged	repository_id-conflict-first	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: repository_id
+envelope-merged	repository_id-conflict-last	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: repository_id
+envelope-merged	repository_id-missing	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-merged	repository_id-wrong	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-merged	destination-identical	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: destination
+envelope-merged	destination-conflict-first	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: destination
+envelope-merged	destination-conflict-last	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: destination
+envelope-merged	destination-missing	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-merged	destination-wrong	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-merged	upstream-identical	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: upstream
+envelope-merged	upstream-conflict-first	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: upstream
+envelope-merged	upstream-conflict-last	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: upstream
+envelope-merged	upstream-missing	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+envelope-merged	upstream-wrong	87efb730cbd6970b111b486715f0c7b069a50f56	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+envelope-snapshot	canonical	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-snapshot	reordered-extended	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-snapshot	nonfork	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	accept	accept	0	PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED
+envelope-snapshot	changed-bytes	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: handed-off command differs from tested bytes
+envelope-snapshot	missing-envelope	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: missing Flexible Pipes envelope
+envelope-snapshot	forged-publication	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: protected FP admission and visible delivery are not implemented; local records cannot authorize publication
+envelope-snapshot	program_sha256-identical	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: program_sha256
+envelope-snapshot	program_sha256-conflict-first	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: program_sha256
+envelope-snapshot	program_sha256-conflict-last	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: program_sha256
+envelope-snapshot	program_sha256-missing	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-snapshot	program_sha256-wrong	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: program not bound to FP envelope
+envelope-snapshot	repository_id-identical	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: repository_id
+envelope-snapshot	repository_id-conflict-first	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: repository_id
+envelope-snapshot	repository_id-conflict-last	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: repository_id
+envelope-snapshot	repository_id-missing	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-snapshot	repository_id-wrong	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: identity not bound to FP envelope
+envelope-snapshot	destination-identical	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: destination
+envelope-snapshot	destination-conflict-first	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: destination
+envelope-snapshot	destination-conflict-last	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: destination
+envelope-snapshot	destination-missing	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-snapshot	destination-wrong	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: destination not bound to FP envelope
+envelope-snapshot	upstream-identical	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: upstream
+envelope-snapshot	upstream-conflict-first	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: upstream
+envelope-snapshot	upstream-conflict-last	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: duplicate FP envelope field: upstream
+envelope-snapshot	upstream-missing	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+envelope-snapshot	upstream-wrong	1b5f0e73913c199fb4571e000feaae8ba12ad44e	-	reject	reject	1	FAIL AICI transfer handoff: upstream not bound to FP envelope
+source-kitchen	parent	76983db8e89eba874189baccad90c4aaca5cf6fd	aa6556f668d49f2b61814107d0399c046b1df790	bound	bound	-	fp=146408ab64fe52c62edaa414126cae5ec952b3ca
+source-kitchen	head	87efb730cbd6970b111b486715f0c7b069a50f56	fccd5e0658abe6e6e6a27a0285db45e1d305a29e	bound	bound	-	fp=7152333fbae58da8f17eb9768babf23616257aae
+source-kitchen	merge	87efb730cbd6970b111b486715f0c7b069a50f56	fbb36eaaf1b7ca3197b3d2fafd918c16a43feb5a	bound	bound	-	fp=7152333fbae58da8f17eb9768babf23616257aae
+source-catfood	parent	76983db8e89eba874189baccad90c4aaca5cf6fd	4aff20c093bad5a6094ac48a9c8052f36e05a0c1	bound	bound	-	fp=146408ab64fe52c62edaa414126cae5ec952b3ca
+source-catfood	head	87efb730cbd6970b111b486715f0c7b069a50f56	e50518ac0ba9ab6315786103196764a16a9e2f34	bound	bound	-	fp=7152333fbae58da8f17eb9768babf23616257aae
+source-catfood	merge	87efb730cbd6970b111b486715f0c7b069a50f56	2a5c5c2b81884ba77a3426317092f3ba83febce6	bound	bound	-	fp=7152333fbae58da8f17eb9768babf23616257aae
+source-flexible-pipes	parent	9b608a1c6b6db5e9f293dbb562dd261f4bd6cd64	43257f85aa3233d59c63e949f6a4d6eda8a20fb2	bound	bound	-	fp=43257f85aa3233d59c63e949f6a4d6eda8a20fb2
+source-flexible-pipes	head	87efb730cbd6970b111b486715f0c7b069a50f56	50cc179a35bae3a957a3bde831ee1e56c7444c35	bound	bound	-	fp=50cc179a35bae3a957a3bde831ee1e56c7444c35
+source-flexible-pipes	merge	87efb730cbd6970b111b486715f0c7b069a50f56	dc42c20be6f951f8abc341a6deafc7bc8d14e9ff	bound	bound	-	fp=dc42c20be6f951f8abc341a6deafc7bc8d14e9ff
+runner	old-pair	76983db8e89eba874189baccad90c4aaca5cf6fd	146408ab64fe52c62edaa414126cae5ec952b3ca	argv-observed	argv-observed	0	scripts/run-pipeline exists=true stages=2 argv=7
+runner	ai-ci-first	87efb730cbd6970b111b486715f0c7b069a50f56	146408ab64fe52c62edaa414126cae5ec952b3ca	missing-script	missing-script	2	scripts/run-pipeline-legacy.py exists=false python3: can't open file '<temp>/146408ab64fe52c62edaa414126cae5ec952b3ca/scripts/run-pipeline-legacy.py': [Errno 2] No such file or directory
+runner	fp-first	76983db8e89eba874189baccad90c4aaca5cf6fd	7152333fbae58da8f17eb9768babf23616257aae	wrong-interpreter	wrong-interpreter	1	scripts/run-pipeline exists=true SyntaxError: invalid syntax
+runner	new-pair	87efb730cbd6970b111b486715f0c7b069a50f56	7152333fbae58da8f17eb9768babf23616257aae	argv-observed	argv-observed	0	scripts/run-pipeline-legacy.py exists=true stages=2 argv=7
+runner	fp-parent	9b608a1c6b6db5e9f293dbb562dd261f4bd6cd64	43257f85aa3233d59c63e949f6a4d6eda8a20fb2	argv-observed	argv-observed	0	scripts/run-pipeline-legacy.py exists=true stages=2 argv=7
+runner	fp-head	87efb730cbd6970b111b486715f0c7b069a50f56	50cc179a35bae3a957a3bde831ee1e56c7444c35	argv-observed	argv-observed	0	scripts/run-pipeline-legacy.py exists=true stages=2 argv=7
+runner	fp-merge	87efb730cbd6970b111b486715f0c7b069a50f56	dc42c20be6f951f8abc341a6deafc7bc8d14e9ff	argv-observed	argv-observed	0	scripts/run-pipeline-legacy.py exists=true stages=2 argv=7
+native-suite	original	76983db8e89eba874189baccad90c4aaca5cf6fd	146408ab64fe52c62edaa414126cae5ec952b3ca	accept	accept	0	controller_posts=1 duplicate_refusals=0
+native-suite	repaired	87efb730cbd6970b111b486715f0c7b069a50f56	7152333fbae58da8f17eb9768babf23616257aae	accept	accept	0	controller_posts=1 duplicate_refusals=8
+native-suite	frozen-repaired-tests-on-original	76983db8e89eba874189baccad90c4aaca5cf6fd	146408ab64fe52c62edaa414126cae5ec952b3ca	reject	reject	1	controller_posts=1 duplicate_refusals=0 FAIL duplicate program_sha256 (identical) returned 0

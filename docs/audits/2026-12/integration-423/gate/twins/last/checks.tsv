@@ -1,0 +1,2 @@
+workflow	job	event	run_id	required	binding	status	conclusion	reported_head_sha	checkout_sha	tested_base_sha	base_independent	trigger_coverage
+.github/workflows/verify.yml	verify-pr	pull_request	100	yes	head	completed	success	1111111111111111111111111111111111111111	1111111111111111111111111111111111111111	-	yes	yes

@@ -1,0 +1,30 @@
+surface	case	kind	ai_ci_label	external_input	target	existing_exit	existing_evidence	independent
+inventory	approved-ref-migration	historical	migrated	prior	OK	NA	292-refs/395-carried	OK
+inventory	prior	historical	prior	prior	OK	0	PASS/426/426/0/0	OK
+inventory	failed	historical	failed	failed	IDENTITY	1	FAIL/426/433/7/0	IDENTITY
+inventory	fork	cross-replay	fork	merged	IDENTITY	1	FAIL/426/433/7/0	IDENTITY
+inventory	p1	cross-replay	p1	merged	IDENTITY	1	FAIL/426/433/7/0	IDENTITY
+inventory	p2	cross-replay	p2	merged	OK	0	PASS/433/433/0/0	OK
+inventory	combined	cross-replay	combined	merged	OK	0	PASS/433/433/0/0	OK
+inventory	main	cross-replay	main	merged	IDENTITY	1	FAIL/426/433/7/0	IDENTITY
+inventory	merged	historical	merged	merged	OK	0	PASS/433/433/0/0	OK
+inventory	audited	cross-replay	audited	merged	OK	0	PASS/433/433/0/0	OK
+inventory	swap-policy-pairs	mutant	merged	merged	CLASSIFICATION	0	PASS/433/433/0/0	CLASSIFICATION
+inventory	change-role	mutant	merged	merged	CLASSIFICATION	0	PASS/433/433/0/0	CLASSIFICATION
+inventory	promote-unreviewed	mutant	merged	merged	UNREVIEWED	0	PASS/433/433/0/0	UNREVIEWED
+fp16	prior	historical	prior	before	OK	0	PASS  19 established FP16/PowerVR observations	OK
+fp16	failed	historical	failed	after	OK	1	FAIL  fp16.emitter_width_selected: expected present=1, observed present=0	OK
+fp16	fork	cross-replay	fork	after	OK	1	FAIL  fp16.emitter_width_selected: expected present=1, observed present=0	OK
+fp16	p1	cross-replay	p1	after	OK	0	PASS  19 established FP16/PowerVR observations	OK
+fp16	p2	cross-replay	p2	after	OK	1	FAIL  fp16.emitter_width_selected: expected present=1, observed present=0	OK
+fp16	combined	cross-replay	combined	after	OK	0	PASS  19 established FP16/PowerVR observations	OK
+fp16	main	cross-replay	main	after	OK	1	FAIL  fp16.emitter_width_selected: expected present=1, observed present=0	OK
+fp16	merged	historical	merged	after	OK	0	PASS  19 established FP16/PowerVR observations	OK
+fp16	audited	cross-replay	audited	after	OK	0	PASS  19 established FP16/PowerVR observations	OK
+fp16	new-selector-old-source	cross-replay	merged	before	OK	1	FAIL  fp16.emitter_width_selected: expected present=1, observed present=0	OK
+fp16	rename-binding	mutant	merged	after	OK	1	FAIL  fp16.emitter_width_selected: expected present=1, observed present=0	OK
+fp16	force-F32	mutant	merged	after	SELECTOR	1	FAIL  fp16.emitter_width_selected: expected present=1, observed present=0	SELECTOR
+fp16	comment-decoy	mutant	merged	after	SELECTOR	0	PASS  19 established FP16/PowerVR observations	SELECTOR
+fp16	caller-forces-F32	mutant	merged	after	CALLER	0	PASS  19 established FP16/PowerVR observations	CALLER
+fp16	remove-baseline-row	mutant	merged	after	BASELINE	0	PASS  18 established FP16/PowerVR observations	BASELINE
+fp16	invert-baseline-bit	mutant	merged	after	BASELINE	0	PASS  19 established FP16/PowerVR observations	BASELINE

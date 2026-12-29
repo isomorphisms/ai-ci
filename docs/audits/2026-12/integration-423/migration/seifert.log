@@ -1,0 +1,5 @@
+2026-10-19T21:59:29.6855474Z 0f36deb897eb2b655f396a11bd748e74ce904d21
+2026-10-19T21:59:31.4948029Z 94dfd99bd3e376507fedc8611053b7173b2519f0
+2026-10-19T22:11:21.9882828Z 1/2: Building Seifert (types/Seifert.idric)
+2026-10-19T22:11:21.9883558Z 2/2: Building ArithmeticTopology (types/ArithmeticTopology.idric)
+2026-10-19T22:11:22.8026728Z SEIFERT_IDRIC_HOST_READOUTS PASS: 17 groups; six endpoint fixtures; no Android backend claim

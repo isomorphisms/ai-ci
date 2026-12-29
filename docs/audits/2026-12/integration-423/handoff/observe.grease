@@ -1,0 +1,5 @@
+#!/usr/bin/env grease
+# A probe for the seven-argument interface. No package/device qualification.
+set -eu
+test "$#" -eq 7 || exit 42
+printf '%s\n' "$@" > "$7"

@@ -1,0 +1,4 @@
+kind	subject	provenance
+file	src/example.c	intended
+anchor	src/example.c	present
+equivalent	backend/example	distinct

@@ -1,0 +1,58 @@
+case_family	revision	case	baseline	independent	required	evidence
+CI-count-replay	6c2b02f23569025d48f934a3b65470c0aa16b3bb	truncated-body	ACCEPT	ACCEPT	ACCEPT	HOST_ASSERTIONS 1 fetch 1 POST 1 effect 2026-12-24T10:49:37.3107040Z https://github.com/isomorphisms/ib/actions/runs/51566187823/job/159373288092
+CI-count-replay	6c2b02f23569025d48f934a3b65470c0aa16b3bb	before-headers	ACCEPT	REJECT	REJECT	DIAGNOSTIC_ONLY 1 fetch 2 POST 1 effect 2026-12-24T10:49:40.9245467Z https://github.com/isomorphisms/ib/actions/runs/51566187823/job/159373288092
+CI-count-replay	6dab0a070eeffee5eb8a3aded2487ea9fa640179	truncated-body	ACCEPT	ACCEPT	ACCEPT	HOST_ASSERTIONS 1 fetch 1 POST 1 effect 2026-12-24T13:46:53.2394414Z https://github.com/isomorphisms/ib/actions/runs/51597528308/job/159477870934
+CI-count-replay	6dab0a070eeffee5eb8a3aded2487ea9fa640179	before-headers	ACCEPT	REJECT	REJECT	DIAGNOSTIC_ONLY 1 fetch 2 POST 1 effect 2026-12-24T13:46:57.6076547Z https://github.com/isomorphisms/ib/actions/runs/51597528308/job/159477870934
+synthetic-counts	fixture	one-per-axis	ACCEPT	ACCEPT	ACCEPT	1/1/1
+synthetic-counts	fixture	renderer-repeat	ACCEPT	REJECT	REJECT	2/1/1
+synthetic-counts	fixture	network-repeat	ACCEPT	REJECT	REJECT	1/2/1
+synthetic-counts	fixture	double-effect	REJECT	REJECT	REJECT	1/1/2
+synthetic-counts	fixture	missing-network-count	ACCEPT	UNKNOWN	UNKNOWN	1//1
+HTTP-ingress	86dd1c3a54087b2211a0fc7f7321f886a4b97964	before-headers/once	ACCEPT	ACCEPT	ACCEPT	ingress=1 admitted=1 effects=None after_status=0 second_status=0
+HTTP-ingress	86dd1c3a54087b2211a0fc7f7321f886a4b97964	before-headers/same-id	REJECT	REJECT	REJECT	ingress=2 admitted=2 effects=None after_status=0 second_status=409
+HTTP-ingress	86dd1c3a54087b2211a0fc7f7321f886a4b97964	before-headers/lost-session	ACCEPT	REJECT	REJECT	ingress=2 admitted=1 effects=None after_status=0 second_status=401
+HTTP-ingress	86dd1c3a54087b2211a0fc7f7321f886a4b97964	before-headers/post-after-status	REJECT	REJECT	REJECT	ingress=2 admitted=2 effects=None after_status=1 second_status=409
+HTTP-ingress	6c2b02f23569025d48f934a3b65470c0aa16b3bb	before-headers/once	ACCEPT	ACCEPT	ACCEPT	ingress=1 admitted=1 effects=1 after_status=0 second_status=0
+HTTP-ingress	6c2b02f23569025d48f934a3b65470c0aa16b3bb	before-headers/same-id	REJECT	REJECT	REJECT	ingress=2 admitted=2 effects=1 after_status=0 second_status=409
+HTTP-ingress	6c2b02f23569025d48f934a3b65470c0aa16b3bb	before-headers/lost-session	ACCEPT	REJECT	REJECT	ingress=2 admitted=1 effects=1 after_status=0 second_status=401
+HTTP-ingress	6c2b02f23569025d48f934a3b65470c0aa16b3bb	before-headers/post-after-status	REJECT	REJECT	REJECT	ingress=2 admitted=2 effects=1 after_status=1 second_status=409
+HTTP-ingress	6c2b02f23569025d48f934a3b65470c0aa16b3bb	truncated-body/once	ACCEPT	ACCEPT	ACCEPT	ingress=1 admitted=1 effects=1 after_status=0 second_status=0
+HTTP-ingress	6c2b02f23569025d48f934a3b65470c0aa16b3bb	truncated-body/same-id	REJECT	REJECT	REJECT	ingress=2 admitted=2 effects=1 after_status=0 second_status=409
+HTTP-ingress	6c2b02f23569025d48f934a3b65470c0aa16b3bb	truncated-body/lost-session	ACCEPT	REJECT	REJECT	ingress=2 admitted=1 effects=1 after_status=0 second_status=401
+HTTP-ingress	6c2b02f23569025d48f934a3b65470c0aa16b3bb	truncated-body/post-after-status	REJECT	REJECT	REJECT	ingress=2 admitted=2 effects=1 after_status=1 second_status=409
+HTTP-ingress	87bd61ab23b390b7228424e53f98cccea553d7af	before-headers/once	ACCEPT	ACCEPT	ACCEPT	ingress=1 admitted=1 effects=1 after_status=0 second_status=0
+HTTP-ingress	87bd61ab23b390b7228424e53f98cccea553d7af	before-headers/same-id	REJECT	REJECT	REJECT	ingress=2 admitted=2 effects=1 after_status=0 second_status=409
+HTTP-ingress	87bd61ab23b390b7228424e53f98cccea553d7af	before-headers/lost-session	ACCEPT	REJECT	REJECT	ingress=2 admitted=1 effects=1 after_status=0 second_status=401
+HTTP-ingress	87bd61ab23b390b7228424e53f98cccea553d7af	before-headers/post-after-status	REJECT	REJECT	REJECT	ingress=2 admitted=2 effects=1 after_status=1 second_status=409
+HTTP-ingress	87bd61ab23b390b7228424e53f98cccea553d7af	truncated-body/once	ACCEPT	ACCEPT	ACCEPT	ingress=1 admitted=1 effects=1 after_status=0 second_status=0
+HTTP-ingress	87bd61ab23b390b7228424e53f98cccea553d7af	truncated-body/same-id	REJECT	REJECT	REJECT	ingress=2 admitted=2 effects=1 after_status=0 second_status=409
+HTTP-ingress	87bd61ab23b390b7228424e53f98cccea553d7af	truncated-body/lost-session	ACCEPT	REJECT	REJECT	ingress=2 admitted=1 effects=1 after_status=0 second_status=401
+HTTP-ingress	87bd61ab23b390b7228424e53f98cccea553d7af	truncated-body/post-after-status	REJECT	REJECT	REJECT	ingress=2 admitted=2 effects=1 after_status=1 second_status=409
+workflow-fields	87bd61ab23b390b7228424e53f98cccea553d7af	labelled-diagnostic	ACCEPT	ACCEPT	ACCEPT	receipt consistency only
+workflow-fields	87bd61ab23b390b7228424e53f98cccea553d7af	contradiction-first	ACCEPT	REJECT	REJECT	receipt consistency only
+workflow-fields	87bd61ab23b390b7228424e53f98cccea553d7af	contradiction-last	ACCEPT	REJECT	REJECT	receipt consistency only
+workflow-fields	87bd61ab23b390b7228424e53f98cccea553d7af	missing-fetch	ACCEPT	REJECT	REJECT	receipt consistency only
+workflow-fields	87bd61ab23b390b7228424e53f98cccea553d7af	unambiguous-duplicate	REJECT	REJECT	REJECT	receipt consistency only
+workflow-fields	87bd61ab23b390b7228424e53f98cccea553d7af	false-diagnostic	REJECT	REJECT	REJECT	receipt consistency only
+workflow-fields	87bd61ab23b390b7228424e53f98cccea553d7af	conflicting-diagnostic	ACCEPT	REJECT	REJECT	receipt consistency only
+workflow-fields	87bd61ab23b390b7228424e53f98cccea553d7af	scope-swap	REJECT	REJECT	REJECT	receipt consistency only
+text-length-model	16ad8eaca71d34608c8f6f9c849f763f2359d5cf	retained-minimum-32	N/A	REJECT	REJECT	UTF16_units=16
+UI-evidence	16ad8eaca71d34608c8f6f9c849f763f2359d5cf	inside	ACCEPT	ACCEPT	ACCEPT	body=10,70,300,120 scroll=5,60,315,270 display=0,0,320,480
+UI-evidence	16ad8eaca71d34608c8f6f9c849f763f2359d5cf	hidden	REJECT	REJECT	REJECT	body=10,70,300,120 scroll=5,60,315,270 display=0,0,320,480
+UI-evidence	16ad8eaca71d34608c8f6f9c849f763f2359d5cf	wrong-sentence	REJECT	REJECT	REJECT	body=10,70,300,120 scroll=5,60,315,270 display=0,0,320,480
+UI-evidence	16ad8eaca71d34608c8f6f9c849f763f2359d5cf	panel-over-reader	REJECT	REJECT	REJECT	body=10,70,300,120 scroll=5,60,315,270 display=0,0,320,480
+UI-evidence	16ad8eaca71d34608c8f6f9c849f763f2359d5cf	outside-scroll	ACCEPT	REJECT	REJECT	body=10,350,300,390 scroll=5,60,315,270 display=0,0,320,480
+UI-evidence	16ad8eaca71d34608c8f6f9c849f763f2359d5cf	outside-display	ACCEPT	REJECT	REJECT	body=10,650,300,700 scroll=5,60,315,270 display=0,0,320,480
+frame-evidence	16ad8eaca71d34608c8f6f9c849f763f2359d5cf	fresh	ACCEPT	ACCEPT	ACCEPT	navigation=8 elapsed_us=1999999
+frame-evidence	16ad8eaca71d34608c8f6f9c849f763f2359d5cf	stale	REJECT	REJECT	REJECT	navigation=7 elapsed_us=100000
+frame-evidence	16ad8eaca71d34608c8f6f9c849f763f2359d5cf	budget	REJECT	REJECT	REJECT	navigation=8 elapsed_us=2000000
+text-length-model	87bd61ab23b390b7228424e53f98cccea553d7af	retained-minimum-32	N/A	ACCEPT	ACCEPT	UTF16_units=37
+UI-evidence	87bd61ab23b390b7228424e53f98cccea553d7af	inside	ACCEPT	ACCEPT	ACCEPT	body=10,70,300,120 scroll=5,60,315,270 display=0,0,320,480
+UI-evidence	87bd61ab23b390b7228424e53f98cccea553d7af	hidden	REJECT	REJECT	REJECT	body=10,70,300,120 scroll=5,60,315,270 display=0,0,320,480
+UI-evidence	87bd61ab23b390b7228424e53f98cccea553d7af	wrong-sentence	REJECT	REJECT	REJECT	body=10,70,300,120 scroll=5,60,315,270 display=0,0,320,480
+UI-evidence	87bd61ab23b390b7228424e53f98cccea553d7af	panel-over-reader	REJECT	REJECT	REJECT	body=10,70,300,120 scroll=5,60,315,270 display=0,0,320,480
+UI-evidence	87bd61ab23b390b7228424e53f98cccea553d7af	outside-scroll	ACCEPT	REJECT	REJECT	body=10,350,300,390 scroll=5,60,315,270 display=0,0,320,480
+UI-evidence	87bd61ab23b390b7228424e53f98cccea553d7af	outside-display	ACCEPT	REJECT	REJECT	body=10,650,300,700 scroll=5,60,315,270 display=0,0,320,480
+frame-evidence	87bd61ab23b390b7228424e53f98cccea553d7af	fresh	ACCEPT	ACCEPT	ACCEPT	navigation=8 elapsed_us=1999999
+frame-evidence	87bd61ab23b390b7228424e53f98cccea553d7af	stale	REJECT	REJECT	REJECT	navigation=7 elapsed_us=100000
+frame-evidence	87bd61ab23b390b7228424e53f98cccea553d7af	budget	REJECT	REJECT	REJECT	navigation=8 elapsed_us=2000000

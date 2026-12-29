@@ -1,0 +1,7 @@
+kind	case	target	observed
+historical	host-qualification	ACCEPT	ACCEPT
+permutation	reordered	ACCEPT	ACCEPT
+control	absent-evidence	UNVERIFIED	UNVERIFIED
+control	stale-head	UNVERIFIED	UNVERIFIED
+control	different-role	OUT_OF_SCOPE	OUT_OF_SCOPE
+control	missing-path	OUT_OF_SCOPE	OUT_OF_SCOPE

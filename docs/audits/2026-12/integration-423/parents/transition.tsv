@@ -1,0 +1,10 @@
+revision	case	matrix	observed	independent
+932f5303bf217b668e8debc7ca2371418b8cd37d	preserved	matrix.tsv	PASS	PRESERVED
+932f5303bf217b668e8debc7ca2371418b8cd37d	omitted	matrix.tsv	PASS	UNPROVED
+932f5303bf217b668e8debc7ca2371418b8cd37d	regressed	matrix.tsv	PASS	CONTRADICTION
+932f5303bf217b668e8debc7ca2371418b8cd37d	preserved	matrix-two.tsv	REGRESSION_BASELINE_NOT_FAILED	PRESERVED
+1b5f0e73913c199fb4571e000feaae8ba12ad44e	preserved	matrix.tsv	PASS	PRESERVED
+1b5f0e73913c199fb4571e000feaae8ba12ad44e	omitted	matrix.tsv	PASS	UNPROVED
+1b5f0e73913c199fb4571e000feaae8ba12ad44e	regressed	matrix.tsv	PASS	CONTRADICTION
+1b5f0e73913c199fb4571e000feaae8ba12ad44e	preserved	matrix-two.tsv	REGRESSION_BASELINE_NOT_FAILED	PRESERVED
+1b5f0e73913c199fb4571e000feaae8ba12ad44e	upstream	16	PASS	-

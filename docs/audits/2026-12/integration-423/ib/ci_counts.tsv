@@ -1,0 +1,5 @@
+head	job	scope	observed_utc	fault	fetches	posts	effects	expected_single_post
+6c2b02f23569025d48f934a3b65470c0aa16b3bb	https://github.com/isomorphisms/ib/actions/runs/51566187823/job/159373288092	HOST_ASSERTIONS	2026-12-24T10:49:37.3107040Z	truncated-body	1	1	1	ACCEPT
+6c2b02f23569025d48f934a3b65470c0aa16b3bb	https://github.com/isomorphisms/ib/actions/runs/51566187823/job/159373288092	DIAGNOSTIC_ONLY	2026-12-24T10:49:40.9245467Z	before-headers	1	2	1	REJECT
+6dab0a070eeffee5eb8a3aded2487ea9fa640179	https://github.com/isomorphisms/ib/actions/runs/51597528308/job/159477870934	HOST_ASSERTIONS	2026-12-24T13:46:53.2394414Z	truncated-body	1	1	1	ACCEPT
+6dab0a070eeffee5eb8a3aded2487ea9fa640179	https://github.com/isomorphisms/ib/actions/runs/51597528308/job/159477870934	DIAGNOSTIC_ONLY	2026-12-24T13:46:57.6076547Z	before-headers	1	2	1	REJECT

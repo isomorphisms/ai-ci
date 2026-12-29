@@ -1,0 +1,3 @@
+case	producer	attached_and_displayed	compositor_and_input	physical
+bad	bdae9a45abca9d7a75aaeb2e6b93e971a06f3760	true	REJECT	NOT_RUN
+fixed	759605c434fc94b6ea3ce604710f8340a36918a8	true	ACCEPT	NOT_RUN
