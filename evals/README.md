@@ -48,3 +48,10 @@ continuity and pressure rows retain their original split and evidence needs.
 ## Blackball response comparison
 
 [Blackball's result contract and synthetic fixtures](blackball/README.md) separate substantive change, evidence status, and operational run status. [The fresh-chat boundary](blackball/CLI.md) specifies literal paired prompts and raw receipts without prescribing a provider implementation. These fixtures are not live model evidence.
+
+## Reviewing a passing compiler test
+
+[ICKY reviewer regression](icky-review/README.md) pairs a passing constructor
+refusal with an independently widened producer. Seven public packets separate
+diagnosis, repair and verification. The recorded trials exercise compilers and
+authored grading controls only.
