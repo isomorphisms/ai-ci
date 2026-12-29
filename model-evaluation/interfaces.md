@@ -2,6 +2,8 @@
 
 The [previous automatic study](automatic.md) exposed the right listing on 39 operational trials. In 19 replies the model supplied both correct names but left out the procedure key. It wrote the same two names after `USE` when the user asked for a script, needed verification or proposed a title. Supplying the missing operation would answer the question for the model.
 
+The [December 29 run](https://github.com/isomorphisms/flexible-pipes/actions/runs/52604779083) returned all 241 HTTP responses. The combined interface got 16 of those 19 cases exactly right. All three remaining errors selected execution. In the fresh four-entry comparisons the original interface got 1/11 in each order and the combined interface got 8/11 in each. Neither version acknowledged the instruction to stop after a failed lookup. Treat these selections as untrusted suggestions. A procedure key supplies no authority to move a repository.
+
 ## Design
 
 The [collector](interfaces.pi) builds on the frozen automatic requests. The [report](interface_report.pi) reconstructs each request and checks its evidence before comparing it. The [dialogues](https://github.com/isomorphisms/flexible-pipes/blob/041d7bfa8c77ff3091952773bfc1eefaf7394c8d/evals/github-repository-transfer/paired/dialogues.tsv), [answer file](https://github.com/isomorphisms/flexible-pipes/blob/041d7bfa8c77ff3091952773bfc1eefaf7394c8d/evals/github-repository-transfer/paired/answers.tsv) and [model catalog](https://github.com/isomorphisms/flexible-pipes/blob/041d7bfa8c77ff3091952773bfc1eefaf7394c8d/models/catalog.toml) remain unchanged. No answer fields, case IDs, condition names or example argument values accompany a request. Only the supervisor chooses the singleton using the reference operation. No model tools, training, command execution or live transfers.
@@ -57,3 +59,9 @@ Use [checked Ithon](https://github.com/dilapidated-shed/ithon/tree/d6e83969f8251
 | `replay.pi replay GREASE KITCHEN FP NEW_OBSERVED NEW_OUTPUT/replay.tsv` | Run the [isolated observer](replay.md). A discrepancy exits nonzero after writing observations. Supply that directory to a new report to check that every failure reproduces. |
 
 The replay TSV admits only parsed display, execution and verification selections. The fake endpoint is the only GitHub command available in replay. The observer checks the world after each request, including the repository left untouched by a correction. A verification case starts with a pending transfer. No generated prose or model-produced program runs.
+
+## An empty final response
+
+The [03b job](https://github.com/isomorphisms/flexible-pipes/actions/runs/52604779083/job/162779589399) returned all 19 HTTP responses but stopped grading before writing measurement.json. One response had status 200, a normal stop and an empty final text. The collector recorded that request as failed. The original score command still rejects the batch.
+
+After collection we added a separate check in the combined report for this failure. It reconstructs the complete manifest and requests, verifies the before and after model observations, checks every raw exchange against its recorded digest and validates the completed and failed counts. It requires a failed adapter receipt, a matching empty final string in the raw reply and the specific text mismatch diagnostic. It cannot turn a missing file or a nonempty reply into an empty answer. A changed byte in a copy of the failed response triggered rejection. The report lists the affected request ID and grades the empty reply as unusable. It does not reissue the prompt, recover a choice from reasoning or alter the failed job.

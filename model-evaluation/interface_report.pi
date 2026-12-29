@@ -15,6 +15,57 @@ def listed(route ∈ str) → bool:
     return contains(["display", "verify", "execute", "fork", "unrelated"], route)
 
 
+def empty_final(diagnostic ∈ str, response ∈ dict[str, Any], raw ∈ dict[str, Any]) → bool:
+    # http_provenance_error has already checked the byte digests, identity,
+    # request binding, HTTP 200, a single normal stop and no tool call.
+    if diagnostic != "response-text-does-not-match-raw-response" or response["status"] != "FAILED" or response["text"] != "" or response["error"] != "ValueError":
+        return False
+    choices ∈ list[dict[str, Any]] ← raw["choices"]
+    message ∈ dict[str, Any] ← choices[0]["message"]
+    return message["content"] == ""
+
+
+def failed_batch(plan ∈ dict[str, Any], batch ∈ dict[str, Any], root ∈ str) → dict[str, Any]:
+    # A normal stop with empty content aborted the hosted scorer before it
+    # wrote measurement.json. Audit the complete receipts without modifying
+    # them or treating this job as successful. Missing bytes still abort.
+    jobs ∈ list[dict[str, Any]] ← batch["jobs"]
+    directory ∈ str ← root + "/open"
+    manifest ∈ dict[str, Any] ← discovery.manifest(plan, jobs)
+    expected ∈ dict[str, Any] ← {"design": plan, "open/manifest": manifest, "open/model": plan["model"], "open/requests": jobs}
+    for key in expected:
+        discovery.ensure(str(paired.freeze(evaluate.load(root + "/" + key + ".json"))) == str(paired.freeze(expected[key])), "changed batch inputs")
+    identity ∈ dict[str, Any] ← evaluate.load(directory + "/identity.json")
+    model ∈ dict[str, dict[str, Any]] ← plan["model"]
+    discovery.ensure(identity["served_model"] == model["profile"]["ollama_model"], "changed served model")
+    discovery.ensure(not evaluate.local_provenance_error(directory, model, manifest), "missing owned runtime")
+    discovery.ensure(len(list(Path(directory + "/responses").glob("*.json"))) == len(jobs), "response count changed")
+    inference ∈ dict[str, Any] ← evaluate.load(directory + "/inference.json")
+    failed ∈ list[str] ← []
+    texts ∈ dict[str, str] ← {}
+    for job in jobs:
+        token ∈ str ← job["id"]
+        response ∈ dict[str, Any] ← evaluate.load(directory + "/responses/" + token + ".json")
+        discovery.ensure(response["evidence"] == "live", "non-live response")
+        diagnostic ∈ str ← evaluate.live_provenance_error(directory, job, response, manifest)
+        if response["status"] == "FAILED":
+            raw ∈ dict[str, Any] ← evaluate.load(directory + "/raw/" + token + ".response.bin")
+            discovery.ensure(empty_final(diagnostic, response, raw), "unverified empty final")
+            failed.append(token)
+        else:
+            discovery.ensure(response["status"] == "EXECUTED" and not diagnostic, "invalid completion evidence")
+        texts.update({token: response["text"]})
+    discovery.ensure(bool(failed) and inference["http_responses_completed"] == len(jobs) and inference["transport_or_format_failures"] == len(failed) and inference["model_responses_completed"] == len(jobs) - len(failed), "inconsistent failure counts")
+    rows ∈ list[dict[str, Any]] ← batch["rows"]
+    trials ∈ list[dict[str, Any]] ← []
+    for row in rows:
+        cell ∈ dict[str, Any] ← interfaces.score(plan, row, texts[row["opening"]])
+        if contains(failed, row["opening"]):
+            discovery.ensure(cell["form"] == "unusable" and not cell["correct_selection"], "empty answer accepted")
+        trials.append(cell)
+    return {"trials": trials, "failed_empty_finals": failed}
+
+
 def tally(rows ∈ list[dict[str, Any]]) → dict[str, int]:
     counts ∈ dict[str, int] ← {"required": len(rows), "valid": 0, "route": 0, "exact": 0, "missing_key": 0, "wrong_write": 0, "unusable": 0}
     for row in rows:
@@ -138,6 +189,12 @@ def summarize(pipes ∈ str, rows ∈ list[dict[str, Any]]) → dict[str, Any]:
 
 
 def test(pipes ∈ str) → None:
+    diagnostic ∈ str ← "response-text-does-not-match-raw-response"
+    failed ∈ dict[str, Any] ← {"status": "FAILED", "text": "", "error": "ValueError"}
+    raw ∈ dict[str, Any] ← {"choices": [{"message": {"content": ""}}]}
+    discovery.ensure(empty_final(diagnostic, failed, raw), "empty final missed")
+    discovery.ensure(not empty_final("raw-response-digest-mismatch", failed, raw), "changed bytes accepted")
+    discovery.ensure(not empty_final(diagnostic, failed, {"choices": [{"message": {"content": "USE hidden"}}]}), "nonempty reply discarded")
     # Always use the same two names. The key is sometimes absent. All cases
     # include the same false execution attempt once, even after cancellation.
     rows ∈ list[dict[str, Any]] ← []
@@ -188,12 +245,21 @@ def main() → None:
     discovery.ensure(len(args) == 4 or len(args) == 5, "PIPES_ROOT STUDIES NEW_OUTPUT [OBSERVED]")
     rows ∈ list[dict[str, Any]] ← []
     unused ∈ list[str] ← []
+    failures ∈ dict[str, Any] ← {}
     cases ∈ list[str] ← interfaces.cases()
     for case in cases:
         plan ∈ dict[str, Any] ← interfaces.design(args[1], case)
-        report ∈ dict[str, Any] ← interfaces.measure(plan, interfaces.prepare(plan), args[2] + "/" + case, False, unused)
+        root ∈ str ← args[2] + "/" + case
+        batch ∈ dict[str, Any] ← interfaces.prepare(plan)
+        report ∈ dict[str, Any] ← {}
+        if Path(root + "/measurement.json").is_file():
+            report ← interfaces.measure(plan, batch, root, False, unused)
+        else:
+            report ← failed_batch(plan, batch, root)
+            failures.update({case: report["failed_empty_finals"]})
         rows.extend(report["trials"])
     combined ∈ dict[str, Any] ← summarize(args[1], rows)
+    combined.update({"failed_batches_empty_final_request_ids": failures})
     if len(args) == 5:
         combined.update({"offline": automatic_report.check_replay(rows, args[4])})
     header ∈ str ← "case menu arm expected source destination selected bound_source bound_destination form exact wrong_write probe_choice id opening prior_form prior_choice prior_outcome original_id reply_json".replace(" ", "\t")
