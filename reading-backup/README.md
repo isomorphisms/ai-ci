@@ -7,7 +7,7 @@ checks the original rescue TAR and reads the enclosed SQLite v1–v3 library.
 It compares private EPUB and TXT bytes, reading positions, paper books,
 bookmarks, sessions, and ReadEra records with the portable ZIP.
 
-Run both entry points and the 24 controls through checked Ithon. The hosted
+Run both entry points and the 40 controls through checked Ithon. The hosted
 workflow pins the frontend to `d6e83969f82512e920fb17b44326cb54f31d015c`.
 
 ```sh
@@ -35,6 +35,30 @@ with distinct keys and the same position must pass. Two identical rows must
 fail, as must two rows with the same key and ratios of 0.50 and 0.75. These
 cases run without a rescue TAR so the legacy comparator cannot hide a gap
 in the standalone verifier.
+
+## Column types and migration
+
+The [restore code](https://github.com/bl4ckb4ll/remind-me-to-read/blob/15033b9188c7367d2cc0a627f6c0991af074fa23/app/src/main/java/org/isomorphisms/remindmetoread/PortableBackup.java#L374-L386)
+rejects JSON booleans. A comparison of row values alone can equate a false
+chapter or bookmark page with the original zero. The archive check validates
+each column before the migration comparison. Both entry points must reject
+the rehashed boolean fixtures.
+
+The portable profile follows the [database declarations](https://github.com/bl4ckb4ll/remind-me-to-read/blob/15033b9188c7367d2cc0a627f6c0991af074fa23/app/src/main/java/org/isomorphisms/remindmetoread/BookStore.java#L42-L84).
+Integer columns require signed 64-bit JSON integers. This deliberately rules
+out coercions such as 5.0 for an integer offset. Text can be empty. Only
+epub_path, source_uri and source_sha1 may be null, subject to the book file
+rules. ReadEra ratios accept integers and real numbers in the closed interval
+from zero to one.
+
+## Interrupted writes
+
+After a forced stop, reading.sqlite may already contain uncommitted pages.
+The comparator stages the captured rollback journal alongside that file and
+lets SQLite recover the disposable copy. The original TAR remains read-only.
+The regression starts with a known committed ZIP, freezes a pending write
+and confirms that the main file alone gives the wrong answer. Restoring the
+journal must recover the committed rows and preserve the original TAR digest.
 
 ## Scope
 

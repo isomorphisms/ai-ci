@@ -24,6 +24,10 @@ COLUMNS ∈ dict[str, list[str]] ← {
 }
 BOOK_NAME ∈ object ← re.compile(r"books/[1-9][0-9]{0,17}\.(txt|epub)\Z")
 DIGEST ∈ object ← re.compile(r"[0-9a-f]{64}\Z")
+OPTIONAL_TEXT ∈ list[str] ← ["epub_path", "source_uri", "source_sha1"]
+REQUIRED_TEXT ∈ list[str] ← ["title", "author", "label", "filename", "raw_position"]
+SQL_MIN ∈ int ← -(2 ** 63)
+SQL_MAX ∈ int ← 2 ** 63 - 1
 
 
 def fail(message ∈ str) → None:
@@ -117,6 +121,23 @@ def check_manifest(archive ∈ object, names ∈ dict[str, bool]) → dict[str, 
     return seen
 
 
+def check_values(table ∈ str, row ∈ dict[str, object]) → None:
+    # Reject boolean lookalikes before legacy equality can equate False with 0.
+    for column in COLUMNS[table]:
+        value ∈ object ← row[column]
+        if table == "readera_positions" and column in ["sha1", "ratio"]:
+            # The key and ratio have dedicated checks in check_tables.
+            continue
+        if table == "books" and column in OPTIONAL_TEXT:
+            if value != None and not isinstance(value, str):
+                fail("invalid text " + table + "." + column)
+        elif column in REQUIRED_TEXT:
+            if not isinstance(value, str):
+                fail("invalid text " + table + "." + column)
+        elif type(value) != int or not (SQL_MIN <= int(value) <= SQL_MAX):
+            fail("invalid integer " + table + "." + column)
+
+
 def check_tables(database ∈ dict[str, object], seen ∈ dict[str, bool]) → int:
     book_ids ∈ dict[int, bool] ← {}
     expected_members ∈ dict[str, bool] ← {}
@@ -130,6 +151,7 @@ def check_tables(database ∈ dict[str, object], seen ∈ dict[str, bool]) → i
             if not isinstance(raw_row, dict) or set(raw_row) != set(COLUMNS[table]):
                 fail("invalid " + table + " record shape")
             row ∈ dict[str, object] ← dict(raw_row)
+            check_values(table, row)
             identity ∈ int ← 0
             if table != "readera_positions":
                 if type(row["id"]) != int:
@@ -165,7 +187,7 @@ def check_tables(database ∈ dict[str, object], seen ∈ dict[str, bool]) → i
                     fail("duplicate ReadEra key")
                 readera_keys[readera_key] ← True
                 ratio ∈ object ← row["ratio"]
-                if isinstance(ratio, int):
+                if type(ratio) == int:
                     if not (0 <= int(ratio) <= 1):
                         fail("invalid ReadEra ratio")
                 elif not isinstance(ratio, float) or not (0.0 <= float(ratio) <= 1.0):

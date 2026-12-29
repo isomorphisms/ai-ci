@@ -112,7 +112,7 @@ def private_book_member(absolute_path ∈ object, kind ∈ int) → str:
 def read_database(archive ∈ object, index ∈ dict[str, object]) → dict[str, list[dict[str, object]]]:
     with tempfile.TemporaryDirectory(prefix="aici-reading-old-") as directory:
         root ∈ object ← Path(directory)
-        for suffix in ["", "-wal", "-shm"]:
+        for suffix in ["", "-wal", "-shm", "-journal"]:
             name ∈ str ← "reading.sqlite" + suffix
             path ∈ str ← "databases/" + name
             if not (path in index):
@@ -131,8 +131,10 @@ def read_database(archive ∈ object, index ∈ dict[str, object]) → dict[str,
                     if size > MAX_DB:
                         fail("oversized private database")
                     out.write(block)
-        database_path ∈ str ← str(root.joinpath("reading.sqlite"))
-        connection ∈ object ← sqlite3.connect("file:" + database_path + "?mode=ro", uri=True)
+        # Only SQLite's private, temporary copy may need rollback recovery.
+        database_uri ∈ str ← root.joinpath("reading.sqlite").as_uri()
+        mode ∈ str ← "rw" if "databases/reading.sqlite-journal" in index else "ro"
+        connection ∈ object ← sqlite3.connect(database_uri + "?mode=" + mode, uri=True)
         setattr(connection, "row_factory", sqlite3.Row)
         try:
             return legacy_tables(connection)
