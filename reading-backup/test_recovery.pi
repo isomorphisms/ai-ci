@@ -1,0 +1,241 @@
+"""Regression controls for the SQLite transaction boundary in ai-ci issue 537."""
+import copy
+import hashlib
+import sqlite3
+import tarfile
+import tempfile
+import compare_legacy
+import test_compare_legacy
+from pathlib import Path
+from builtins import ValueError, setattr, range, list, dict
+
+MAIN ∈ str ← "databases/reading.sqlite"
+JOURNAL ∈ str ← MAIN + "-journal"
+WAL ∈ str ← MAIN + "-wal"
+SHM ∈ str ← MAIN + "-shm"
+
+
+def witness(source ∈ str) → bytes:
+    # Simulate the trusted acquisition boundary only for synthetic fixtures.
+    digest ∈ str ← str(hashlib.sha256(Path(source).read_bytes()).hexdigest())
+    lines ∈ bytes ← (digest + "\n" + digest + "\n").encode()
+    Path(source + ".source.sha256").write_bytes(lines)
+    return lines
+
+
+def pack(source ∈ str, components ∈ dict[str, bytes], extra ∈ str) → None:
+    with tarfile.open(source, "w") as archive:
+        for path in components:
+            test_compare_legacy.add_tar_member(archive, path, components[path])
+        if extra == "link":
+            link ∈ object ← tarfile.TarInfo(JOURNAL)
+            setattr(link, "type", tarfile.SYMTYPE)
+            setattr(link, "linkname", "reading.sqlite")
+            archive.addfile(link)
+        elif extra:
+            test_compare_legacy.add_tar_member(archive, extra, b"")
+        docs ∈ dict[str, bytes] ← test_compare_legacy.DOCS
+        for name in docs:
+            test_compare_legacy.add_tar_member(archive, name, docs[name])
+
+
+def reject(source ∈ str, target ∈ str, required ∈ bool, diagnostic ∈ str) → None:
+    try:
+        compare_legacy.compare_capture(source, target, required)
+    except ValueError as error:
+        assert diagnostic in str(error), str(error)
+        print("PASS rejected " + diagnostic)
+        return
+    assert False, "accepted " + diagnostic
+
+
+def accept(source ∈ str, target ∈ str) → None:
+    before ∈ bytes ← Path(source).read_bytes()
+    result ∈ dict[str, object] ← compare_legacy.compare_capture(source, target, True)
+    assert result["scope"] == "source-digests-matched"
+    assert result["source_sha256"] == str(hashlib.sha256(before).hexdigest())
+    after ∈ bytes ← Path(source).read_bytes()
+    assert before == after
+
+
+def transaction(directory ∈ str) → None:
+    root ∈ object ← Path(directory)
+    db ∈ object ← root.joinpath("reading.sqlite")
+    journal ∈ object ← root.joinpath("reading.sqlite-journal")
+    source ∈ str ← str(root.joinpath("installed.tar"))
+    target ∈ str ← str(root.joinpath("portable.zip"))
+    rows ∈ dict[str, list[dict[str, object]]] ← test_compare_legacy.fixture_rows(3)
+    rows["books"][0]["char_offset"] ← 9
+    numbers ∈ list[int] ← list(range(3, 9002))
+    for number in numbers:
+        rows["sessions"].append({"id": number, "book_id": 1, "started_ms": 2, "ended_ms": 22, "seconds": 20})
+    test_compare_legacy.create_sqlite(str(db), 3, rows)
+    expected ∈ dict[str, list[dict[str, object]]] ← copy.deepcopy(rows)
+    for book in expected["books"]:
+        book["source_uri"] ← None
+    expected["books"][0]["epub_path"] ← "books/1.txt"
+    expected["books"][1]["epub_path"] ← "books/2.epub"
+    docs ∈ dict[str, bytes] ← {"books/1.txt": test_compare_legacy.TXT, "books/2.epub": test_compare_legacy.EPUB}
+    test_compare_legacy.rewrite_zip(target, expected, docs)
+
+    writer ∈ object ← sqlite3.connect(str(db))
+    try:
+        writer.execute("PRAGMA journal_mode=DELETE")
+        writer.execute("PRAGMA cache_size=5")
+        writer.execute("BEGIN IMMEDIATE")
+        writer.execute("UPDATE books SET char_offset=24 WHERE id=1")
+        writer.execute("UPDATE sessions SET seconds=17")
+        spilled ∈ bytes ← db.read_bytes()
+        undo ∈ bytes ← journal.read_bytes()
+        pack(source, {MAIN: spilled, JOURNAL: undo}, "")
+        writer.rollback()
+    finally:
+        writer.close()
+    # Prove that ignoring the journal would change the answer on this build.
+    raw ∈ object ← root.joinpath("unrecovered.sqlite")
+    raw.write_bytes(spilled)
+    reader ∈ object ← sqlite3.connect(str(raw))
+    try:
+        offset_row ∈ tuple[int] ← reader.execute("SELECT char_offset FROM books WHERE id=1").fetchone()
+        count_row ∈ tuple[int] ← reader.execute("SELECT count(*) FROM sessions WHERE seconds=17").fetchone()
+        old_offset ∈ int ← offset_row[0]
+        old_count ∈ int ← count_row[0]
+        assert old_offset == 24 and old_count > 0
+        print("Unrecovered offset " + str(old_offset) + ", edited sessions " + str(old_count))
+    finally:
+        reader.close()
+    reject(source, target, False, "sidecar requires a source witness")
+    witness(source)
+    accept(source, target)
+    print("PASS interrupted transaction recovered 9 and all 9001 original sessions")
+    expected["books"][0]["char_offset"] ← 24
+    changed ∈ str ← str(root.joinpath("uncommitted.zip"))
+    test_compare_legacy.rewrite_zip(changed, expected, docs)
+    reject(source, changed, True, "changed books fields")
+    count ∈ int ← int.from_bytes(undo[8:12], "big")
+    sector ∈ int ← int.from_bytes(undo[20:24], "big")
+    page ∈ int ← int.from_bytes(undo[24:28], "big")
+    segment ∈ int ← sector + count * (page + 8)
+    assert 0 < segment < len(undo), "fixture must contain multiple segments"
+    for missing_tail in [undo[:len(undo) // 2], undo[:segment], b"", b"X" + undo[1:]]:
+        pack(source, {MAIN: spilled, JOURNAL: missing_tail}, "")
+        reject(source, target, False, "differs from stopped-source witness")
+    pack(source, {MAIN: spilled}, "")
+    reject(source, target, False, "differs from stopped-source witness")
+    pack(source, {MAIN: spilled, JOURNAL: b"invalid"}, "")
+    witness(source)
+    reject(source, target, True, "invalid rollback header")
+    pack(source, {MAIN: spilled, JOURNAL: undo[:segment - 1]}, "")
+    witness(source)
+    reject(source, target, True, "incomplete first rollback segment")
+    pack(source, {MAIN: spilled, JOURNAL: undo[:20] + bytes(4) + undo[24:]}, "")
+    witness(source)
+    reject(source, target, True, "invalid rollback page or sector size")
+
+    # Commit the very same changes. Retaining the previous state now fails.
+    committed ∈ object ← sqlite3.connect(str(db))
+    try:
+        committed.execute("UPDATE books SET char_offset=24 WHERE id=1")
+        committed.execute("UPDATE sessions SET seconds=17")
+        committed.commit()
+    finally:
+        committed.close()
+    for event in expected["sessions"]:
+        event["seconds"] ← 17
+    test_compare_legacy.rewrite_zip(changed, expected, docs)
+    pack(source, {MAIN: db.read_bytes()}, "")
+    witness(source)
+    accept(source, changed)
+    reject(source, target, True, "changed books fields")
+    print("PASS committed transaction retained 24 and all 9001 edited sessions")
+
+
+def sidecars(directory ∈ str) → None:
+    root ∈ object ← Path(directory)
+    paths ∈ tuple[str, str] ← test_compare_legacy.emit(directory, 3, "")
+    source ∈ str ← paths[0]
+    target ∈ str ← paths[1]
+    db ∈ object ← root.joinpath("old.sqlite")
+    main ∈ bytes ← db.read_bytes()
+    record ∈ object ← Path(source + ".source.sha256")
+    proof ∈ dict[str, object] ← compare_legacy.compare(source, target)
+    assert proof["scope"] == "supplied-bytes-only"
+    reject(source, target, True, "missing source witness")
+    lines ∈ bytes ← witness(source)
+    accept(source, target)
+    for bad in [lines[:65], lines + b"\n", lines.upper(), lines[:65] + b"!" + lines[66:]]:
+        record.write_bytes(bad)
+        reject(source, target, False, "differs from stopped-source witness")
+    record.unlink()
+    record.symlink_to(root.joinpath("missing"))
+    reject(source, target, False, "source witness must be a regular file")
+    record.unlink()
+    for inactive in [b"", bytes(28)]:
+        pack(source, {MAIN: main, JOURNAL: inactive}, "")
+        reject(source, target, False, "sidecar requires a source witness")
+        witness(source)
+        accept(source, target)
+        record.unlink()
+    for bad_name in ["databases//reading.sqlite-journal", "./databases/reading.sqlite-wal", "databases/./reading.sqlite"]:
+        pack(source, {MAIN: main}, bad_name)
+        reject(source, target, False, "noncanonical source archive path")
+    pack(source, {MAIN: main}, MAIN)
+    reject(source, target, False, "duplicate legacy archive entry")
+    pack(source, {MAIN: main}, "link")
+    reject(source, target, False, "invalid database member")
+    pack(source, {MAIN: main}, MAIN + "-bogus")
+    reject(source, target, False, "unknown database component")
+    pack(source, {MAIN: main, WAL: b"", JOURNAL: b""}, "")
+    reject(source, target, False, "mixed rollback and WAL")
+    pack(source, {MAIN: main, SHM: b""}, "")
+    reject(source, target, False, "orphan SQLite shared memory")
+
+    writer ∈ object ← sqlite3.connect(str(db))
+    try:
+        writer.execute("UPDATE books SET char_offset=13 WHERE id=1")
+        writer.commit()
+        writer.execute("PRAGMA journal_mode=WAL")
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("UPDATE books SET char_offset=12 WHERE id=1")
+        writer.commit()
+        wal ∈ bytes ← root.joinpath("old.sqlite-wal").read_bytes()
+        assert len(wal) > 32
+        pack(source, {MAIN: db.read_bytes(), WAL: wal, SHM: b"ignored volatile cache"}, "")
+    finally:
+        writer.close()
+    reject(source, target, False, "sidecar requires a source witness")
+    witness(source)
+    accept(source, target)
+    print("PASS committed WAL data and freshly rebuilt shared memory")
+
+
+def invalid_rows(directory ∈ str) → None:
+    paths ∈ tuple[str, str] ← test_compare_legacy.emit(directory, 3, "")
+    db ∈ object ← Path(directory).joinpath("old.sqlite")
+    connection ∈ object ← sqlite3.connect(str(db))
+    try:
+        connection.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")
+        connection.execute("CREATE TABLE child (owner INTEGER REFERENCES parent(id))")
+        connection.execute("PRAGMA foreign_keys=OFF")
+        connection.execute("INSERT INTO child VALUES (1)")
+        connection.commit()
+        pack(paths[0], {MAIN: db.read_bytes()}, "")
+        reject(paths[0], paths[1], False, "foreign key check failed")
+        connection.execute("PRAGMA ignore_check_constraints=ON")
+        connection.execute("CREATE TABLE limited (positive INTEGER CHECK (positive > 0))")
+        connection.execute("INSERT INTO limited VALUES (-1)")
+        connection.commit()
+        pack(paths[0], {MAIN: db.read_bytes()}, "")
+        reject(paths[0], paths[1], False, "integrity check failed")
+    finally:
+        connection.close()
+
+
+def self_test() → None:
+    with tempfile.TemporaryDirectory(prefix="reading-rollback-") as root:
+        transaction(str(root))
+    with tempfile.TemporaryDirectory(prefix="reading-wal-") as root:
+        sidecars(str(root))
+    with tempfile.TemporaryDirectory(prefix="reading-invalid-") as root:
+        invalid_rows(str(root))
+    print("PASS reading-backup recovery controls")

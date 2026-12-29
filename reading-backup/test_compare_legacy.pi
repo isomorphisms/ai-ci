@@ -147,6 +147,10 @@ def emit(root ∈ str, version ∈ int, mutation ∈ str) → tuple[str, str]:
     if mutation == "changed-position":
         first ∈ dict[str, object] ← portable_rows["books"][0]
         first["char_offset"] ← int(first["char_offset"]) + 1
+    elif mutation == "boolean-chapter":
+        portable_rows["books"][0]["chapter"] ← False
+    elif mutation == "boolean-page":
+        portable_rows["bookmarks"][0]["page"] ← False
     elif mutation == "dropped-session":
         portable_rows["sessions"].pop()
     elif mutation == "changed-book-bytes":
@@ -163,7 +167,53 @@ def emit(root ∈ str, version ∈ int, mutation ∈ str) → tuple[str, str]:
     return (source, target)
 
 
+def check_interrupted_write(root ∈ str) → None:
+    # Use the pre-transaction ZIP as an independent record of the committed data.
+    paths ∈ tuple[str, str] ← emit(root, 3, "")
+    db ∈ object ← Path(root).joinpath("old.sqlite")
+    writer ∈ object ← sqlite3.connect(str(db))
+    try:
+        writer.execute("PRAGMA journal_mode=DELETE")
+        writer.execute("PRAGMA cache_size=2")
+        writer.execute("PRAGMA cache_spill=1")
+        writer.execute("BEGIN IMMEDIATE")
+        writer.execute("UPDATE books SET chapter=9 WHERE id=1")
+        writer.execute("UPDATE bookmarks SET page=5 WHERE id=1")
+        writer.execute("UPDATE sessions SET seconds=7 WHERE id=1")
+        writer.execute("UPDATE readera_positions SET ratio=0.625")
+        # Freeze the on-disk state while the transaction is still open.
+        main ∈ bytes ← db.read_bytes()
+        journal ∈ bytes ← Path(str(db) + "-journal").read_bytes()
+    finally:
+        writer.rollback()
+        writer.close()
+    tar_path ∈ str ← str(Path(root).joinpath("interrupted.tar"))
+    with tarfile.open(tar_path, "w") as archive:
+        add_tar_member(archive, "databases/reading.sqlite", main)
+        for name in DOCS:
+            add_tar_member(archive, name, DOCS[name])
+    # A fixture without any spilled changes cannot exercise recovery.
+    missed ∈ bool ← False
+    try:
+        compare_legacy.compare(tar_path, paths[1])
+    except ValueError as error:
+        assert "changed " in str(error)
+        missed ← True
+    assert missed, "expected an uncommitted change in the main file"
+    with tarfile.open(tar_path, "a") as archive:
+        add_tar_member(archive, "databases/reading.sqlite-journal", journal)
+    before ∈ str ← verify.file_hash(tar_path)
+    Path(tar_path + ".source.sha256").write_bytes((before + "\n" + before + "\n").encode())
+    proof ∈ dict[str, object] ← compare_legacy.compare(tar_path, paths[1])
+    assert proof["matched_book_files"] == 2
+    after ∈ str ← verify.file_hash(tar_path)
+    assert after == before
+    print("PASS legacy/interrupted-write")
+
+
 def self_test() → int:
+    with tempfile.TemporaryDirectory(prefix="aici-legacy-") as directory:
+        check_interrupted_write(str(directory))
     for version in [1, 2, 3]:
         with tempfile.TemporaryDirectory(prefix="aici-legacy-") as directory:
             paths ∈ tuple[str, str] ← emit(str(directory), version, "")
@@ -178,11 +228,14 @@ def self_test() → int:
         "changed-position": "changed books fields", "dropped-session": "lost or added sessions",
         "changed-book-bytes": "converted bytes differ", "dropped-bookmark": "lost or added bookmarks",
         "changed-readera": "changed readera_positions", "unexpected-private-book": "unreported private book",
+        "boolean-chapter": "invalid integer books.chapter",
+        "boolean-page": "invalid integer bookmarks.page",
     }
     for name in expected:
         with tempfile.TemporaryDirectory(prefix="aici-legacy-") as directory:
             paths ∈ tuple[str, str] ← emit(str(directory), 3, name)
-            if name != "unexpected-private-book":
+            # The boolean substitutions must fail inside the comparator's own ZIP check.
+            if not (name in ["unexpected-private-book", "boolean-chapter", "boolean-page"]):
                 verify.verify(paths[1])
             rejected ∈ bool ← False
             try:
@@ -192,4 +245,4 @@ def self_test() → int:
                 rejected ← True
             assert rejected, "accepted broken migration " + name
             print("PASS legacy/" + name)
-    return len(expected) + 3
+    return len(expected) + 4

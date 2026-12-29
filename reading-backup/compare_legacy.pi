@@ -3,12 +3,13 @@ import argparse
 import hashlib
 import json
 import sqlite3
+import stat
 import tarfile
 import tempfile
 import zipfile
 import verify
 from pathlib import Path, PurePosixPath
-from builtins import OSError, ValueError, TypeError, KeyError, isinstance, list, dict, setattr, globals
+from builtins import FileNotFoundError, OSError, ValueError, TypeError, KeyError, isinstance, list, dict, setattr, globals
 
 TABLES ∈ dict[str, list[str]] ← verify.COLUMNS
 MISSING_V1 ∈ dict[str, object] ← {"char_offset": 0, "content_length": 0, "source_uri": None, "source_sha1": None}
@@ -16,6 +17,40 @@ MISSING_V2 ∈ dict[str, object] ← {"source_uri": None, "source_sha1": None}
 MAX_DB ∈ int ← verify.MAX_DB
 MAX_BOOK ∈ int ← verify.MAX_BOOK
 MAX_ROWS ∈ int ← 100000
+MAIN ∈ str ← "databases/reading.sqlite"
+JOURNAL ∈ str ← MAIN + "-journal"
+WAL ∈ str ← MAIN + "-wal"
+SHM ∈ str ← MAIN + "-shm"
+
+
+def freeze_source(source_tar ∈ str, snapshot ∈ object, required ∈ bool) → str:
+    # Compare and extract exactly the bytes we measured, even if the original
+    # changes or gets replaced while the comparison is running.
+    measured ∈ object ← hashlib.sha256()
+    with Path(source_tar).open("rb") as stream:
+        while True:
+            block ∈ bytes ← stream.read(131072)
+            if not block:
+                break
+            measured.update(block)
+            snapshot.write(block)
+    snapshot.seek(0)
+    receipt ∈ object ← Path(source_tar + ".source.sha256")
+    try:
+        mode ∈ int ← receipt.lstat().st_mode
+    except FileNotFoundError:
+        if required:
+            fail("missing source witness")
+        return ""
+    if not stat.S_ISREG(mode):
+        fail("source witness must be a regular file")
+    with receipt.open("rb") as record:
+        declared ∈ bytes ← record.read(131)
+    digest ∈ str ← str(measured.hexdigest())
+    expected ∈ bytes ← (digest + "\n" + digest + "\n").encode("ascii")
+    if declared != expected:
+        fail("rescue TAR differs from stopped-source witness")
+    return digest
 
 
 def fail(message ∈ str) → None:
@@ -24,24 +59,38 @@ def fail(message ∈ str) → None:
 
 def archive_index(archive ∈ object) → dict[str, object]:
     index ∈ dict[str, object] ← {}
+    seen ∈ dict[str, bool] ← {}
     while True:
         member ∈ object ← archive.next()
         if member == None:
             break
-        name ∈ str ← str(member.name).removeprefix("./")
+        name ∈ str ← str(member.name)
         path ∈ object ← PurePosixPath(name)
         parts ∈ list[str] ← list(path.parts)
         if path.is_absolute() or ".." in parts:
             fail("unsafe source archive path")
+        if not name or name != str(path) or "\\" in name or name == ".":
+            fail("noncanonical source archive path")
+        if name in seen:
+            fail("duplicate legacy archive entry")
+        seen[name] ← True
+        if name.startswith(MAIN) and not (name in [MAIN, JOURNAL, WAL, SHM]):
+            fail("unknown database component")
+        if name in [MAIN, JOURNAL, WAL, SHM]:
+            if not member.isfile() or member.issparse():
+                fail("invalid database member")
+            if int(member.size) > MAX_DB:
+                fail("legacy SQLite file too large")
         if member.isfile():
-            if name in index:
-                fail("duplicate legacy archive entry")
             index[name] ← member
-        elif name.startswith("files/epubs/") or name.startswith("databases/"):
-            if not member.isdir():
-                fail("unexpected private-file symlink or special TAR member")
-    if not ("databases/reading.sqlite" in index):
+        elif not member.isdir():
+            fail("unexpected special TAR member")
+    if not (MAIN in index):
         fail("rescue TAR omitted the SQLite database")
+    if JOURNAL in index and (WAL in index or SHM in index):
+        fail("mixed rollback and WAL sidecars")
+    if SHM in index and not (WAL in index):
+        fail("orphan SQLite shared memory")
     return index
 
 
@@ -109,18 +158,41 @@ def private_book_member(absolute_path ∈ object, kind ∈ int) → str:
     return "files/epubs/" + name
 
 
+def check_journal(path ∈ object, size ∈ int) → None:
+    # SQLite can silently discard a malformed header. Reject unknown formats.
+    # Only the independently captured digest establishes transfer completeness.
+    if size == 0:
+        return
+    with path.open("rb") as stream:
+        header ∈ bytes ← stream.read(28)
+    zeros ∈ bytes ← bytes(28)
+    if header == zeros:
+        return
+    if len(header) != 28 or header[:8] != b"\xd9\xd5\x05\xf9\x20\xa1\x63\xd7":
+        fail("invalid rollback header")
+    count ∈ int ← int.from_bytes(header[8:12], "big")
+    sector ∈ int ← int.from_bytes(header[20:24], "big")
+    page ∈ int ← int.from_bytes(header[24:28], "big")
+    for length in [sector, page]:
+        if length < 512 or length > 65536 or length & (length - 1):
+            fail("invalid rollback page or sector size")
+    if count == 4294967295:
+        count ← 1
+    if count < 1 or size < sector + count * (page + 8):
+        fail("incomplete first rollback segment")
+
+
 def read_database(archive ∈ object, index ∈ dict[str, object]) → dict[str, list[dict[str, object]]]:
     with tempfile.TemporaryDirectory(prefix="aici-reading-old-") as directory:
         root ∈ object ← Path(directory)
-        for suffix in ["", "-wal", "-shm"]:
+        # Never replay on the rescue TAR. SQLite rebuilds the volatile SHM index.
+        for suffix in ["", "-journal", "-wal"]:
             name ∈ str ← "reading.sqlite" + suffix
             path ∈ str ← "databases/" + name
             if not (path in index):
                 continue
             member ∈ object ← index[path]
             member_size ∈ int ← member.size
-            if member_size > MAX_DB:
-                fail("legacy SQLite file too large")
             with archive.extractfile(member) as source, root.joinpath(name).open("wb") as out:
                 size ∈ int ← 0
                 while True:
@@ -131,10 +203,20 @@ def read_database(archive ∈ object, index ∈ dict[str, object]) → dict[str,
                     if size > MAX_DB:
                         fail("oversized private database")
                     out.write(block)
-        database_path ∈ str ← str(root.joinpath("reading.sqlite"))
-        connection ∈ object ← sqlite3.connect("file:" + database_path + "?mode=ro", uri=True)
-        setattr(connection, "row_factory", sqlite3.Row)
+            if size != member_size:
+                fail("short database member")
+            if path == JOURNAL:
+                check_journal(root.joinpath(name), size)
+        database_uri ∈ str ← str(root.joinpath("reading.sqlite").as_uri())
+        connection ∈ object ← sqlite3.connect(database_uri + "?mode=rw", uri=True)
         try:
+            results ∈ list[tuple[str]] ← connection.execute("PRAGMA integrity_check").fetchall()
+            if results != [("ok",)]:
+                fail("recovered database integrity check failed")
+            if connection.execute("PRAGMA foreign_key_check").fetchone():
+                fail("recovered database foreign key check failed")
+            connection.execute("PRAGMA query_only=ON")
+            setattr(connection, "row_factory", sqlite3.Row)
             return legacy_tables(connection)
         finally:
             connection.close()
@@ -226,27 +308,38 @@ def compare_rows(source ∈ dict[str, list[dict[str, object]]], target ∈ dict[
     return counts
 
 
-def compare(source_tar ∈ str, portable_zip ∈ str) → dict[str, object]:
+def compare_capture(source_tar ∈ str, portable_zip ∈ str, require_source ∈ bool) → dict[str, object]:
     proof ∈ dict[str, object] ← verify.verify(portable_zip)
-    with tarfile.open(source_tar, "r:*") as archive:
-        index ∈ dict[str, object] ← archive_index(archive)
-        source_tables ∈ dict[str, list[dict[str, object]]] ← read_database(archive, index)
-        with zipfile.ZipFile(portable_zip) as output:
-            target_tables ∈ dict[str, object] ← json.loads(output.read("database.json"))
-            if set(source_tables) != set(target_tables):
-                fail("converted library has different tables")
-            originals ∈ dict[int, str] ← compare_books(archive, index, output, source_tables["books"])
-            counts ∈ dict[str, int] ← compare_rows(source_tables, target_tables, originals)
-    return {"rows": counts, "matched_book_files": len(originals), "zip_sha256": proof["zip_sha256"]}
+    with tempfile.TemporaryFile() as stream:
+        digest ∈ str ← freeze_source(source_tar, stream, require_source)
+        with tarfile.open(fileobj=stream, mode="r:*") as archive:
+            index ∈ dict[str, object] ← archive_index(archive)
+            if not digest and (JOURNAL in index or WAL in index or SHM in index):
+                fail("SQLite sidecar requires a source witness")
+            source_tables ∈ dict[str, list[dict[str, object]]] ← read_database(archive, index)
+            with zipfile.ZipFile(portable_zip) as output:
+                target_tables ∈ dict[str, object] ← json.loads(output.read("database.json"))
+                if set(source_tables) != set(target_tables):
+                    fail("converted library has different tables")
+                originals ∈ dict[int, str] ← compare_books(archive, index, output, source_tables["books"])
+                counts ∈ dict[str, int] ← compare_rows(source_tables, target_tables, originals)
+    scope ∈ str ← "source-digests-matched" if digest != "" else "supplied-bytes-only"
+    return {"rows": counts, "matched_book_files": len(originals), "zip_sha256": proof["zip_sha256"],
+            "scope": scope, "source_sha256": digest}
+
+
+def compare(source_tar ∈ str, portable_zip ∈ str) → dict[str, object]:
+    return compare_capture(source_tar, portable_zip, False)
 
 
 def main() → None:
     parser ∈ object ← argparse.ArgumentParser()
+    parser.add_argument("--require-source", action="store_true", help="require the two stopped-source TAR digests")
     parser.add_argument("rescued_old_tar")
     parser.add_argument("converted_complete_zip")
     args ∈ object ← parser.parse_args()
     try:
-        proof ∈ dict[str, object] ← compare(str(args.rescued_old_tar), str(args.converted_complete_zip))
+        proof ∈ dict[str, object] ← compare_capture(str(args.rescued_old_tar), str(args.converted_complete_zip), bool(args.require_source))
         print("PASS independent old→portable comparison " + str(json.dumps(proof, sort_keys=True)))
     except (OSError, ValueError, TypeError, KeyError, zipfile.BadZipFile, tarfile.TarError, sqlite3.DatabaseError) as error:
         parser.exit(1, "FAIL independent old→portable comparison: " + str(error) + "\n")

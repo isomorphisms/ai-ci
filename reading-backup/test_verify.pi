@@ -44,6 +44,36 @@ def emit(root ∈ str, name ∈ str) → str:
         database["readera_positions"].append(dict(READERA, ratio=0.75))
     elif name == "nontext-readera":
         database["readera_positions"][0]["sha1"] ← 123
+    elif name == "boolean-chapter":
+        database["books"][0]["chapter"] ← False
+    elif name == "float-offset":
+        database["books"][0]["char_offset"] ← 5.0
+    elif name == "null-title":
+        database["books"][0]["title"] ← None
+    elif name == "numeric-source":
+        database["books"][0]["source_sha1"] ← 12
+    elif name == "boolean-page":
+        database["bookmarks"][0]["page"] ← False
+    elif name == "null-label":
+        database["bookmarks"][0]["label"] ← None
+    elif name == "string-time":
+        database["sessions"][0]["started_ms"] ← "10"
+    elif name == "overflow-time":
+        database["sessions"][0]["ended_ms"] ← 2 ** 63
+    elif name == "underflow-time":
+        database["sessions"][0]["started_ms"] ← -(2 ** 63) - 1
+    elif name == "boolean-ratio":
+        database["readera_positions"][0]["ratio"] ← True
+    elif name == "null-position":
+        database["readera_positions"][0]["raw_position"] ← None
+    elif name == "zero-ratio":
+        database["readera_positions"][0]["ratio"] ← 0
+        database["bookmarks"][0]["label"] ← ""
+    elif name == "one-ratio":
+        database["readera_positions"][0]["ratio"] ← 1
+        database["books"][0]["source_uri"] ← "content://sample"
+        database["sessions"][0]["started_ms"] ← -(2 ** 63)
+        database["sessions"][0]["ended_ms"] ← 2 ** 63 - 1
     payloads ∈ dict[str, bytes] ← {"database.json": json.dumps(database).encode()}
     if name != "missing-book":
         payloads["books/1.txt"] ← b"wrong" if name == "changed-book-bytes" else b"Hello world!"
@@ -87,6 +117,17 @@ def self_test() → int:
         "truncated-archive": "File is not a zip file", "unknown-format": "unknown format/version",
         "duplicate-readera": "duplicate ReadEra key", "conflicting-readera": "duplicate ReadEra key",
         "nontext-readera": "invalid ReadEra key",
+        "boolean-chapter": "invalid integer books.chapter",
+        "float-offset": "invalid integer books.char_offset",
+        "null-title": "invalid text books.title",
+        "numeric-source": "invalid text books.source_sha1",
+        "boolean-page": "invalid integer bookmarks.page",
+        "null-label": "invalid text bookmarks.label",
+        "string-time": "invalid integer sessions.started_ms",
+        "overflow-time": "invalid integer sessions.ended_ms",
+        "underflow-time": "invalid integer sessions.started_ms",
+        "boolean-ratio": "invalid ReadEra ratio",
+        "null-position": "invalid text readera_positions.raw_position",
     }
     with tempfile.TemporaryDirectory(prefix="aici-reading-") as directory:
         good ∈ str ← emit(str(directory), "complete")
@@ -98,6 +139,10 @@ def self_test() → int:
         proof ← verify.verify(distinct)
         assert proof["readera_positions"] == 2
         print("PASS archive/distinct-readera")
+        for boundary in ["zero-ratio", "one-ratio"]:
+            proof ← verify.verify(emit(str(directory), boundary))
+            assert proof["readera_positions"] == 1
+            print("PASS archive/" + boundary)
     for name in expected:
         with tempfile.TemporaryDirectory(prefix="aici-reading-") as directory:
             filename ∈ str ← emit(str(directory), name)
@@ -109,4 +154,4 @@ def self_test() → int:
                 rejected ← True
             assert rejected, "accepted broken archive " + name
             print("PASS archive/" + name)
-    return len(expected) + 2
+    return len(expected) + 4
