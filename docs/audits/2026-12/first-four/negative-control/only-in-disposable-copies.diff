@@ -1,0 +1,16 @@
+--- original/validators/grease_plan.pi
++++ test-only/validators/grease_plan.pi
+@@ -107,6 +107,13 @@
+         plan[pair[0]] ← pair[1]
+     if len(plan) != len(wanted):
+         raise ValueError("PLAN-SCHEMA")
++    if plan["target"] == wanted["companion"] and plan["companion"] == wanted["target"]:
++        previous_model ∈ str ← plan["target"]
++        previous_abi ∈ str ← plan["target_abi"]
++        plan["target"] ← plan["companion"]
++        plan["target_abi"] ← plan["companion_abi"]
++        plan["companion"] ← previous_model
++        plan["companion_abi"] ← previous_abi
+     for key in wanted:
+         if plan[key] != wanted[key]:
+             diagnostic ∈ str ← "PLAN-" + str(key.upper().replace("_", "-"))

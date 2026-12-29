@@ -1,0 +1,27 @@
+case	expected	actual	sends	dispatches
+resume	FIXTURE_PASS	FIXTURE_PASS	1	1
+resume-swap	PLAN-RESPONSE	PLAN-RESPONSE	1	1
+resume-failed	PLAN-PREPARATION	PLAN-PREPARATION	1	1
+display-only	FIXTURE_PASS	FIXTURE_PASS	1	0
+changed-mode	PLAN-MODE	PLAN-MODE	0	0
+failed-stage	PLAN-PREPARATION	PLAN-PREPARATION	0	0
+readback-swap	PLAN-RESPONSE	PLAN-RESPONSE	1	0
+dispatch-swap	HANDOFF_DISPATCH_IDENTITY	HANDOFF_DISPATCH_IDENTITY	1	1
+second-target	PLAN-REQUEST	PLAN-REQUEST	0	0
+second-request	PLAN-REQUEST	PLAN-REQUEST	0	0
+missing-projection	PLAN-REQUEST	PLAN-REQUEST	0	0
+stale-projection	PLAN-REQUEST	PLAN-REQUEST	0	0
+changed-body	PLAN-REQUEST	PLAN-REQUEST	0	0
+stage-substitution	JOB-AUTHORITY-REQUEST	JOB-AUTHORITY-REQUEST	0	0
+baseline-implementation	FIXTURE_PASS	FIXTURE_PASS	1	1
+implementation	PLAN-IMPLEMENTATION	PLAN-IMPLEMENTATION	0	0
+stock-shell	PLAN-IMPLEMENTATION	PLAN-IMPLEMENTATION	0	0
+baseline-leaf_build_owner	FIXTURE_PASS	FIXTURE_PASS	1	1
+leaf_build_owner	PLAN-LEAF-BUILD-OWNER expected dilapidated-shed/grease	PLAN-LEAF-BUILD-OWNER expected dilapidated-shed/grease	0	0
+baseline-matrix_owner	FIXTURE_PASS	FIXTURE_PASS	1	1
+matrix_owner	PLAN-MATRIX-OWNER expected isomorphisms/catfood	PLAN-MATRIX-OWNER expected isomorphisms/catfood	0	0
+companion_policy_owner	PLAN-COMPANION-POLICY-OWNER expected isomorphisms/catfood	PLAN-COMPANION-POLICY-OWNER expected isomorphisms/catfood	0	0
+baseline-target	FIXTURE_PASS	FIXTURE_PASS	1	1
+target	PLAN-TARGET	PLAN-TARGET	0	0
+primary-only	PLAN-TARGET	PLAN-TARGET	0	0
+primary-companion-swap	PLAN-TARGET	FIXTURE_PASS	1	1

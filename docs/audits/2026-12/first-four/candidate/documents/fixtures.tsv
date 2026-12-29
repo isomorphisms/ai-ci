@@ -1,0 +1,42 @@
+test	observed
+import exited, inputs gone, cold read	PASS
+producer alone	storage_unverified
+URL only	wrong_columns
+changed selection	ledger_digest
+missing digest	missing_digest
+wrong archive replay	archive_identity
+real metadata without the three objects	missing_object
+omitted obligation	omitted_source
+duplicate evidence	duplicate_receipt
+wrong source	receipt_source
+unreviewed	unverified_receipt
+wrong receipt digest	receipt_digest
+missing receipt	missing_receipt
+receipt without cache object	missing_object
+object link	missing_object
+short download	object_length
+zero bytes	object_length
+same size substitution	object_digest
+malformed body 35	invalid_pdf
+malformed body 18	invalid_pdf
+malformed body 20	unreadable_pdf
+wrong storage root	storage_identity
+unbound local copy	storage_identity
+stale restore	storage_identity
+restored file identity	PASS
+producer directory as storage	same_cache
+changed stored package	archive_digest
+missing storage	missing_archive
+missing_member	missing_member
+readback_length	readback_length
+readback_digest	readback_digest
+stored_ledger	stored_ledger
+stored_receipt	stored_receipt
+Wayne PASS	PASS
+Wayne source_receipt	source_receipt
+Wayne expected_pdf	expected_pdf
+Wayne unreadable_docx	unreadable_docx
+Wayne invalid_html	invalid_html
+Wayne missing_source_receipt	missing_source_receipt
+Wayne missing_member	missing_member
+Wayne empty_selection	empty_selection

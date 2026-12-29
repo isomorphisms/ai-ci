@@ -1,0 +1,5 @@
+docs/audits/2026-12/ai-ci-rebuild-evidence/README.md:29: new blank line at EOF.
+docs/audits/2026-12/ai-ci-rebuild-evidence/archive/effects.tsv:6: trailing whitespace.
+docs/audits/2026-12/ai-ci-rebuild-evidence/archive/effects.tsv:7: trailing whitespace.
+docs/audits/2026-12/ai-ci-rebuild-evidence/archive/effects.tsv:13: trailing whitespace.
+docs/audits/2026-12/ai-ci-rebuild-evidence/archive/effects.tsv:14: trailing whitespace.

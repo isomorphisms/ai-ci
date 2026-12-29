@@ -1,0 +1,29 @@
+tree	check	result	count	meaning
+default	Kitchen	PASS	24	producer controls
+default	Grease	PASS	46	controller cases with fixture effects only
+default	payload of primary-companion-swap	PASS	1	bdf062fb6c7b58d5afcbc36973de32fea52d97f129b1d5798a5fc9c20d437610
+candidate	Kitchen	PASS	24	producer controls
+candidate	Grease	PASS	52	controller cases with fixture effects only
+candidate	payload of primary-companion-swap	PASS	1	5712398793bf7ceb149c9b184088762185bdd324ca76e5864a255ab9d82172c9
+combined	Kitchen	PASS	24	producer controls
+combined	Grease	PASS	52	controller cases with fixture effects only
+combined	payload of primary-companion-swap	PASS	1	5712398793bf7ceb149c9b184088762185bdd324ca76e5864a255ab9d82172c9
+default-tree	unordered-pair control	MISSED	46	intentionally faulty validator passed the old suite
+grease-tip	unordered-pair control	CAUGHT	26	stopped at primary-companion-swap as intended
+combined	unordered-pair control	CAUGHT	26	stopped at primary-companion-swap as intended
+candidate	document checks	PASS	41	3 positive controls and 38 expected rejections
+candidate	independent synthetic readback	PASS	3	fresh consumer after deleting inputs
+combined	document checks	PASS	41	3 positive controls and 38 expected rejections
+combined	independent synthetic readback	PASS	3	fresh consumer after deleting inputs
+audit-report	audit digests	PASS	68	all evidence files as originally recorded
+combined	audit digests	PASS	68	all evidence files as originally recorded
+combined	audit link targets	PASS	286	unique external GitHub targets checked including artifact metadata
+acceptance/document-collection-20261222	git diff --check	PASS	0	no warnings
+multi-sed-grease-role-exchange	git diff --check	PASS	0	no warnings
+review/2026-12-20-build-plan	git diff --check	PASS	0	no warnings
+review/december-2026-acceptance	git diff --check	WARN	5	checksum-covered file whitespace
+combined	git diff --check	WARN	5	checksum-covered file whitespace
+combined	merge-gate	PASS	69	regression suite only
+combined	merge-state	PASS	18	regression suite only
+candidate	Tilson originals	PASS	3	366364 bytes from the saved ZIP and its fresh expansion, independently checked against the pinned ledger
+combined	Tilson originals	PASS	3	366364 bytes from the saved ZIP and its fresh expansion, independently checked against the pinned ledger

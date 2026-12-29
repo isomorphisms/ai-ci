@@ -1,0 +1,8 @@
+default-tree f34243bb1c862a1161490d12437849e7b74c6f51 1564 full file and mode checks passed
+docs-tip 24ece05148a5331b9eb8ec9e8402c000c06725b6 1572 full file and mode checks passed
+grease-tip 6e3a0fc17d49459064aa5c93b0f99e5c03b6da7e 1564 full file and mode checks passed
+build-report 2701e2c2be5008a22e77161986d6e53da3b0d170 1565 full file and mode checks passed
+audit-report 963246206b37b3bf04a96324f2f625c4f0b9ea2b 1640 full file and mode checks passed
+combined 68f1ad910d917acb927d02f422b244f0e688eedb 1649 full file and mode checks passed
+docs-tip	PASS	3 originals	366364 bytes	independently restored ZIP, version 0
+combined	PASS	3 originals	366364 bytes	independently restored ZIP, version 0

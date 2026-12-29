@@ -1,0 +1,69 @@
+PASS	exact-current-head
+PASS	contextual-task-authority-survives-ambiguous-okay
+PASS	conditional-clean-human-task-authority
+PASS	github-review-human-authority
+PASS	acknowledgement-hash-cannot-be-labeled-explicit-merge	APPROVAL-SOURCE-NOT-AUTHORITY
+PASS	assistant-recommendation-is-not-human-authority	APPROVAL-SOURCE-NOT-HUMAN
+PASS	unrecoverable-context-fails-closed	APPROVAL-CONTEXT-MISSING
+PASS	material-scope-change-needs-reconciliation	APPROVAL-SCOPE-CHANGED
+PASS	explicit-revocation-blocks	APPROVAL-REVOKED
+PASS	approval-bound-to-old-head	APPROVAL-WRONG-HEAD
+PASS	approval-bound-to-other-diff	APPROVAL-WRONG-DIFF
+PASS	approval-bound-to-other-paths	APPROVAL-WRONG-PATHS
+PASS	approval-bound-to-other-intent	APPROVAL-WRONG-INTENT
+PASS	approval-bound-to-other-base	APPROVAL-WRONG-BASE
+PASS	unresolved-objection	APPROVAL-OBJECTION-OPEN
+PASS	approval-bound-to-other-title	APPROVAL-WRONG-PR
+PASS	receipt-wrong-head	RECEIPT-WRONG-HEAD
+PASS	receipt-wrong-artifact	RECEIPT-WRONG-ARTIFACT
+PASS	stale-base-diff	TOPOLOGY-STALE-SCOPE-BASE
+PASS	stacked-parent-moved	STACK-PARENT-MOVED
+PASS	historical-green-after-rebase	CHECK-STALE
+PASS	skipped-required-check	CHECK-SKIPPED
+PASS	cancelled-required-check	CHECK-CANCELLED
+PASS	failed-required-check	CHECK-FAILED
+PASS	neutral-required-check	CHECK-UNKNOWN
+PASS	absent-required-workflow	CHECK-MISSING
+PASS	malformed-pass-receipt	RECEIPTS-MALFORMED
+PASS	wrong-abi	RECEIPT-WRONG-ABI
+PASS	emulator-as-physical-phone	RECEIPT-WRONG-EVIDENCE-CLASS
+PASS	qemu-system-as-physical-phone	RECEIPT-WRONG-EVIDENCE-CLASS
+PASS	physical-class-with-emulator-execution	RECEIPT-PHYSICAL-CLASS-MISMATCH
+PASS	qemu-class-with-emulator-execution	RECEIPT-QEMU-CLASS-MISMATCH
+PASS	emulator-class-with-host-execution	RECEIPT-EMULATOR-CLASS-MISMATCH
+PASS	handwritten-oracle-as-compiler-generated	RECEIPT-WRONG-PROVENANCE
+PASS	packaged-artifact-as-executed	RECEIPT-PACKAGE-AS-EXECUTION
+PASS	receipt-wrong-build	RECEIPT-WRONG-BUILD
+PASS	launched-is-not-semantic-pass	RECEIPT-WRONG-EXECUTION-RESULT
+PASS	mock-as-runtime	RECEIPT-WRONG-HARDWARE
+PASS	runtime-rebuild-fallback	RUNTIME-REBUILD-FALLBACK
+PASS	moving-ref-where-exact-required	DEPENDENCY-MOVING-REF
+PASS	synthetic-merge-mislabeled-head	MERGE-SYNTHETIC-AS-HEAD
+PASS	ancestry-lost-implementation	SCOPE-IMPLEMENTATION-MISSING
+PASS	push-pr-check-name-collision	CHECK-NAME-COLLISION
+PASS	workflow-trigger-gap	CHECK-TRIGGER-GAP
+PASS	base-moved-after-check	CHECK-STALE-BASE
+PASS	missing-evidence-is-not-verified	RECEIPT-NOT-VERIFIED
+PASS	inherited-stack-scope	SCOPE-INHERITED
+PASS	duplicate-equivalent-path	SCOPE-EQUIVALENT-DUPLICATE
+PASS	exact-artifact-not-executed	RUNTIME-EXACT-ARTIFACT-NOT-EXECUTED
+PASS	exact-artifact-unpinned-but-bound-by-receipt
+PASS	exact-artifact-unpinned-still-needs-consumer	RUNTIME-EXACT-ARTIFACT-NOT-EXECUTED
+PASS	receipt-wrong-source	RECEIPT-WRONG-SOURCE
+PASS	wrong-platform	RECEIPT-WRONG-PLATFORM
+PASS	synthetic-only-cannot-authorize-head	CHECK-EXACT-HEAD-MISSING
+PASS	active-integration-moving-ref-resolved
+PASS	mergeable-with-unresolved-blocker	BLOCKER-OPEN
+PASS	draft-pr-cannot-merge	PR-DRAFT
+PASS	github-nonmergeable-pr	PR-NOT-MERGEABLE
+PASS	scheduled-workflow-only-on-pr-branch	SCHEDULE-NOT-ON-DEFAULT
+PASS	operating-surveillance-never-ran	SCHEDULE-NEVER-RAN
+PASS	schedule-claim-without-trigger	SCHEDULE-TRIGGER-ABSENT
+PASS	required-schedule-cancelled	SCHEDULE-NOT-PASS
+PASS	unfinished-required-step	COMPLETION-PENDING
+PASS	blocked-required-step	COMPLETION-BLOCKED
+PASS	failed-required-step	COMPLETION-FAILED
+PASS	execution-job-ended-with-plan	EXECUTION-NOT-IMPLEMENTED
+PASS	successful-receipt-for-incomplete-job	JOB-INCOMPLETE
+PASS	check-state-table
+PASS	snapshot-directory-entrypoint

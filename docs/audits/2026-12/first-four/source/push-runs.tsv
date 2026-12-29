@@ -1,0 +1,58 @@
+head	event	workflow	conclusion	run_url
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	equality assignment probe self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024177
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	ai-ci self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024305
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	Android companion artifact verifier smoke	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024242
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	GitHub runner policy	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024221
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	Idriç style self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024238
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	complex/projective receipt policy	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024326
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	Fortran verifier worktree paths	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024379
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	Behavioral evaluation controls	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024428
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	follower-ledger	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024306
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	Document collection acceptance	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024827
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	Human-visible job delivery	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024275
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	Host-context execution control	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024200
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	Native Grease handoff checks	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024175
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	merge authorization contract	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024237
+8f9fac3a59d2a3d0eef072b87475a1eb8bbe590f	push	ai-ci Soil self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/51122024151
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	complex/projective receipt policy	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977092
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	Fortran verifier worktree paths	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977186
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	Idriç style self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977157
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	GitHub runner policy	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977225
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	Behavioral evaluation controls	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977140
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	Android companion artifact verifier smoke	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977173
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	Native Grease handoff checks	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977073
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	ai-ci Soil self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977143
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	follower-ledger	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977083
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	equality assignment probe self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977095
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	Human-visible job delivery	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977139
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	merge authorization contract	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977070
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	ai-ci self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977137
+088fa90d414fc6f8ecbad4274785c55ab86401b9	push	Host-context execution control	success	https://github.com/isomorphisms/ai-ci/actions/runs/50949977242
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	Native Grease handoff checks	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291643
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	Fortran verifier worktree paths	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291573
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	ai-ci Soil self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291650
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	Idriç style self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291651
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	equality assignment probe self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291585
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	complex/projective receipt policy	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291614
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	Behavioral evaluation controls	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291591
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	follower-ledger	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291546
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	merge authorization contract	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291676
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	Host-context execution control	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291582
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	ai-ci self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291578
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	Android companion artifact verifier smoke	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291658
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	Human-visible job delivery	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291668
+de81121a9edca7487f7e263909b6b6ee4db7fb70	push	GitHub runner policy	success	https://github.com/isomorphisms/ai-ci/actions/runs/50801291563
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	follower-ledger	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326731
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	GitHub runner policy	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326527
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	ai-ci Soil self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326569
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	complex/projective receipt policy	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326662
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	Fortran verifier worktree paths	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326548
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	Behavioral evaluation controls	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326511
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	Native Grease handoff checks	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326517
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	equality assignment probe self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326601
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	ai-ci self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326646
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	merge authorization contract	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326500
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	Host-context execution control	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326530
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	Android companion artifact verifier smoke	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326584
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	Idriç style self-test	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326619
+89fac549ed5745a164e39afdca9d9fcbf2c0963f	push	Human-visible job delivery	success	https://github.com/isomorphisms/ai-ci/actions/runs/50802326644

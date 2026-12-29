@@ -1,0 +1,16 @@
+schema	kitchen-grease-leaf-plan-v1
+request_id	a1-c67
+projection_sha256	a0981c2268ed3ffd4d56d30a429cb1254803dcefb6326e088878355327f8cbe8
+leaf_build_owner	dilapidated-shed/grease
+matrix_owner	isomorphisms/catfood
+companion_policy_owner	isomorphisms/catfood
+program	grease
+implementation	native-d
+source_revision	fe73c4c55faa3378cb9c5b7f136b54c403bfd8f0
+target	miro-c67
+target_abi	armeabi-v7a
+companion	miro-c67
+companion_abi	arm64-v8a
+matrix_sha256	52ce2945a9eda14970bca968320d4b68e8004ddeae4ef11d575271d5624cf1a7
+aliases_sha256	8ab5d6e2d6f10007a7eab5f81c624996aa890a440fd2b39e118245b9b3fd11b5
+scope	build-plan-only
