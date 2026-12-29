@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: isomorphisms/flexible-pipes
-          ref: 074ff1ff148ddc75fe1018b07b43f9ce7812f3fb
+          ref: 041d7bfa8c77ff3091952773bfc1eefaf7394c8d
           path: _search_inputs
           persist-credentials: false
       - name: Check optional search, stale bindings, and the native preference probe
@@ -34,6 +34,7 @@ jobs:
           _ithon/ithon model-evaluation/automatic.pi test _search_inputs full "$RUNNER_TEMP/automatic.json"
           _ithon/ithon model-evaluation/automatic_report.pi test _search_inputs "$RUNNER_TEMP/comparison"
           cmp "$RUNNER_TEMP/comparison/coverage.tsv" model-evaluation/results/automatic-coverage.tsv
+          _ithon/ithon model-evaluation/interface_report.pi test _search_inputs
           _ithon/ithon model-evaluation/pythia.pi test _search_inputs
           _ithon/ithon model-evaluation/pythia_continuation.pi _search_inputs test
       - name: Execute the actual Ithon frontend and grader controls

@@ -1,5 +1,7 @@
 # Test whether GPT-OSS understands the user's repository commands
 
+[Procedure keys and response formats](interfaces.md) tests whether GPT-OSS can identify the operation when it does not have to supply names, then checks complete selections under five interfaces.
+
 [Automatic retrieval](automatic.md) supplies search results before the first answer and tests whether GPT-OSS-20B chooses the requested action with both names.
 
 [Repository discovery](discovery.md) starts with the user’s actual short commands and a search facility. [Offline replay](replay.md) records what the selected procedure actually does. [Pythia](pythia.md) measures correction sensitivity in separate, counterbalanced choices.
