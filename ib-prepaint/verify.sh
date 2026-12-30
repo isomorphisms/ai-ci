@@ -56,11 +56,11 @@ LC_ALL=C awk -F '\t' '
       if (NF!=2 || $1!="title") refuse()
       state=5; next
     }
+    if (state != 5) refuse()
     if ($1=="end") {
       if (NF!=1) refuse()
       state=6; next
     }
-    if (state != 5) refuse()
     ++block_count
     if (block_count>4096) refuse()
     if ($1=="heading") {
@@ -90,9 +90,33 @@ awk -F '\t' '
 field() { awk -F '\t' -v wanted="$1" '$1==wanted {print $2}' "$receipt"; }
 test "$(field source_key)" = "$key" || fail changed_source_identity
 test "$(field source_generation)" = "$generation" || fail stale_generation
-observed=$(sha256sum "$body" | cut -d ' ' -f 1)
+observed=$(sha256sum < "$body")
+observed=${observed%% *}
 test "$(field source_sha256)" = "$observed" || fail corrupted_source
 count=$(wc -c < "$body" | tr -d '[:space:]')
 test "$(field source_bytes)" = "$count" || fail truncated_source
+
+# Only the verifier can register a source and its corresponding V1 projection.
+# Pin exact bytes, including the LF after every record (even "end"), as in
+# isomorphisms/ib@b43c1b890c2b03743cfdb8d6d3171a28324faf92 tests/fixtures/ib-html.
+# The host Arena replay reopens those same Example bytes at generation 17.
+case "$key/$generation" in
+  fixture:aici-html/generation-1)
+    source_digest=9a131082160185eda338b56d163abed813b53a5a7dca91f13a836839d926337e
+    projection_digest=3b9d6b20d9af77ceb42b1615acb0dc3929250b48f6a014f14e37cb6ac1be8af7
+    ;;
+  fixture:example/generation-1|arena:host-example/17)
+    source_digest=f5b7b5e664288924f71435c943f575b2aad185bbac42a27bb3ec079d2c4ea4d3
+    projection_digest=df70ad30c6436e1a92407dd67d4904d9e190c29dec77ddc30ef57ddfc47cabef
+    ;;
+  fixture:arxiv/generation-1)
+    source_digest=7ced9e2e57cb4c832fc9159cd32217475c12bc93cd29d0778ab9fadf26943c26
+    projection_digest=a4a766cb6e5eb880af6beeb8a47da1505f58aa72c53d72de182738f49438fab3
+    ;;
+  *) fail unknown_fixture ;;
+esac
+test "$observed" = "$source_digest" || fail wrong_fixture_source
+expected=$(sha256sum < "$golden")
+test "${expected%% *}" = "$projection_digest" || fail wrong_fixture_golden
 cmp -s "$candidate" "$golden" || fail wrong_semantic_output
 printf 'aici-ib-prepaint\tSTATIC_SOURCE_BOUND_PASS\n'
