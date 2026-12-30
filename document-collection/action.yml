@@ -1,0 +1,57 @@
+name: Verify an archived Flexible Pipes collection
+description: Run a checked offline reader against a trusted selection and separate storage restore.
+inputs:
+  profile:
+    description: paired or wayne
+    required: true
+  ledger:
+    description: Absolute path to the consumer-selected captures.tsv or documents.tsv
+    required: true
+  ledger_sha256:
+    description: Trusted digest of the entire selected ledger
+    required: true
+  evidence:
+    description: Absolute path to the paired receipt or Wayne cache directory
+    required: true
+  readback:
+    description: Absolute path of the stored ZIP opened by the consumer
+    required: true
+  archive_sha256:
+    description: Trusted ZIP digest recorded before transfer
+    required: true
+  store:
+    description: Canonical absolute store directory or exact Library ID@version
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: isomorphisms/flexible-pipes
+        ref: bc8c3dec0dd6f9410b9dedc3001288db8dc47e6f
+        path: _document_fp
+        persist-credentials: false
+        sparse-checkout: scripts/history
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: dilapidated-shed/ithon
+        ref: d6e83969f82512e920fb17b44326cb54f31d015c
+        path: _document_ithon
+        persist-credentials: false
+        sparse-checkout: Lib
+    - name: Verify all originals in a fresh process
+      shell: sh
+      env:
+        PROFILE: ${{ inputs.profile }}
+        LEDGER_PATH: ${{ inputs.ledger }}
+        LEDGER_DIGEST: ${{ inputs.ledger_sha256 }}
+        CACHE_EVIDENCE: ${{ inputs.evidence }}
+        STORED_ARCHIVE: ${{ inputs.readback }}
+        ARCHIVE_DIGEST: ${{ inputs.archive_sha256 }}
+        TRUSTED_STORE: ${{ inputs.store }}
+        PYTHONPATH: ${{ github.workspace }}/_document_fp/scripts/history
+        PYTHONDONTWRITEBYTECODE: '1'
+      run: >-
+        "$GITHUB_WORKSPACE/_document_ithon/ithon" "$GITHUB_ACTION_PATH/verify.pi"
+        "$PROFILE" "$LEDGER_PATH" "$LEDGER_DIGEST" "$CACHE_EVIDENCE"
+        "$STORED_ARCHIVE" "$ARCHIVE_DIGEST" "$TRUSTED_STORE"

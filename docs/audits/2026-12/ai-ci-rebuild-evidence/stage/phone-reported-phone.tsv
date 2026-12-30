@@ -1,0 +1,13 @@
+meta	schema	aici-stage-verdict-v1
+summary	selected_complete	yes
+summary	first_required_failure	none
+summary	first_required_incomplete	none
+summary	disposition	ACCEPT_SCOPE
+kind	stage_id	attempt	actor	required	selected	depends_on	claim	observation	declared_evidence_validity	evidence_validity	diagnosis	disposition	exit	signal	command	source_identity	producer_digest	log_digest	native_code	detail
+verdict	device_identity	1	catfood	yes	yes	-	device_identity	PASS	VALID	VALID	UNKNOWN	ACCEPT_SCOPE	0	-	-	2df8676db08d596a4eaf5b4cbbe64b20b7b58fd0	-	-	-	synthetic-report-only
+verdict	catfood_legacy_migration	1	catfood	yes	yes	-	catfood_legacy_migration	PASS	VALID	VALID	UNKNOWN	ACCEPT_SCOPE	0	-	-	2df8676db08d596a4eaf5b4cbbe64b20b7b58fd0	-	-	-	synthetic-report-only
+verdict	grease_readable_osh	1	catfood	yes	yes	-	grease_readable_osh	PASS	VALID	VALID	UNKNOWN	ACCEPT_SCOPE	0	-	-	2df8676db08d596a4eaf5b4cbbe64b20b7b58fd0	-	-	-	synthetic-report-only
+verdict	grease_ib_ysh_mapped_index	1	catfood	yes	yes	-	grease_ib_ysh_mapped_index	PASS	VALID	VALID	UNKNOWN	ACCEPT_SCOPE	0	-	-	2df8676db08d596a4eaf5b4cbbe64b20b7b58fd0	-	-	-	synthetic-report-only
+verdict	cloud_storage_osh_help	1	catfood	yes	yes	-	cloud_storage_osh_help	PASS	VALID	VALID	UNKNOWN	ACCEPT_SCOPE	0	-	-	2df8676db08d596a4eaf5b4cbbe64b20b7b58fd0	-	-	-	synthetic-report-only
+verdict	ike_runtime	1	catfood	yes	yes	-	ike_runtime	PASS	VALID	VALID	UNKNOWN	ACCEPT_SCOPE	0	-	-	2df8676db08d596a4eaf5b4cbbe64b20b7b58fd0	-	-	-	synthetic-report-only
+verdict	reddit_direct_dex_jni	1	catfood	yes	yes	-	reddit_direct_dex_jni	PASS	VALID	VALID	UNKNOWN	ACCEPT_SCOPE	0	-	-	2df8676db08d596a4eaf5b4cbbe64b20b7b58fd0	-	-	-	synthetic-report-only

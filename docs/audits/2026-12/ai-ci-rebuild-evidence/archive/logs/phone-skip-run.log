@@ -1,0 +1,15 @@
+Cat Food physical acceptance batch
+target=phone
+bundle_source=2df8676db08d596a4eaf5b4cbbe64b20b7b58fd0
+
+
+=== catfood_legacy_migration ===
+catfood_legacy_migration: PASS
+
+=== summary ===
+test	result	exit_status	log
+catfood_legacy_migration	PASS	0	<test>/observations/catfood_legacy_migration.log
+
+receipts: <test>/observations
+receipt archive: <test>/observations.tar.gz
+acceptance batch: PASS

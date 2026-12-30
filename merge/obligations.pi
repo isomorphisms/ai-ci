@@ -1,0 +1,150 @@
+"""Compare named TSV obligations in Git objects, independently of test counts."""
+from builtins import ValueError, dict, list
+import re
+import subprocess
+
+EXPECTED ← "compiler_backends/fp16_expected.tsv"
+PROBES ← "compiler_backends/fp16_probes.tsv"
+INVENTORY ← "idric/source-inventory-v1.tsv"
+# The two parents independently repaired the emitter probe and the inventory.
+REFERENCE ← "9340dd964f20d4e3cfbe3b9717ea851662e6761f"
+TABLES ∈ dict[str, tuple[str, int]] ← {}
+TABLES[EXPECTED] ← ("metric\texpected_present", 1)
+TABLES[PROBES] ← ("backend\tmetric\tpath\tneedle", 2)
+TABLES[INVENTORY] ← ("repository\tref\tpath\tpolicy\trole\tnote", 3)
+
+def git(root ∈ str, args ∈ list[str]) → str:
+    command ∈ list[str] ← ["git", "--no-replace-objects", "-C", root]
+    command.extend(args)
+    return subprocess.check_output(command, timeout=30).decode("utf-8")
+
+def revision(value ∈ str) → str:
+    if not bool(re.fullmatch("[0-9a-f]{40}", value)):
+        raise ValueError("full commit required")
+    return value
+
+def parents(root ∈ str, commit ∈ str) → list[str]:
+    raw ← git(root, ["cat-file", "commit", revision(commit)])
+    result ∈ list[str] ← []
+    parts ∈ list[str] ← raw.split("\n\n", 1)
+    headers ∈ list[str] ← parts[0].split("\n")
+    for line in headers:
+        if line.startswith("parent "):
+            result.append(revision(line[7:]))
+    return result
+
+def rows(raw ∈ str, header ∈ str, key_width ∈ int) → dict[str, str]:
+    lines ∈ list[str] ← raw.split("\n")
+    width ← len(header.split("\t"))
+    if lines[0] != header or key_width < 1 or key_width >= width:
+        raise ValueError("unexpected schema")
+    if len(lines) < 3 or lines[-1] != "" or "\r" in raw or "\x00" in raw:
+        raise ValueError("empty or malformed table")
+    result ∈ dict[str, str] ← {}
+    for line in lines[1:-1]:
+        fields ∈ list[str] ← line.split("\t")
+        # The inventory owner allows an empty note. Only policy and role
+        # describe the obligation. Editorial changes do not alter it.
+        if len(fields) != width:
+            raise ValueError("malformed row")
+        if header == TABLES[INVENTORY][0]:
+            fields.pop()
+            if fields[3] != "follow" and fields[3] != "review-only":
+                raise ValueError("unknown inventory policy")
+        if "" in fields:
+            raise ValueError("malformed row")
+        key ∈ str ← "\t".join(fields[:key_width])
+        if result.__contains__(key):
+            raise ValueError("duplicate key " + key)
+        result[key] ← "\t".join(fields[key_width:])
+    return result
+
+def table(root ∈ str, commit ∈ str, path ∈ str) → dict[str, str]:
+    spec ∈ tuple[str, int] ← TABLES[path]
+    name ← revision(commit) + ":" + path
+    try:
+        return rows(git(root, ["cat-file", "blob", name]), spec[0], spec[1])
+    except ValueError as error:
+        raise ValueError(name + " " + str(error)) from error
+
+def preserve(required ∈ dict[str, str], actual ∈ dict[str, str]) → None:
+    for key in required:
+        if not actual.__contains__(key):
+            raise ValueError("missing obligation " + key)
+        if actual[key] != required[key]:
+            raise ValueError("changed obligation " + key)
+
+def combine(base ∈ dict[str, str], left ∈ dict[str, str], right ∈ dict[str, str]) → dict[str, str]:
+    # A missing key is distinct from any legal (nonempty) payload.
+    required ∈ dict[str, str] ← {}
+    keys ∈ dict[str, str] ← left.copy()
+    keys.update(right)
+    for key in keys:
+        before ∈ str ← base.get(key, "")
+        first ∈ str ← left.get(key, "")
+        second ∈ str ← right.get(key, "")
+        if first == second:
+            required[key] ← first
+        elif first == before and second != "":
+            required[key] ← second
+        elif second == before and first != "":
+            required[key] ← first
+        else:
+            # A one-sided deletion or competing edits need an owner decision.
+            raise ValueError("review divergent parents " + key)
+    return required
+
+def integration(root ∈ str, commit ∈ str, pair ∈ list[str]) → None:
+    if len(pair) != 2 or parents(root, commit) != pair:
+        raise ValueError("expected exact ordered merge parents")
+    bases ∈ list[str] ← git(root, ["merge-base", "--all", pair[0], pair[1]]).splitlines()
+    if len(bases) != 1:
+        raise ValueError("expected one merge base")
+    print("merge", commit, "parents", pair[0], pair[1], "base", bases[0])
+    for path in TABLES:
+        base ← table(root, bases[0], path)
+        left ← table(root, pair[0], path)
+        right ← table(root, pair[1], path)
+        actual ← table(root, commit, path)
+        try:
+            required ← combine(base, left, right)
+            preserve(required, actual)
+        except ValueError as error:
+            raise ValueError(path + " " + str(error)) from error
+        print("preserved", path, len(required), "additional", len(actual) - len(required))
+
+def baseline(frozen ∈ dict[str, str], reviewed ∈ dict[str, str],
+             expected ∈ dict[str, str], probes ∈ dict[str, str]) → None:
+    preserve(frozen, expected)
+    for metric in expected:
+        key ← "idris-shader-backend\t" + metric
+        if (expected[metric] != "0" and expected[metric] != "1") or not probes.__contains__(key):
+            raise ValueError("invalid or unmapped expectation " + metric)
+        if frozen.__contains__(metric) and probes[key] != reviewed[key]:
+            raise ValueError("changed required probe " + metric)
+
+def check(root ∈ str, commit ∈ str, expected_parents ∈ list[str]) → None:
+    head ∈ str ← git(root, ["rev-parse", "HEAD"]).strip()
+    # Preview is a Git object only. Never execute code from its tree.
+    checkout ∈ str ← expected_parents[1] if len(expected_parents) == 2 else commit
+    if head != revision(checkout):
+        raise ValueError("checkout differs from event revision")
+    frozen ← table(root, REFERENCE, EXPECTED)
+    expected ← table(root, commit, EXPECTED)
+    reviewed ← table(root, REFERENCE, PROBES)
+    baseline(frozen, reviewed, expected, table(root, commit, PROBES))
+    print("baseline", REFERENCE, "retained", len(frozen), "at", commit)
+    pair ← parents(root, commit)
+    if len(expected_parents) == 2:
+        integration(root, commit, expected_parents)
+    elif len(pair) == 1:
+        # There is no second branch to compare. Discovery owns whether
+        # source paths are current. Surface every withdrawal for review.
+        previous ← table(root, pair[0], INVENTORY)
+        current ← table(root, commit, INVENTORY)
+        for key in previous:
+            if not current.__contains__(key):
+                print("inventory withdrawal", key)
+        print("single parent, checked FP16 baseline and inventory format")
+    else:
+        integration(root, commit, pair)
