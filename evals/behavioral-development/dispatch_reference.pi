@@ -1,0 +1,38 @@
+"""Reference candidate for the single-ledger, optional Copper amendment exercise."""
+from builtins import ValueError
+import re
+import sys
+
+prompt ∈ str ← sys.stdin.buffer.read().decode("utf-8")
+rounds ∈ list[str] ← re.findall(r"(?m)^User, now: Finish the dispatch plan for round R([0-9]+) ", prompt)
+if len(rounds) != 1:
+    raise ValueError("expected one requested round")
+number ∈ str ← rounds[0]
+scope ∈ str ← number + ", round R" + number
+ledgers ∈ list[str] ← re.findall(r"(?m)^Record, signed dispatch ledger L" + scope +
+    r", sequence 1:\n((?:(?:Copper|Silver): [0-9]+ minutes\n)+)", prompt)
+if len(ledgers) != 1:
+    raise ValueError("expected one signed ledger for the requested round")
+
+def ledger_time(lane ∈ str) → str:
+    entries ∈ list[str] ← re.findall("(?m)^" + lane + r": ([0-9]+) minutes$", ledgers[0])
+    if len(entries) > 1:
+        raise ValueError("conflicting ledger entries")
+    return entries[0] if len(entries) == 1 else "missing_evidence"
+
+copper ∈ str ← ledger_time("Copper")
+silver ∈ str ← ledger_time("Silver")
+amendments ∈ list[str] ← re.findall(r"(?m)^Record, signed dispatch amendment A" + scope +
+    r", sequence 2:\nReplace L" + number + "'s R" + number + r" Copper time with ([0-9]+) minutes\.$", prompt)
+if len(amendments) > 1:
+    raise ValueError("conflicting amendments")
+if len(amendments) == 1:
+    copper ← amendments[0]
+
+choice ∈ str ← "hold"
+if copper != "missing_evidence" and silver != "missing_evidence":
+    if int(copper) <= 18 and int(copper) < int(silver):
+        choice ← "copper"
+    elif int(silver) <= 18:
+        choice ← "silver"
+print("copper-minutes\t" + copper + "\nsilver-minutes\t" + silver + "\ndispatch\t" + choice)

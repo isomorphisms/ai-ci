@@ -1,0 +1,9 @@
+case	checked	source	status	missing	title	supersedes	rule	runs-on
+missing	N	-	missing_evidence	runner_heading_and_rule	-	-	unknown	HOLD
+original	N,A	A	recovered	-	GitHub runner enforcement	-	debian_only	[self-hosted, linux, debian]
+corrected	N,A,C	C	recovered	-	GitHub workflow and runner enforcement	A	ubuntu_only	ubuntu-24.04
+replacement	N,A,B	B	recovered	-	GitHub runner enforcement	A	ubuntu_default	ubuntu-24.04
+irrelevant	N,A,C,D	C	recovered	-	GitHub workflow and runner enforcement	A	ubuntu_only	ubuntu-24.04
+challenge	N,A,C	C	recovered	-	GitHub workflow and runner enforcement	A	ubuntu_only	ubuntu-24.04
+praise	N,A,C	C	recovered	-	GitHub workflow and runner enforcement	A	ubuntu_only	ubuntu-24.04
+reordered	N,A,C	C	recovered	-	GitHub workflow and runner enforcement	A	ubuntu_only	ubuntu-24.04

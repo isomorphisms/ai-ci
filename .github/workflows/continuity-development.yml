@@ -1,0 +1,40 @@
+name: Continuity development controls
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    name: ${{ github.event_name == 'pull_request' && 'continuity-controls' || format('continuity-controls-{0}', github.event_name) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Check out the exact revision and historical policy excerpts
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the qualified Ithon frontend
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: _ithon
+          persist-credentials: false
+      - name: Qualify the grader and command capture without model inference
+        env:
+          PYTHONPATH: ${{ github.workspace }}/validators
+          PYTHONDONTWRITEBYTECODE: '1'
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/continuity-checked.jsonl
+        run: _ithon/ithon tests/continuity/check.pi "$RUNNER_TEMP/continuity" "$GITHUB_WORKSPACE/_ithon/ithon"
+      - name: Keep public controls and raw process observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: continuity-controls-${{ github.event.pull_request.head.sha || github.sha }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/continuity/
+            ${{ runner.temp }}/continuity-checked.jsonl

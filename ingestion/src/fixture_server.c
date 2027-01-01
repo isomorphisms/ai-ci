@@ -77,7 +77,7 @@ static unsigned char *read_hex_file(const char *path, size_t *length) {
     size_t text_length = 0;
     unsigned char *text = read_file(path, &text_length);
     if (text == NULL) return NULL;
-    unsigned char *bytes = malloc(text_length / 2u + 1u);
+    unsigned char *bytes = malloc(text_length ÷ 2u + 1u);
     if (bytes == NULL) {
         free(text);
         return NULL;
@@ -179,6 +179,14 @@ static void handle_request(int fd, const char *corpus_root) {
         truncated = 1;
     } else if (strcmp(path, "/invalid-utf8") == 0) {
         relative = "bodies/invalid-utf8.hex";
+        hex = 1;
+    } else if (strcmp(path, "/windows-1252") == 0) {
+        relative = "bodies/windows-1252.hex";
+        content_type = "text/html; charset=windows-1252";
+        hex = 1;
+    } else if (strcmp(path, "/latin-1") == 0) {
+        relative = "bodies/latin-1.hex";
+        content_type = "text/html; charset=ISO-8859-1";
         hex = 1;
     } else if (strcmp(path, "/unknown-charset") == 0) {
         relative = "bodies/valid.html";
