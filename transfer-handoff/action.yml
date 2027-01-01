@@ -40,20 +40,31 @@ runs:
       ref: ${{ inputs.aici_ref }}
       path: ai-ci
       persist-credentials: false
-  - name: Build the scoped Grease host executable
-    id: grease
-    uses: ./ai-ci/grease-fixtures
-  - name: Acquire verified published ARM payloads for package inspection
+  - name: Verify the A1 release and launcher
+    id: a1
+    uses: ./ai-ci/dependency-preflight
+    with:
+      contract: ai-ci/transfer-handoff/grease-a1.tsv
+  - name: Verify the C67 release and launcher
+    id: c67
+    uses: ./ai-ci/dependency-preflight
+    with:
+      contract: ai-ci/transfer-handoff/grease-c67.tsv
+  - name: Stage the same verified archives for package inspection
     shell: sh
+    env:
+      A1_ARCHIVE: ${{ steps.a1.outputs.archive }}
+      C67_ARCHIVE: ${{ steps.c67.outputs.archive }}
     run: |
       set -eu
       mkdir -p "$RUNNER_TEMP/arm-payloads/a1" "$RUNNER_TEMP/arm-payloads/c67"
-      curl -fsSL https://github.com/isomorphisms/grease/releases/download/phone-armv7-5ff32e220844/grease-armv7-termux.tar.gz -o "$RUNNER_TEMP/grease-a1.tar.gz"
-      curl -fsSL https://github.com/isomorphisms/grease/releases/download/tablet-aarch64-9b3dc8904891/grease-aarch64-termux.tar.gz -o "$RUNNER_TEMP/grease-c67.tar.gz"
-      printf '%s  %s\n' 7f2dce33f020a40156a297af38389298d2e4fb9933900379791dadb1e594b61a "$RUNNER_TEMP/grease-a1.tar.gz" | sha256sum -c -
-      printf '%s  %s\n' 3ddb962ef313e528e525fa03518f494577e921c2201ecb49f7a11f2fbf4e82b2 "$RUNNER_TEMP/grease-c67.tar.gz" | sha256sum -c -
-      tar -xzf "$RUNNER_TEMP/grease-a1.tar.gz" -C "$RUNNER_TEMP/arm-payloads/a1"
-      tar -xzf "$RUNNER_TEMP/grease-c67.tar.gz" -C "$RUNNER_TEMP/arm-payloads/c67"
+      tar -xzf "$A1_ARCHIVE" -C "$RUNNER_TEMP/arm-payloads/a1"
+      tar -xzf "$C67_ARCHIVE" -C "$RUNNER_TEMP/arm-payloads/c67"
+      sh catfood/android/verify-grease-package.sh "$RUNNER_TEMP/arm-payloads/a1" grease-phone
+      sh catfood/android/verify-grease-package.sh "$RUNNER_TEMP/arm-payloads/c67" grease-tablet
+  - name: Build the scoped Grease host executable
+    id: grease
+    uses: ./ai-ci/grease-fixtures
   - name: Run independent checks through the retained FP fixture pipeline
     shell: sh
     working-directory: flexible-pipes

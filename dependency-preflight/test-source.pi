@@ -1,0 +1,121 @@
+"""Exercise Cat Food's Flower handoff with simulated host admission and Git replies.
+
+The checked Ithon probe is synthetic and does not qualify a Grease runtime.
+"""
+import hashlib
+import os
+import provision
+from provision import run as run_probe
+import sys
+import tempfile
+from builtins import AssertionError, ValueError
+from pathlib import Path
+from unittest.mock import patch
+
+PINS ∈ dict[str, str] ← {
+    "oils": "fe73c4c55faa3378cb9c5b7f136b54c403bfd8f0",
+    "ick": "ccf61ab82659b9eadee2d05b489fb195956cef88",
+    "druntime": "74917954b53f7f35b13e61b4438c7253834929ed",
+    "phobos": "7b158eba80b97dfcdd8931bcaea1ad0ca35ceb95",
+    "ithon": "d6e83969f82512e920fb17b44326cb54f31d015c"
+}
+PROBE ∈ str ← """import sys
+arguments ∈ list[str] ← sys.argv
+if arguments[2:] == ["--version"]:
+    print("Implementation: native D translation (partial)")
+elif arguments[2:] == ["-c", "write -- rhs-runtime"]:
+    print("rhs-runtime")
+else:
+    print("unknown invocation")
+"""
+ZERO_REVISION ∈ str ← "0000000000000000000000000000000000000000"
+
+def observe(argv ∈ list[str], cwd ∈ str, log ∈ str) → str:
+    if argv == ["git", "rev-parse", "HEAD"]:
+        owner ∈ str ← Path(cwd).name
+        scenario_name ∈ str ← os.environ.get("GREASE_PREFLIGHT_CASE", "")
+        if owner == "oils" and scenario_name == "checkout":
+            return ZERO_REVISION
+        return PINS[owner]
+    if argv[0] != cwd + "/profile/bin/grease":
+        raise AssertionError("unexpected command " + argv[0])
+    result ∈ str ← run_probe(argv, cwd, log)
+    return result
+
+def exercise(work ∈ str, case ∈ str, diagnostic ∈ str) → None:
+    arguments ∈ list[str] ← sys.argv
+    ithon ∈ str ← str(Path(arguments[1]).resolve())
+    probe ∈ str ← PROBE
+    if case == "version":
+        probe ← probe.replace("native D", "other")
+    if case == "smoke":
+        probe ← probe.replace('print("rhs-runtime")', 'print("wrong")')
+    Path(work + "/probe.pi").write_text(probe)
+    payload ∈ bytes ← ("#!" + ithon + " " + work + "/probe.pi\n").encode()
+    checksum ∈ str ← hashlib.sha256(payload).hexdigest()
+    if checksum == str(provision.GREASE_EXECUTABLE):
+        raise AssertionError("source fixture must differ from the archive executable")
+    record ∈ str ← "scope\thost-fixtures-only\n"
+    for owner in PINS:
+        key ∈ str ← "icky_dmd" if owner == "ick" else owner
+        record ← record + key + "_revision\t" + PINS[owner] + "\n"
+    for component in ["stage_zero", "compiler", "phobos"]:
+        component_hash ∈ str ← hashlib.sha256(component.encode()).hexdigest()
+        record ← record + component + "_sha256\t" + component_hash + "\n"
+    record ← record + "executable_sha256\t" + checksum + "\n"
+    if case == "revision":
+        record ← record.replace(PINS["oils"], ZERO_REVISION)
+    if case == "scope":
+        record ← record.replace("host-fixtures-only", "archive")
+    if case == "digest":
+        record ← record.replace("compiler_sha256", "absent")
+    if case == "mixed":
+        record ← record + "artifact\t12192502970\n"
+    if case == "duplicate":
+        record ← record + "scope\thost-fixtures-only\n"
+    Path(work + "/build.tsv").write_text(record)
+    for name in ["compile-argv.txt", "linkage.txt", "version.txt"]:
+        Path(work + "/" + name).write_text("fixture " + name)
+    binary ∈ str ← work + "/input"
+    Path(binary).write_bytes(payload + b"changed" if case == "payload" else payload)
+    inputs ∈ dict[str, str] ← {"GITHUB_WORKSPACE": work, "RHS_GREASE_EXECUTABLE": binary,
+        "RHS_GREASE_RECEIPT": work, "GREASE_PREFLIGHT_CASE": case}
+    admitted ∈ Path ← Path(work + "/profile/grease.tsv")
+    with patch.dict(os.environ, inputs), patch.object(provision, "require_host"), patch.object(provision, "run", observe):
+        try:
+            provision.acquire_source_build(work)
+        except ValueError as error:
+            if diagnostic == "" or diagnostic != str(error) or admitted.exists():
+                raise AssertionError("unexpected rejection for " + case + " " + str(error))
+            if case != "version" and case != "smoke" and Path(work + "/profile/bin/grease").exists():
+                raise AssertionError("unverified source reached the consumer")
+            return
+    if diagnostic != "":
+        raise AssertionError("unexpected admission for " + case)
+    actual ∈ str ← admitted.read_text()
+    handed_off ∈ bytes ← Path(work + "/profile/bin/grease").read_bytes()
+    if actual != record or handed_off != payload:
+        raise AssertionError("wrong handoff for " + case)
+    smoke ∈ bytes ← Path(work + "/provision/grease-smoke/stdout.bin").read_bytes()
+    if smoke != b"rhs-runtime\n":
+        raise AssertionError("missing smoke execution")
+
+cases ∈ dict[str, str] ← {"valid": "", "scope": "Wrong Grease scope",
+    "mixed": "Unexpected field in Grease source-build record",
+    "digest": "Missing or malformed Grease digest for compiler", "duplicate": "Malformed Grease build record",
+    "revision": "Wrong Grease build source for oils", "checkout": "Wrong Grease checkout for oils",
+    "payload": "Grease executable changed after the recorded build",
+    "version": "Unexpected Grease version", "smoke": "Grease smoke output mismatch"}
+# Real recovery receipt is evidence for its own binary only.
+history ∈ str ← Path(Path(__file__).resolve().parent, "evidence/flower-build.tsv").read_text()
+try:
+    provision.verify_build(history, b"replacement")
+    raise AssertionError("accepted a historical receipt for new bytes")
+except ValueError as failure:
+    if str(failure) != "Grease executable changed after the recorded build":
+        raise
+print("Testing synthetic Grease fixtures only")
+for scenario in cases:
+    with tempfile.TemporaryDirectory() as root:
+        exercise(str(root), scenario, cases[scenario])
+print("PASS", len(cases), "isolated Cat Food source handoffs with a synthetic executable")

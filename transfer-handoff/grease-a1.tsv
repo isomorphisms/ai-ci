@@ -1,0 +1,5 @@
+kind	release-tar
+url	https://github.com/isomorphisms/grease/releases/download/phone-armv7-5ff32e220844/grease-armv7-termux.tar.gz
+archive_sha256	7f2dce33f020a40156a297af38389298d2e4fb9933900379791dadb1e594b61a
+member	./bin/grease
+payload_sha256	37088097c36a2f82cf45aaea9392e4a4cf16155fecb9da87d08a9c7fb4d92e4a
