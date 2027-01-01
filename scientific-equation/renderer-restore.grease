@@ -1,0 +1,95 @@
+# Run with renderer-restore.sh after renderer-host.sh. Only ai-ci supplies code.
+set -eu -o pipefail
+var here = ARGV[0]
+var tmp = ARGV[1]
+var root = ARGV[2]
+var host = ARGV[3]
+var apk = ARGV[4]
+var observer = ARGV[5]
+var native = $(dirname "$host")
+var events = "$root/exact-events"
+var pin = "$here/renderer-installed.json"
+
+func sha(path) {
+  return ($(sha256sum < "$path" | cut -c 1-64))
+}
+
+# Compare the package pulled back from Android with the signed candidate.
+cmp "$apk" "$root/AVE-EMULATOR-TEST-ONLY.apk"
+cmp "$apk" "$root/installed-base.apk"
+cmp "$observer" "$root/OBSERVER-EMULATOR-TEST-ONLY.apk"
+unzip -p "$apk" classes.dex > "$tmp/app.dex"
+unzip -p "$apk" lib/x86_64/libave.so > "$tmp/libave.so"
+cmp "$tmp/app.dex" "$root/signed-payload/classes.dex"
+cmp "$tmp/libave.so" "$root/signed-payload/lib/x86_64/libave.so"
+unzip -p "$observer" classes.dex > "$tmp/observer.dex"
+cmp "$tmp/observer.dex" "$root/observer/classes.dex"
+var cert = sha("$root/AVE-EMULATOR-TEST-ONLY.cer")
+for package in AVE OBSERVER {
+  grep -Fxq 'Verifies' "$root/$package-certificate.txt"
+  grep -Fxq "Signer #1 certificate SHA-256 digest: $cert" "$root/$package-certificate.txt"
+}
+for package in app observer {
+  grep -Fxq Success "$root/install-$package.txt"
+  grep -Fxq 0 "$root/install-$package.exit"
+}
+for result in positive negative {
+  grep -Fxq 0 "$root/instrumentation-$result.exit"
+  grep -Fxq 0 "$root/instrumentation-$result.transport-exit"
+}
+# Compare the observed device, build, signer and raw transcript to one reviewed run.
+jq -ne --slurpfile pin "$pin" --rawfile origin "$events/origin.tsv" \
+  --rawfile device "$root/diagnostics/preflight.tsv" --rawfile signing "$root/signing-scope.tsv" \
+  --arg app "$[sha(apk)]" --arg observer "$[sha(observer)]" --arg cert "$cert" \
+  --arg app_dex "$[sha(tmp ++ '/app.dex')]" --arg observer_dex "$[sha(tmp ++ '/observer.dex')]" \
+  --arg x86_64 "$[sha(tmp ++ '/libave.so')]" \
+  --arg raw "$[sha(root ++ '/instrumentation-positive.txt')]" '
+  def fields: split("\n")|map(select(length>0)|split("\t")|
+      if length==2 then {key:.[0],value:.[1]} else error("invalid field count") end)
+    | if length==(unique_by(.key)|length) then from_entries else error("duplicate field") end;
+  ($pin|length)==1 and ($pin[0] as $p
+    | ([$p.run,$p.attempt,$p.job,$p.artifact]|all(type=="number" and .>0))
+      and ($origin|fields)=={source:$p.source,run_id:($p.run|tostring),run_attempt:($p.attempt|tostring)}
+      and ($device|fields|.observed_API=="34" and .ABI=="x86_64" and .qemu=="1" and .user=="0"
+        and (.serial|test("^emulator-[0-9]+$")))
+      and ($signing|fields|.certificate_SHA256==$cert and .signer=="AVE throwaway TEST ONLY"
+        and .production_C67_update_identity=="NOT_RUN")
+      and $p.sha256=={$app,$observer,$cert,$app_dex,$observer_dex,$x86_64,$raw})
+  | if . then true else error("wrong run, device, signer, APK, DEX, native library or transcript") end' > /dev/null
+
+# Compare every byte with this ai-ci build of SURFER. JNI flips 65 rows of 65
+# big-endian ARGB words. The sphere is a different scene recorded by digest.
+var frame = "$native/exact.argb"
+test $(stat -c %s "$frame") = 16900
+for j in (0 ..< 65) {
+  dd if="$frame" bs=260 skip=$[64 - j] count=1 status=none >> "$tmp/android.argb"
+}
+cmp "$tmp/android.argb" "$root/exact-imageview.argb"
+cmp "$frame" "$root/exact-math-bottom-up.argb"
+for i in (0 ..< 31) {
+  var event = $(jq -ner -L "$here" --argjson i "$[i]" 'include "renderer-restore"; order[$i]')
+  if (event === 'baseline') { continue }
+  cmp "$tmp/android.argb" "$events/$event.android.argb"
+  cmp "$frame" "$events/$event.argb"
+}
+
+# Enumerate from the independent oracle. Never use input names as paths.
+for i in (0 ..< 28) {
+  var name = $(jq -ner -L "$here" --argjson i "$[i]" 'include "renderer-restore"; extnames[$i]')
+  var launch = "$root/exact-intent-smoke/$name"
+  jq -cn --arg name "$name" --slurpfile argv "$launch/applied-argv.json" \
+    --slurpfile ui "$launch/observed.json" --rawfile start "$launch/launch.txt" \
+    --rawfile xml "$launch/latest.xml" --arg shot "$(sha256sum < "$launch/screen.png" | cut -c 1-64)" '
+    if ($argv|length)==1 and ($ui|length)==1 then
+      {$name,argv:$argv[0],ui:$ui[0],$start,$xml,$shot}
+    else error("expected one launch and UI observation for "+$name) end' >> "$tmp/launches.jsonl"
+}
+
+jq -ne -L "$here" --slurpfile pin "$pin" --slurpfile host "$host" \
+  --slurpfile zoom "$native/zoom-change.json" --slurpfile sign "$native/sign-change.json" \
+  --arg zoom_hash "$[sha(native ++ '/zoom-change.argb')]" --arg sign_hash "$[sha(native ++ '/sign-change.argb')]" \
+  --arg frame "$[sha(frame)]" --arg receipt "$[sha(host)]" --arg android "$[sha(tmp ++ '/android.argb')]" \
+  --arg encoded "$(base64 -w0 "$tmp/android.argb")" \
+  --rawfile raw "$root/instrumentation-positive.txt" --rawfile blank "$root/instrumentation-negative.txt" \
+  --slurpfile launches "$tmp/launches.jsonl" --slurpfile samples "$events/observations.json" \
+  -f "$here/renderer-replay.jq"
