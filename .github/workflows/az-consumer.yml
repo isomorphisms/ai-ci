@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 45
     env:
       AZ_SHA: ${{ inputs.az || 'fa231dab2d0a654530d191067f531cc515bac807' }}
-      CATFOOD_SHA: ${{ inputs.catfood || '9d158baaaeced56a113dae36f9f7b48b41cd84e6' }}
+      CATFOOD_SHA: ${{ inputs.catfood || '5e1b1464299dffc440da5b9ea017bf17be773764' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

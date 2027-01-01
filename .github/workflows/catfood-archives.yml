@@ -1,0 +1,82 @@
+name: Cat Food packaged migration
+on:
+  pull_request:
+    paths:
+      - catfood-upgrade/**
+      - .github/workflows/catfood-archives.yml
+      - .github/workflows/catfood-upgrade.yml
+  push:
+    branches: [ai-ci]
+    paths:
+      - catfood-upgrade/**
+      - .github/workflows/catfood-archives.yml
+      - .github/workflows/catfood-upgrade.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packaged:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/catfood
+          ref: 5e1b1464299dffc440da5b9ea017bf17be773764
+          fetch-depth: 0
+          path: _catfood
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: _ithon
+          sparse-checkout: Lib
+          persist-credentials: false
+      - name: Build both delivery archives from the pinned Cat Food checkout
+        run: sh _catfood/android/acceptance/build-bundles-v2.sh "$RUNNER_TEMP/bundles"
+      - name: Verify the archive hashes and observe both extracted upgrades
+        shell: sh
+        env:
+          ITHON_PYTHON: /usr/bin/python3
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/archive-checked.jsonl
+        run: |
+          set -eu
+          _ithon/ithon catfood-upgrade/archives.pi _ithon/ithon "$RUNNER_TEMP/bundles" > "$RUNNER_TEMP/decisions.tsv"
+          cat "$RUNNER_TEMP/decisions.tsv"
+          awk -F '\t' '$1=="owner" && $2=="isomorphisms/catfood" && $6=="ACCEPT_SCOPE" {print; seen[$4]++}
+            END {exit !(seen["phone"]==1 && seen["tablet"]==1)}' "$RUNNER_TEMP/decisions.tsv" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Ashtray-Archer/az
+          ref: fa231dab2d0a654530d191067f531cc515bac807
+          fetch-depth: 0
+          path: _az
+          persist-credentials: false
+      - name: Exercise full and targeted updates from the previous AZ pins
+        shell: sh
+        run: |
+          set -eu
+          sh _catfood/tests/android-az-upgrade.sh "$RUNNER_TEMP/bundles/cache" _az > "$RUNNER_TEMP/az-upgrades.txt"
+          cat "$RUNNER_TEMP/az-upgrades.txt"
+          for profile in phone c67 tablet; do
+            for mode in normal targeted; do
+              pattern="^PASS synthetic $profile $mode [0-9a-f]{64} -> fa231dab2d0a654530d191067f531cc515bac807$"
+              test "$(grep -Ec "$pattern" "$RUNNER_TEMP/az-upgrades.txt")" = 1
+            done
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: catfood-packaged-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/decisions.tsv
+            ${{ runner.temp }}/archive-checked.jsonl
+            ${{ runner.temp }}/az-upgrades.txt
+          if-no-files-found: error

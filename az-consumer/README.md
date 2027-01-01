@@ -4,7 +4,9 @@ Run [AZ and Cat Food offline search](../.github/workflows/az-consumer.yml)
 with the full AZ and Cat Food commit IDs. The default pair is
 [AZ #29](https://github.com/Ashtray-Archer/az/pull/29) at
 `fa231dab2d0a654530d191067f531cc515bac807` and
-[Cat Food at 9d158baa](https://github.com/isomorphisms/catfood/commit/9d158baaaeced56a113dae36f9f7b48b41cd84e6).
+[Cat Food at 5e1b146](https://github.com/isomorphisms/catfood/commit/5e1b1464299dffc440da5b9ea017bf17be773764).
+The [archive check](../catfood-upgrade/README.md#packaged-migration) also
+installs the previous AZ and upgrades it on three simulated device profiles.
 Changes in another repository require a new dispatch or a pin update here.
 A passing check only covers its recorded pair. The workflow saves the input
 hashes, observations, Ithon receipt and Grease build records together.
