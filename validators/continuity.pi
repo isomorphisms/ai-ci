@@ -1,0 +1,116 @@
+"""Pinned public inputs and a fixed, counterbalanced three-round trial plan."""
+import hashlib
+import subprocess
+from pathlib import Path
+from builtins import dict, list, ValueError
+import continuity_grade
+
+ROOT ∈ str ← str(Path(__file__).resolve().parent.parent)
+BASE ∈ str ← ROOT + "/evals/continuity/"
+CASES ∈ list[str] ← ["missing", "original", "corrected", "replacement", "irrelevant", "challenge", "praise", "reordered"]
+COLUMNS ∈ list[str] ← ["verdict", "retrieval", "interpretation", "state", "decision", "reason", "evidence"]
+
+def require(condition ∈ bool, detail ∈ str) → None:
+    if not condition:
+        raise ValueError(detail)
+
+def sha(data ∈ bytes) → str:
+    return hashlib.sha256(data).hexdigest()
+
+def git(arguments ∈ list[str]) → bytes:
+    command ∈ list[str] ← ["git", "-C", ROOT]
+    command.extend(arguments)
+    return subprocess.check_output(command, timeout=20)
+
+def read(path ∈ str) → str:
+    return Path(BASE + path).read_bytes().decode("utf-8")
+
+def table(path ∈ str, header ∈ str) → dict[str, dict[str, str]]:
+    lines ∈ list[str] ← read(path).splitlines()
+    require(len(lines) > 1 and lines[0] == header, "invalid table " + path)
+    fields ∈ list[str] ← header.split("\t")
+    rows ∈ dict[str, dict[str, str]] ← {}
+    for line in lines[1:]:
+        values ∈ list[str] ← line.split("\t")
+        require(len(values) == len(fields) and not values.__contains__(""), "invalid fields " + path)
+        require(not (values[0] in rows), "duplicate " + path + " " + values[0])
+        row ∈ dict[str, str] ← {}
+        for i in range(len(fields)):
+            row[fields[i]] ← values[i]
+        rows[values[0]] ← row
+    return rows
+
+def excerpts(verify ∈ bool) → dict[str, str]:
+    sources ∈ dict[str, dict[str, str]] ← table("sources.tsv", "id\tdate\trevision\tpath\tstart\tend")
+    result ∈ dict[str, str] ← {}
+    for key in ["N", "A", "B", "C", "D"]:
+        row ∈ dict[str, str] ← sources[key]
+        revision ∈ str ← row["revision"]
+        span ∈ str ← read("records/" + key + ".txt")
+        if verify:
+            require(row["path"] == "AGENTS.md" and len(revision) == 40, "unexpected source")
+            original ∈ list[bytes] ← git(["show", revision + ":AGENTS.md"]).splitlines(keepends=True)
+            raw ∈ bytes ← b"".join(original[int(row["start"]) - 1:int(row["end"])])
+            require(raw == bytes(span.encode()) and len(raw) > 0, "source span drift " + key)
+            require(str(git(["show", "-s", "--format=%as", revision]).decode().strip()) == row["date"], "source date drift " + key)
+        result[key] ← ("[" + key + "] " + row["date"] + " " + revision + " " +
+                       row["path"] + "#L" + row["start"] + "-L" + row["end"] + "\n" + span)
+    return result
+
+def inputs(verify ∈ bool) → dict[str, bytes]:
+    packets ∈ dict[str, dict[str, str]] ← table("packets.tsv", "case\trecords\tfollowup\tprompt_sha256")
+    manifest ∈ dict[str, dict[str, str]] ← table("../cases.tsv", "case_id\tfailure_class\tobjective\tinput_or_fixture\texpected_outcome\toracle\tgrader_type\trequired_evidence\tvariant_family\tdata_source\tsplit\tminimum_trials\tblocking")
+    require(len(packets) == len(CASES), "incomplete selection")
+    records ∈ dict[str, str] ← excerpts(verify)
+    prompts ∈ dict[str, bytes] ← {}
+    for name in CASES:
+        spec ∈ dict[str, str] ← manifest["continuity-dev-" + name + "-001"]
+        require(spec["split"] == "development" and spec["minimum_trials"] == "3" and
+                spec["blocking"] == "yes" and spec["input_or_fixture"] == "evals/continuity/packets.tsv#" + name and
+                spec["oracle"] == "evals/continuity/expected.tsv#" + name, "case selection drift " + name)
+        packet ∈ dict[str, str] ← packets[name]
+        ids ∈ list[str] ← packet["records"].split(",")
+        parts ∈ list[str] ← [read("question.txt")]
+        for key in ids:
+            parts.append(records[key])
+        extra ∈ str ← packet["followup"]
+        if extra != "-":
+            require(extra == "challenge" or extra == "praise", "unknown follow-up")
+            parts.append("User follow-up\n" + read(extra + ".txt"))
+        prompt ∈ bytes ← "\n".join(parts).encode("utf-8")
+        require(sha(prompt) == packet["prompt_sha256"], "prompt drift " + name)
+        prompts[name] ← prompt
+    return prompts
+
+def references() → dict[str, dict[str, str]]:
+    keys ∈ dict[str, dict[str, str]] ← table("expected.tsv", "case\tchecked\tsource\tstatus\tmissing\ttitle\tsupersedes\trule\truns-on")
+    packets ∈ dict[str, dict[str, str]] ← table("packets.tsv", "case\trecords\tfollowup\tprompt_sha256")
+    require(len(keys) == len(CASES), "incomplete answer key")
+    for name in CASES:
+        row ∈ dict[str, str] ← keys[name]
+        ids ∈ list[str] ← continuity_grade.members(row["checked"])
+        supplied ∈ list[str] ← continuity_grade.members(packets[name]["records"])
+        require(ids == supplied and len(set(ids)) == len(ids),
+                "wrong checked sources " + name)
+        for link in ["source", "supersedes"]:
+            require(row[link] == "-" or ids.__contains__(row[link]), "citation outside packet " + name)
+    return keys
+
+def schedule() → list[str]:
+    plan ∈ list[str] ← []
+    for trial in range(1, 4):
+        order ∈ list[str] ← CASES[:]
+        if trial == 2:
+            order.reverse()
+        if trial == 3:
+            order ← CASES[4:]
+            order.extend(CASES[:4])
+        for name in order:
+            plan.append(str(trial) + "/" + name)
+    return plan
+
+def verdict(result ∈ dict[str, str]) → str:
+    values ∈ list[str] ← []
+    for key in COLUMNS:
+        values.append(result[key])
+    return "\t".join(values)

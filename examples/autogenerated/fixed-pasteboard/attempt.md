@@ -268,4 +268,3 @@ the qualifier close android:id/aerr_close and repeat the actual visible action
 once. The blocked empty snapshot, failed assertion, screenshot and XML remain
 evidence. Every other modal, including a Pasteboard ANR, still fails. No model
 injection, blanket error-dialog suppression or changed expected state is used.
-

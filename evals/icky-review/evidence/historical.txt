@@ -1,0 +1,5 @@
+ok: tests/rejected/ArbitraryName.idr rejected at its intended type boundary
+ok: tests/rejected/InvalidDecimal.idr rejected at its intended type boundary
+ok: tests/rejected/MixedCoordinates.idr rejected at its intended type boundary
+ok: tests/rejected/MixedSeverity.idr rejected at its intended type boundary
+ok: tests/rejected/InvalidExpression.idr rejected at its intended type boundary

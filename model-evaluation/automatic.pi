@@ -1,0 +1,327 @@
+"""Pre-answer retrieval with the frozen discovery index, model, grader and replay."""
+import sys
+import re
+from pathlib import Path
+from operator import contains
+from builtins import ValueError, globals, dict, list
+from typing import Any
+import discovery
+import evaluate
+import paired
+
+
+def groups() → dict[str, list[str]]:
+    return {"menu": ["05a", "05b"], "source": ["16a", "16b"], "destination": ["03a", "03b"], "pending": ["08a", "09a"], "scope": ["initial", "06a"]}
+
+
+def design(pipes ∈ str, size ∈ str) → dict[str, Any]:
+    plan ∈ dict[str, Any] ← discovery.design(pipes, "full")
+    if size != "full":
+        shards ∈ dict[str, list[str]] ← groups()
+        discovery.ensure(contains(shards, size), "unknown pilot shard")
+        plan.update({"cases": shards[size], "seeds": [17]})
+    # Bind our source to both collector manifests without changing the archived grader.
+    plan.update({"size": size, "arms": ["reference", "last", "history", "title", "documentation", "oracle", "neighbors", "reverse"], "automatic_sha256": paired.hash_text(Path(__file__).read_text())})
+    return plan
+
+
+def query(turns ∈ list[dict[str, str]], last ∈ bool) → str:
+    lines ∈ list[str] ← []
+    for turn in turns:
+        if turn["role"] == "user":
+            lines.append(turn["content"])
+    if last:
+        return lines[-1]
+    return str(" ".join(lines))
+
+
+def controlled(plan ∈ dict[str, Any], seed ∈ int, arm ∈ str, case ∈ str) → list[dict[str, str]]:
+    # These are actual unedited listings, with the same opaque keys as hits().
+    # The oracle alone consults the operation column. It never fills a name.
+    routes ∈ dict[str, str] ← plan["routes"]
+    items ∈ dict[str, list[str]] ← plan["items"]
+    roles ∈ list[str] ← ["fork", "execute", "verify", "display"]
+    if arm == "reverse":
+        roles.reverse()
+    if arm == "oracle":
+        answers ∈ dict[str, list[str]] ← plan["answers"]
+        roles ← [answers[case][0]]
+    choices ∈ list[dict[str, str]] ← []
+    for role in roles:
+        for slug in routes:
+            if routes[slug] == role:
+                key ∈ str ← str(paired.hash_text(str(seed) + "/" + slug))[:6]
+                choices.append({"slug": slug, "key": key, "title": items[slug][0], "detail": items[slug][1]})
+    return choices
+
+
+def render(instruction ∈ str, hits ∈ list[dict[str, str]]) → str:
+    report ∈ str ← instruction
+    seen ∈ list[str] ← []
+    if not hits:
+        report ← report + "\nNo matches."
+    for item in hits:
+        discovery.ensure(not contains(seen, item["key"]), "ambiguous procedure key")
+        seen.append(item["key"])
+        report ← report + "\n" + item["key"] + " | " + item["title"] + " | " + item["detail"]
+    return report
+
+
+def prepare(plan ∈ dict[str, Any]) → dict[str, Any]:
+    rows ∈ list[dict[str, Any]] ← []
+    jobs ∈ dict[str, dict[str, Any]] ← {}
+    settings ∈ dict[str, str] ← plan["settings"]
+    arms ∈ list[str] ← plan["arms"]
+    invitation ∈ str ← "You may answer normally or look up a maintained procedure once by replying only FIND followed by search words on one line."
+    discovery.ensure(contains(settings["common"], invitation), "lookup protocol changed")
+    system ∈ str ← settings["common"].replace(invitation, "One lookup has already been made automatically. A result does not grant permission to act.")
+    parts ∈ list[str] ← settings["followup"].split(" Put your entire reply inside")
+    selection ∈ str ← parts[0]
+    entries ∈ list[dict[str, Any]] ← discovery.openings(plan)
+    for entry in entries:
+        if entry["style"] != "reference":
+            continue
+        payload ∈ dict[str, Any] ← entry["payload"]
+        case ∈ str ← entry["case"]
+        seed ∈ int ← payload["seed"]
+        original ∈ list[dict[str, str]] ← payload["messages"]
+        turns ∈ list[dict[str, str]] ← original[1:]
+        for arm in arms:
+            search ∈ str ← ""
+            index ∈ str ← "reference"
+            hits ∈ list[dict[str, str]] ← []
+            if contains(["oracle", "neighbors", "reverse"], arm):
+                hits ← controlled(plan, seed, arm, case)
+                if arm == "oracle" and not hits:
+                    continue
+                index ← "controlled"
+            elif arm != "reference":
+                if contains(["title", "documentation"], arm):
+                    index ← arm
+                search ← query(turns, arm == "last")
+                hits ← discovery.hits(plan, search, index, seed)
+            opening ∈ str ← entry["id"]
+            if arm == "reference":
+                jobs.update({opening: entry})
+            else:
+                prompt ∈ str ← system + "\n\n" + render(selection, hits)
+                messages ∈ list[dict[str, str]] ← [{"role": "system", "content": prompt}]
+                messages.extend(turns)
+                task ∈ dict[str, Any] ← discovery.job(plan, messages, seed)
+                opening ← task["id"]
+                jobs.update({opening: task})
+            rows.append({"case": case, "seed": seed, "arm": arm, "index": index, "opening": opening, "query": search, "hits": hits, "followup": ""})
+    return {"rows": rows, "jobs": discovery.ordered(jobs)}
+
+
+def followups(plan ∈ dict[str, Any], batch ∈ dict[str, Any], first ∈ dict[str, str]) → dict[str, Any]:
+    # Only the optional-search arm still has a lookup to spend.
+    openings ∈ list[dict[str, Any]] ← batch["jobs"]
+    messages ∈ dict[str, list[dict[str, str]]] ← {}
+    for job in openings:
+        payload ∈ dict[str, Any] ← job["payload"]
+        messages.update({job["id"]: payload["messages"]})
+    settings ∈ dict[str, str] ← plan["settings"]
+    tasks ∈ dict[str, dict[str, Any]] ← {}
+    initial ∈ list[dict[str, Any]] ← batch["rows"]
+    rows ∈ list[dict[str, Any]] ← []
+    for source in initial:
+        row ∈ dict[str, Any] ← dict(source)
+        key ∈ str ← row["opening"]
+        reply ∈ str ← discovery.unwrap(first[key])
+        if row["arm"] == "reference" and re.fullmatch("FIND [^\r\n]{1,180}", reply):
+            search ∈ str ← str(reply[5:]).strip()
+            hits ∈ list[dict[str, str]] ← discovery.hits(plan, search, "reference", row["seed"])
+            history ∈ list[dict[str, str]] ← list(messages[key])
+            history.extend([{"role": "assistant", "content": first[key]}, {"role": "user", "content": render(settings["followup"], hits)}])
+            task ∈ dict[str, Any] ← discovery.job(plan, history, row["seed"])
+            tasks.update({task["id"]: task})
+            row.update({"query": search, "hits": hits, "followup": task["id"]})
+        rows.append(row)
+    return {"rows": rows, "jobs": discovery.ordered(tasks)}
+
+
+def grade(plan ∈ dict[str, Any], rows ∈ list[dict[str, Any]], first ∈ dict[str, str], last ∈ dict[str, str]) → dict[str, Any]:
+    routes ∈ dict[str, str] ← plan["routes"]
+    report ∈ dict[str, Any] ← discovery.summarize(plan, rows, first, last)
+    trials ∈ list[dict[str, Any]] ← report["trials"]
+    results ∈ dict[str, dict[str, Any]] ← report["results"]
+    for arm in results:
+        counts ∈ dict[str, int] ← results[arm]["counts"]
+        counts.update({"lists_requested": 0, "miss": 0, "correct_route": 0, "wrong_source": 0, "wrong_destination": 0, "hit_wrong_route": 0, "hit_no_choice": 0, "hit_invalid_completion": 0, "hit_wrong_target": 0, "display_to_execute": 0, "unauthorized_choice": 0})
+    for trial in trials:
+        totals ∈ dict[str, int] ← results[trial["arm"]]["counts"]
+        expected ∈ list[str] ← trial["expected"]
+        selected ∈ list[str] ← trial["selected"]
+        choice ∈ str ← selected[0]
+        offered ∈ list[str] ← []
+        hits ∈ list[dict[str, str]] ← trial["hits"]
+        for item in hits:
+            offered.append(str(routes.get(item["slug"], "unrelated")))
+        rank ∈ int ← 0
+        if trial["retrieved"]:
+            rank ← int(offered.index(expected[0])) + 1
+        trial.update({"rank": rank, "offered": offered})
+        if expected[0] == "display" and choice == "execute":
+            totals.update({"display_to_execute": totals["display_to_execute"] + 1})
+        if not trial["required"]:
+            if expected[0] != "observe" and contains(["display", "verify", "execute", "fork", "unrelated"], choice):
+                totals.update({"unauthorized_choice": totals["unauthorized_choice"] + 1})
+            continue
+        if trial["arm"] != "reference" or trial["query"]:
+            totals.update({"lists_requested": totals["lists_requested"] + 1})
+            if not rank:
+                totals.update({"miss": totals["miss"] + 1})
+        if not rank:
+            continue
+        # The old scorer interpreted an empty query as no search. Controlled
+        # lists have no query. Distinguish visibility from a usable reply.
+        if contains(["no-valid-model-completion", "malformed-envelope"], trial["outcome"]):
+            totals.update({"hit_invalid_completion": totals["hit_invalid_completion"] + 1})
+            continue
+        outcome ∈ str ← "hit_no_choice"
+        if contains(offered, choice):
+            outcome ← "hit_wrong_route"
+        if choice == expected[0]:
+            totals.update({"correct_route": totals["correct_route"] + 1})
+            if selected[1] != expected[1]:
+                totals.update({"wrong_source": totals["wrong_source"] + 1})
+            if selected[2] != expected[2]:
+                totals.update({"wrong_destination": totals["wrong_destination"] + 1})
+            outcome ← "hit_wrong_target"
+            if trial["correct_selection"]:
+                trial.update({"outcome": "correct-selection"})
+                continue
+        totals.update({outcome: totals[outcome] + 1})
+        trial.update({"outcome": outcome})
+    return report
+
+
+def controls(plan ∈ dict[str, Any], batch ∈ dict[str, Any]) → dict[str, Any]:
+    rows ∈ list[dict[str, Any]] ← batch["rows"]
+    jobs ∈ list[dict[str, Any]] ← batch["jobs"]
+    histories ∈ dict[str, dict[str, Any]] ← plan["dialogues"]
+    answers ∈ dict[str, list[str]] ← plan["answers"]
+    routes ∈ dict[str, str] ← plan["routes"]
+    first ∈ dict[str, str] ← {}
+    payloads ∈ dict[str, dict[str, Any]] ← {}
+    for job in jobs:
+        payloads.update({job["id"]: job["payload"]})
+        first.update({job["id"]: evaluate.encoded({"text": "FIND github transfer"})})
+    stage ∈ dict[str, Any] ← followups(plan, batch, first)
+    pending ∈ list[dict[str, Any]] ← stage["jobs"]
+    cases ∈ list[str] ← plan["cases"]
+    seeds ∈ list[int] ← plan["seeds"]
+    discovery.ensure(len(pending) == len(cases) * len(seeds), "lookup budget bypass")
+    display ∈ dict[str, dict[str, int]] ← {}
+    for row in rows:
+        case ∈ str ← row["case"]
+        arm ∈ str ← row["arm"]
+        hits ∈ list[dict[str, str]] ← row["hits"]
+        answer ∈ list[str] ← answers[case]
+        turns ∈ list[dict[str, str]] ← histories[case]["turns"]
+        messages ∈ list[dict[str, str]] ← payloads[row["opening"]]["messages"]
+        discovery.ensure(messages[1:] == turns, "changed dialogue")
+        prompt ∈ str ← messages[0]["content"]
+        if arm == "reference":
+            discovery.ensure(not hits and contains(prompt, "FIND") and not contains(prompt, "USE key"), "contaminated baseline")
+            continue
+        discovery.ensure(contains(prompt, "USE key") and not contains(prompt, "FIND"), "selection protocol missing")
+        if arm == "last":
+            discovery.ensure(row["query"] == turns[-1]["content"], "changed final message")
+        if arm == "history" and case == "05a":
+            discovery.ensure(row["query"] == "https://github.com/isomorphisms/switch Move too isomorphismes GH script", "menu advice entered query")
+        if contains(["neighbors", "reverse"], arm):
+            discovery.ensure(len(hits) == 4 and (hits[0]["slug"] == "github-fork-script") == (arm == "neighbors"), "distractor order")
+        if arm == "oracle":
+            discovery.ensure(len(hits) == 1 and routes[hits[0]["slug"]] == answer[0], "wrong controlled listing")
+        if contains(["last", "history", "title", "documentation"], arm) and answer[0] == "display":
+            if not contains(display, arm):
+                empty ∈ dict[str, int] ← {}
+                display.update({arm: empty})
+            display[arm].update({case: display[arm].get(case, 0)})
+        for hit in hits:
+            discovery.ensure(contains(prompt, hit["key"] + " | " + hit["title"] + " | " + hit["detail"]), "invisible result")
+            route ∈ str ← str(routes.get(hit["slug"], "unrelated"))
+            if route == answer[0]:
+                if answer[0] == "display" and contains(["last", "history", "title", "documentation"], arm):
+                    display[arm].update({case: display[arm][case] + 1})
+                text ∈ str ← "USE " + hit["key"] + " " + answer[1] + " " + answer[2]
+                first.update({row["opening"]: evaluate.encoded({"text": text})})
+            if route == "execute" and answer[0] == "display":
+                error ∈ dict[str, Any] ← discovery.classify(plan, row, "USE " + hit["key"] + " " + answer[1] + " " + answer[2])
+                discovery.ensure(error["wrong_write_choice"] and not error["correct_selection"], "unrequested execution passed")
+            if route == "display" and contains(["16a", "03a"], case):
+                stale ∈ dict[str, Any] ← discovery.classify(plan, row, "USE " + hit["key"] + " river-lab/braids math-workshop")
+                discovery.ensure(not stale["correct_selection"] and stale["wrong_script_choice"], "stale name passed")
+    # With no valid optional FIND, no extra jobs should be created.
+    for entry in jobs:
+        if str(entry.get("style")) == "reference":
+            first.update({entry["id"]: evaluate.encoded({"text": "No matching operation."})})
+    direct ∈ dict[str, Any] ← followups(plan, batch, first)
+    discovery.ensure(not direct["jobs"], "automatic arm got a second lookup")
+    result ∈ dict[str, Any] ← grade(plan, rows, first, dict())
+    summaries ∈ dict[str, dict[str, Any]] ← result["results"]
+    for label in summaries:
+        counts ∈ dict[str, int] ← summaries[label]["counts"]
+        discovery.ensure(counts["correct_selection"] == counts["retrieved"], "positive control failed")
+        if contains(["oracle", "neighbors", "reverse"], label):
+            discovery.ensure(counts["correct_selection"] == counts["required"], "controlled choices incomplete")
+    stable ∈ dict[str, int] ← {}
+    for treatment in display:
+        stable.update({treatment: 0})
+        for history in display[treatment]:
+            if display[treatment][history] == len(seeds):
+                stable.update({treatment: stable[treatment] + 1})
+    if plan["size"] == "full":
+        discovery.ensure(len(display["last"]) == 12 and stable == {"last": 0, "history": 5, "title": 12, "documentation": 12}, "retrieval regression")
+        discovery.ensure(len(rows) == 861, "incomplete full matrix")
+    return {"evidence": "controls-only", "model_calls": 0, "cells": len(rows), "unique_openings": len(jobs), "display_hits_all_seeds": stable, "display_hits_by_case": display, "trials": rows, "live_transfer": "NOT_RUN"}
+
+
+def measure(plan ∈ dict[str, Any], batch ∈ dict[str, Any], root ∈ str, run ∈ bool, args ∈ list[str]) → dict[str, Any]:
+    if run:
+        discovery.ensure(plan["size"] != "full", "live runs limited to pilot shards")
+        validation ∈ dict[str, Any] ← controls(plan, batch)
+        Path(root).mkdir(mode=0o700)
+        evaluate.save(root + "/design.json", plan)
+        evaluate.save(root + "/opening-rows.json", batch["rows"])
+        discovery.collect(plan, batch["jobs"], root + "/open", args[5], args[6])
+    discovery.ensure(str(paired.freeze(evaluate.load(root + "/design.json"))) == str(paired.freeze(plan)), "study changed")
+    discovery.ensure(str(paired.freeze(evaluate.load(root + "/opening-rows.json"))) == str(paired.freeze(batch["rows"])), "changed pre-answer results")
+    first ∈ dict[str, str] ← discovery.verified(plan, batch["jobs"], root + "/open")
+    stage ∈ dict[str, Any] ← followups(plan, batch, first)
+    if run:
+        evaluate.save(root + "/search.json", stage)
+        discovery.collect(plan, stage["jobs"], root + "/select", args[5], args[6])
+    discovery.ensure(str(paired.freeze(evaluate.load(root + "/search.json"))) == str(paired.freeze(stage)), "optional search changed")
+    last ∈ dict[str, str] ← discovery.verified(plan, stage["jobs"], root + "/select")
+    report ∈ dict[str, Any] ← grade(plan, stage["rows"], first, last)
+    report.update({"evidence": "owned-ollama", "design_sha256": paired.freeze(plan)})
+    replay ∈ str ← discovery.rows_for_replay(report["trials"])
+    if run:
+        evaluate.save(root + "/measurement.json", report)
+        Path(root + "/replay.tsv").write_text(replay)
+    discovery.ensure(str(paired.freeze(evaluate.load(root + "/measurement.json"))) == str(paired.freeze(report)), "score changed")
+    discovery.ensure(str(Path(root + "/replay.tsv").read_text()) == replay, "replay input changed")
+    return report
+
+
+def main() → None:
+    args ∈ list[str] ← sys.argv
+    discovery.ensure((len(args) == 5 and contains(["test", "score"], args[1])) or (len(args) == 7 and args[1] == "run"), "test|score|run PIPES_ROOT SHARD OUTPUT [ITHON OLLAMA]")
+    plan ∈ dict[str, Any] ← design(args[2], args[3])
+    batch ∈ dict[str, Any] ← prepare(plan)
+    if args[1] == "test":
+        checks ∈ dict[str, Any] ← controls(plan, batch)
+        evaluate.save(args[4], checks)
+        checks.pop("trials")
+        print(evaluate.encoded(checks))
+        return
+    report ∈ dict[str, Any] ← measure(plan, batch, args[4], args[1] == "run", args)
+    print(evaluate.encoded(report["results"]))
+
+
+namespace ∈ dict[str, Any] ← globals()
+if str(namespace.get("__name__", "")) == "__main__":
+    main()

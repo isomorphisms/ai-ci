@@ -1,0 +1,97 @@
+{
+  "original": "7e54fdb7402dab9baf44356c120c90e93805e5f8",
+  "repaired": "4165c6af32cd6f0e220eb59434129ab7cf790508",
+  "sources": {
+    "Checks.idr": "41052f8418670c1457ecd62df9246ee10390a9351f995753712aa46f7fe8e4e6",
+    "Decimal.idr": "47bfb6533bdbba051ff1e7872aad300f154f0091e468184f523fb7f594c12c8c",
+    "Diagnostic.idr": "5452c2ea2fb4b3ac367305fb4596656ce85765c87f36f5145d56cb90c41848d2",
+    "Driver.idr": "87860da40aa716a91838fba3e18136d51beb4a795df5aaf24d96de4213607c11",
+    "Glyph.idr": "0ace530bd1afae66464ed135c16c415e67d65cf9d1de558d3b6837b3459797bf",
+    "Located.idr": "6d198bb28ef16f6fa6bb572042b9f38ba3a9ff31579235bd911296e546bde492",
+    "Name.idr": "5105bf86e7bda15ba4199d88fcb11769875eab14711f783d6975d2f9b9904a51",
+    "Parse.idr": "6668eca5a3265a47fa5c219849d627949c9137c868eea1f0047a59d5be5cd968",
+    "Protocol.idr": "5a9ff8118fcbafead1b35b22afc3d81aef4c32022b7200c511f2a56f2124f947",
+    "Scan.idr": "96d2d4b4151a1d27c06632056516f4f3ea6aa14f60c1c6547aed2fbcd4a5e9ac",
+    "Source.idr": "006f19560466c54cb7e0805422baeec1e85976085b36061d24090e5542313e8b",
+    "SourceProtocol.idr": "c55deeb2b2902dc397a6a0ae4e8c1b1143196b669c0baa3be14a2bbcc18bb278",
+    "Syntax.idr": "5d6641c94fa6d5d00ee85a99d3d9fd3af604a1078b14216c50746db1c0c91188",
+    "Token.idr": "bac708f5a5729b1266bf7831aab3380114ccce54a1d378f1efb4d38a657c8d41",
+    "dangling.input": "a7637e64890c730c6342b477994b906fa16f649b326099d27ad591440688d856",
+    "math.expected": "7db9604e00e97ab04bd623fa59a18925ec14727f5e9a2ac941f78636040ba2a9",
+    "math.input": "c9005b83d35279781ca0f9aba6e7d7ea4db32169e2bd15eeefa3bf9162f20705",
+    "space.input": "b7c684d441720375b92eb371d669d1df74a7e74d79de70e34161e3b932f3aff6"
+  },
+  "runs": {
+    "version": {
+      "command": "idris2",
+      "args": [
+        "--version"
+      ],
+      "status": 0,
+      "out": "Idris 2, version 0.8.0-2bce7677f\n"
+    },
+    "checks": {
+      "command": "idris2",
+      "args": [
+        "-o",
+        "checks",
+        "Checks.idr"
+      ],
+      "status": 0,
+      "out": ""
+    },
+    "driver": {
+      "command": "idris2",
+      "args": [
+        "-o",
+        "driver",
+        "Driver.idr"
+      ],
+      "status": 0,
+      "out": ""
+    },
+    "weak": {
+      "command": "./extracted/checks",
+      "args": [
+        "weak"
+      ],
+      "status": 0,
+      "out": "enumeration PASS\nwrappers PASS\n"
+    },
+    "strong": {
+      "command": "./extracted/checks",
+      "args": [
+        "strong"
+      ],
+      "status": 0,
+      "out": "infinity PASS\nminus PASS\ngroup PASS\nepsilon PASS\nelement PASS\ncontains PASS\n"
+    },
+    "math": {
+      "command": "./extracted/driver",
+      "args": [
+        "--parse-v3",
+        "math.input"
+      ],
+      "status": 0,
+      "out": "ICKY-LOCATED\t3\tchar-and-utf8-byte-offset\nsource\t31\t53\t7820e2888820410a4120e2888b20780aceb50ae2889e0ae28892e2889e0ae2889ae28892310aceb520e288882028e28892e2889e29\nok\t7\nexpr\t0\t0\t1\t1\t5\t1\t6\t0\t7\nname\t0.0\t0\t1\t1\t1\t1\t2\t0\t1\tx\t78\nglyph\t0.1\t2\t1\t3\t3\t1\t4\t2\t5\t∈\te28888\nname\t0.2\t4\t1\t5\t5\t1\t6\t6\t7\tA\t41\nexpr\t1\t6\t2\t1\t11\t2\t6\t8\t15\nname\t1.0\t6\t2\t1\t7\t2\t2\t8\t9\tA\t41\nglyph\t1.1\t8\t2\t3\t9\t2\t4\t10\t13\t∋\te2888b\nname\t1.2\t10\t2\t5\t11\t2\t6\t14\t15\tx\t78\nexpr\t2\t12\t3\t1\t13\t3\t2\t16\t18\nconstant\t2.0\t12\t3\t1\t13\t3\t2\t16\t18\tε\tceb5\nexpr\t3\t14\t4\t1\t15\t4\t2\t19\t22\nconstant\t3.0\t14\t4\t1\t15\t4\t2\t19\t22\t∞\te2889e\nexpr\t4\t16\t5\t1\t18\t5\t3\t23\t29\nglyph\t4.0\t16\t5\t1\t17\t5\t2\t23\t26\t−\te28892\nconstant\t4.1\t17\t5\t2\t18\t5\t3\t26\t29\t∞\te2889e\nexpr\t5\t19\t6\t1\t22\t6\t4\t30\t37\nglyph\t5.0\t19\t6\t1\t20\t6\t2\t30\t33\t√\te2889a\nglyph\t5.1\t20\t6\t2\t21\t6\t3\t33\t36\t−\te28892\nnatural\t5.2\t21\t6\t3\t22\t6\t4\t36\t37\t1\t31\nexpr\t6\t23\t7\t1\t31\t7\t9\t38\t53\nconstant\t6.0\t23\t7\t1\t24\t7\t2\t38\t40\tε\tceb5\nglyph\t6.1\t25\t7\t3\t26\t7\t4\t41\t44\t∈\te28888\ngroup\t6.2\t27\t7\t5\t31\t7\t9\t45\t53\nexpr\t6.2\t28\t7\t6\t30\t7\t8\t46\t52\nglyph\t6.2.0\t28\t7\t6\t29\t7\t7\t46\t49\t−\te28892\nconstant\t6.2.1\t29\t7\t7\t30\t7\t8\t49\t52\t∞\te2889e\n"
+    },
+    "space": {
+      "command": "./extracted/driver",
+      "args": [
+        "--parse-v3",
+        "space.input"
+      ],
+      "status": 0,
+      "out": "ICKY-LOCATED\t3\tchar-and-utf8-byte-offset\nsource\t11\t17\t2020e28c9620202028e28892e2889e2920\nok\t1\nexpr\t0\t2\t1\t3\t10\t1\t11\t2\t16\nglyph\t0.0\t2\t1\t3\t3\t1\t4\t2\t5\t⌖\te28c96\ngroup\t0.1\t6\t1\t7\t10\t1\t11\t8\t16\nexpr\t0.1\t7\t1\t8\t9\t1\t10\t9\t15\nglyph\t0.1.0\t7\t1\t8\t8\t1\t9\t9\t12\t−\te28892\nconstant\t0.1.1\t8\t1\t9\t9\t1\t10\t12\t15\t∞\te2889e\n"
+    },
+    "dangling": {
+      "command": "./extracted/driver",
+      "args": [
+        "--parse-v3",
+        "dangling.input"
+      ],
+      "status": 0,
+      "out": "ICKY-LOCATED\t3\tchar-and-utf8-byte-offset\nsource\t3\t5\t7820e28888\nok\t1\nexpr\t0\t0\t1\t1\t1\t1\t2\t0\t1\nname\t0.0\t0\t1\t1\t1\t1\t2\t0\t1\tx\t78\n"
+    }
+  }
+}

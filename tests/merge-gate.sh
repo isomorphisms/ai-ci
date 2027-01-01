@@ -460,3 +460,29 @@ D=$(case_dir snapshot-directory)
 sh merge/pr-verdict.sh "$D" >"$D/directory-out"
 grep -F 'PASS	MERGE-AUTHORIZATION' "$D/directory-out" >/dev/null
 printf 'PASS	snapshot-directory-entrypoint\n'
+
+(
+    . ./tests/exact-consumption.sh
+    check_consumption_case() {
+        snapshot=$tmp/verdict-$1
+        write_good "$snapshot"
+        cp "$3/"*.tsv "$snapshot/"
+        if test -f "$snapshot/consumption-policy.tsv"; then
+            pin=$(sha256sum "$snapshot/consumption-policy.tsv")
+            printf 'consumption_policy_sha256\t%s\n' "${pin%% *}" >> "$snapshot/state.tsv"
+            pin=$(sha256sum "$snapshot/consumer.tsv")
+            printf 'consumption_history_sha256\t%s\n' "${pin%% *}" >> "$snapshot/state.tsv"
+        fi
+        status=0
+        sh merge/pr-verdict.sh "$snapshot" > "$snapshot/out" 2> "$snapshot/err" || status=$?
+        record_consumption_result "$1" "$2" "$snapshot" "$status" "$snapshot/err" "$snapshot/out"
+    }
+    run_consumption_cases "$tmp/matrix" "$H"
+    # Retained state must still constrain replay after collection.
+    snapshot=$tmp/verdict-strict
+    printf '\n' >> "$snapshot/consumer.tsv"
+    run_bad RUNTIME-HISTORY-DIGEST tampered-history "$snapshot"
+    snapshot=$tmp/verdict-intentional-repeat
+    rm "$snapshot/consumption-policy.tsv"
+    run_bad RUNTIME-POLICY-DIGEST stripped-policy "$snapshot"
+)

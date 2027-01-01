@@ -1,0 +1,15 @@
+## GitHub workflow and runner enforcement
+
+- Required CI assertions fail closed. Do not hide them behind
+  `continue-on-error`, blanket shell `||`, or `set +e`; cleanup paths must
+  not convert a failed required assertion into success.
+- Pin remote GitHub Actions `uses:` references to a reviewed full commit SHA.
+  Do not substitute mutable tags or branches for required CI.
+- Maintained Linux GitHub Actions jobs use GitHub-hosted Ubuntu. `ubuntu-latest`
+  and concrete `ubuntu-*` labels do not need a special exception.
+- Do not recreate the superseded self-hosted Debian rule, a workload-specific
+  Debian runner exception, or a generic Debian follower merely to satisfy GitHub
+  Actions policy.
+- Self-hosted Linux runners are outside the maintained runner policy. A historical
+  self-hosted or Debian receipt remains historical evidence; it does not define
+  current acceptance or authorize a new self-hosted job.

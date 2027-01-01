@@ -1,0 +1,129 @@
+"""Independent GPT-NeoX equations for the small CPU run. Shares Torch primitives."""
+import sys
+import os
+
+from typing import Any
+from operator import getitem, add, mul, neg, truediv, pow
+from builtins import dict, list, ValueError, abs, max
+import evaluate
+import paired
+import pythia
+
+
+def linear(functional ∈ Any, x ∈ Any, weights ∈ Any, name ∈ str) → Any:
+    return functional.linear(x, getitem(weights, name + ".weight"), getitem(weights, name + ".bias"))
+
+
+def normalize(functional ∈ Any, x ∈ Any, weights ∈ Any, name ∈ str, width ∈ int, eps ∈ float) → Any:
+    return functional.layer_norm(x, (width,), getitem(weights, name + ".weight"), getitem(weights, name + ".bias"), eps)
+
+
+def rotate(torch ∈ Any, x ∈ Any, dims ∈ int, angles ∈ Any) → Any:
+    pieces ∈ Any ← x.split([dims, int(x.size(-1)) - dims], dim=-1)
+    prefix ∈ Any ← getitem(pieces, 0)
+    halves ∈ Any ← prefix.chunk(2, dim=-1)
+    quarter_turn ∈ Any ← torch.cat([neg(getitem(halves, 1)), getitem(halves, 0)], dim=-1)
+    turned ∈ Any ← add(mul(prefix, angles.cos()), mul(quarter_turn, angles.sin()))
+    return torch.cat([turned, getitem(pieces, 1)], dim=-1)
+
+
+def forward(weights ∈ Any, config ∈ dict[str, Any], ids ∈ list[int], depth ∈ int, donor ∈ Any) → dict[str, Any]:
+    import torch
+    import torch.nn.functional as functional
+    width ∈ int ← int(config["hidden_size"])
+    heads ∈ int ← int(config["num_attention_heads"])
+    eps ∈ float ← float(config["layer_norm_eps"])
+    head ∈ int ← width // heads
+    dims ∈ int ← int(float(head) * float(config["rotary_pct"]))
+    length ∈ int ← len(ids)
+    scales ∈ Any ← pow(float(config["rotary_emb_base"]), truediv(torch.arange(0, dims, 2).float(), dims))
+    phases ∈ Any ← torch.outer(torch.arange(length).float(), truediv(1.0, scales))
+    angles ∈ Any ← torch.cat([phases, phases], dim=-1)
+    future ∈ Any ← torch.ones(length, length, dtype=torch.bool).triu(1)
+    residual ∈ Any ← functional.embedding(torch.tensor(ids), getitem(weights, "gpt_neox.embed_in.weight"))
+    saved ∈ Any ← None
+    for index in range(int(config["num_hidden_layers"])):
+        block ∈ str ← "gpt_neox.layers." + str(index) + "."
+        pre ∈ Any ← normalize(functional, residual, weights, block + "input_layernorm", width, eps)
+        packed ∈ Any ← linear(functional, pre, weights, block + "attention.query_key_value").view(length, heads, 3, head).transpose(0, 1)
+        chunks ∈ Any ← packed.unbind(dim=2)
+        queries ∈ Any ← rotate(torch, getitem(chunks, 0), dims, angles)
+        keys ∈ Any ← rotate(torch, getitem(chunks, 1), dims, angles)
+        scores ∈ Any ← mul(torch.matmul(queries, keys.transpose(-2, -1)), pow(head, -0.5))
+        causal ∈ Any ← scores.masked_fill(future, float("-inf")).softmax(dim=-1)
+        values ∈ Any ← torch.matmul(causal, getitem(chunks, 2)).transpose(0, 1).reshape(length, width)
+        attended ∈ Any ← linear(functional, values, weights, block + "attention.dense")
+        other ∈ Any ← normalize(functional, residual, weights, block + "post_attention_layernorm", width, eps)
+        hidden ∈ Any ← functional.gelu(linear(functional, other, weights, block + "mlp.dense_h_to_4h"))
+        residual ← add(add(linear(functional, hidden, weights, block + "mlp.dense_4h_to_h"), attended), residual)
+        if index + 1 == depth:
+            saved ← getitem(residual, -1).clone()
+            if donor != None:
+                getitem(residual, -1).copy_(donor)
+    final ∈ Any ← normalize(functional, residual, weights, "gpt_neox.final_layer_norm", width, eps)
+    logits ∈ Any ← functional.linear(getitem(final, -1), getitem(weights, "embed_out.weight"))
+    return {"vector": saved, "logp": logits.log_softmax(dim=-1)}
+
+
+def replay(trials ∈ list[dict[str, Any]], output ∈ str) → None:
+    import torch
+    from huggingface_hub import hf_hub_download
+    from safetensors.torch import load_file
+    from transformers import AutoTokenizer
+    torch.set_num_threads(2)
+    final ∈ dict[str, Any] ← evaluate.load(output + "/preferences.json")
+    identity ∈ dict[str, Any] ← evaluate.load(output + "/identity.json")
+    revision ∈ str ← "cf967c0a9a04383db6f7b1108d86b2962634b4ac"
+    name ∈ str ← "EleutherAI/pythia-14m"
+    pythia.require(str(identity["model"]) == name and str(identity["model_and_tokenizer_revision"]) == revision and str(identity["dtype"]) == "torch.float32" and str(identity["device"]) == "cpu", "requires 14M CPU pilot")
+    cache ∈ str ← os.environ.get("MODEL_EVAL_MODEL_CACHE", "")
+    frozen ∈ dict[str, Any] ← load_file(hf_hub_download(name, "model.safetensors", revision=revision, cache_dir=cache, local_files_only=True))
+    weights ∈ dict[str, Any] ← {}
+    for name_in_state in frozen:
+        weights.update({name_in_state: frozen[name_in_state].float()})
+    config ∈ dict[str, Any] ← evaluate.load(hf_hub_download(name, "config.json", revision=revision, cache_dir=cache, local_files_only=True))
+    pythia.require(bool(config["use_parallel_residual"]) and str(config["hidden_act"]) == "gelu", "unsupported residual or activation")
+    depth ∈ int ← int(config["num_hidden_layers"]) // 2
+    pythia.require(depth == int(identity["after_blocks"]), "intervention depth changed")
+    tokenizer ∈ Any ← AutoTokenizer.from_pretrained(name, revision=revision, cache_dir=cache, local_files_only=True, trust_remote_code=False)
+    records ∈ list[dict[str, Any]] ← []
+    drift ∈ list[float] ← []
+    for row in trials:
+        observed ∈ dict[str, Any] ← evaluate.load(output + "/" + str(row["pair"]) + "-" + str(row["order"]) + ".json")
+        records.append(observed)
+        inputs ∈ list[list[int]] ← observed["input_ids"]
+        labels ∈ list[int] ← observed["label_ids"]
+        prompts ∈ list[str] ← row["prompts"]
+        original ∈ list[dict[str, Any]] ← []
+        for j in [0, 1]:
+            for key in [0, 1]:
+                endings ∈ list[str] ← [" A", " B"]
+                token_ids ∈ list[int] ← tokenizer.encode(prompts[j] + endings[key], add_special_tokens=False)
+                pythia.require(token_ids[:-1] == inputs[j] and token_ids[-1] == labels[key], "retokenization mismatch")
+            original.append(forward(weights, config, inputs[j], depth, None))
+        for member in [0, 1]:
+            swapped ∈ dict[str, Any] ← forward(weights, config, inputs[member], depth, original[1 - member]["vector"])
+            for treatment in ["baseline", "self", "opposite"]:
+                reference ∈ Any ← original[member]["logp"]
+                if treatment == "opposite":
+                    reference ← swapped["logp"]
+                expected ∈ list[float] ← getitem(observed[treatment], member)
+                for slot in [0, 1]:
+                    delta ∈ float ← float(abs(float(getitem(reference, labels[slot]).item()) - expected[slot]))
+                    drift.append(delta)
+    summary ∈ dict[str, Any] ← pythia.summarize(trials, records)
+    for field in summary:
+        pythia.require(str(paired.freeze(summary[field])) == str(paired.freeze(final[field])), "recomputed summary changed")
+    pythia.require(str(paired.freeze(identity)) == str(paired.freeze(final["identity"])) and str(paired.freeze(records)) == str(final["records_sha256"]), "native evidence changed")
+    largest ∈ float ← max(drift)
+    matched ∈ bool ← largest <= 0.0005 and len(drift) == 240
+    report ∈ dict[str, Any] ← {"reference": "explicit Torch equations on the same weights", "max_abs_logp_difference": largest, "count": len(drift), "tolerance": 0.0005, "matched": matched}
+    evaluate.save(output + "/reference.json", report)
+    print(evaluate.encoded(report))
+    pythia.require(matched, "independent forward mismatch")
+
+
+arguments ∈ list[str] ← sys.argv
+if len(arguments) != 3:
+    raise ValueError("usage: pythia_reference.pi PIPES_ROOT RUN_DIRECTORY")
+replay(pythia.examples(arguments[1]), arguments[2])

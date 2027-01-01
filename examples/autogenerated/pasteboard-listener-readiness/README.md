@@ -26,3 +26,21 @@ Inputs are exact existing producer artifacts from run42005277456, including APK 
 Run42025634920 stops in the parser positive preflight on all three hosts before starting Android. Removing the uid: prefix leaves an awk string, so its upper-bound comparison can be lexical; the real UID10209 is rejected. The failed parser is preserved. The repair explicitly converts the already numeric-validated UID to an integer before the unchanged range and caller checks. The positive fixture now prints its synthetic input snapshots on failure. All seven refusal controls remain required, and no Android readiness/product success is inferred from this parser repair.
 
 Run42026300459 passes the two parser positives and all seven negatives on every host. It then stops before Android because the preserved executable oracle cannot resolve its producer runtime path. The unchanged product workflow restores an additional exact artifact13404144364 containing .tools/Idric/_/.tools; the first replay omitted that runtime. The new restoration diagnoses the executable's format/header, requires the exact producer-owned prefix actually present in it, extracts only that original Idriç runtime subtree, and creates a new CI-only prefix alias only if absent. The oracle bytes and launcher remain unchanged. If the recorded prefix differs, this step fails rather than guessing another runtime or patching/recompiling the oracle. Actual Android results remain pending.
+
+## Ordered readiness
+
+[Issue 535](https://github.com/isomorphisms/ai-ci/issues/535) showed that
+a successful connection could mask a later disconnect in the same process.
+The observer now consumes initialization once for each connection and
+requires a successful listener event after both. A current disconnect,
+a superseding connection or a failed registration cancels earlier evidence.
+An unrelated process cannot cancel the current connection.
+
+In the [retained snapshots](https://github.com/isomorphisms/ai-ci/actions/runs/42027659494)
+for API 29, 34 and 35 the worker initialized **before** the application
+logged its connection callback. Both that order and the original fixture
+order pass. The three archived logs pass with their original process and
+owner identities. The new cases keep the earlier successful events in the
+log and append a disconnect, a refusal, an incomplete reconnect or a
+complete reconnect. The final case must restore readiness. These are
+host replays. The installed copy and history checks remain required.

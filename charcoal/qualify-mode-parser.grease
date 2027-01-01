@@ -1,0 +1,41 @@
+#!/usr/bin/env grease
+set -eu -o pipefail
+test "$#" -eq 2
+var output = ARGV[0]
+var grease = ARGV[1]
+var suite = $(realpath "$(dirname "$0")")
+source "$suite/system-mode.grease"
+test ! -e "$output"
+mkdir -p "$output"
+"$grease" -n "$suite/observe-instrument.grease" > "$output/instrument.syntax.txt"
+"$grease" -n "$suite/observe-pasteboard.grease" > "$output/native.syntax.txt"
+"$grease" "$suite/qualify-activity-match.grease" "$(dirname "$suite")" "$output/activity"
+"$grease" "$suite/self-test.grease" "$grease" "$(command -v ffmpeg)" "$output/frames"
+printf 'Night mode: no\n' > "$output/no.txt"
+printf 'Night mode: yes\r\n' > "$output/yes.txt"
+printf 'config: en-rUS-port-notnight-mdpi-v29\nabi: x86_64,x86\nrecentConfigs:\n  config: en-rUS-port-night-mdpi-v29\n' > "$output/day.txt"
+printf 'config: en-rUS-port-night-mdpi-v34\r\nabi: x86_64,x86\r\n' > "$output/night.txt"
+charcoal_require_mode no "$output/no.txt" "$output/day.txt"
+charcoal_require_mode yes "$output/yes.txt" "$output/night.txt"
+cat "$output/yes.txt" "$output/no.txt" > "$output/conflict.txt"
+cat "$output/day.txt" "$output/night.txt" > "$output/multiple.txt"
+printf 'config: en-rUS-port-notnight-night-mdpi-v29\n' > "$output/both.txt"
+printf 'config: en-rUS-port-night-night-mdpi-v29\n' > "$output/duplicate.txt"
+printf 'config: en-rUS-port-nightly-mdpi-v29\n' > "$output/suffix.txt"
+printf 'recentConfigs:\n  config: en-rUS-port-night-mdpi-v29\n' > "$output/history.txt"
+printf 'Night mode: auto\n' > "$output/auto.txt"
+touch "$output/empty.txt"
+for label in conflict auto empty no {
+  try { charcoal_require_mode yes "$output/$label.txt" "$output/night.txt" > "$output/$label.service-error" }
+  test "$[_error.code]" -eq 1
+  rg -x -F 'FAIL night service reply' "$output/$label.service-error"
+}
+for label in day multiple both duplicate suffix history empty {
+  try { charcoal_require_mode yes "$output/yes.txt" "$output/$label.txt" > "$output/$label.config-error" }
+  test "$[_error.code]" -eq 1
+  rg -x -F 'FAIL active night qualifier' "$output/$label.config-error"
+}
+try { charcoal_require_mode no "$output/no.txt" "$output/night.txt" > "$output/wrong-day.txt" }
+test "$[_error.code]" -eq 1
+rg -x -F 'FAIL active night qualifier' "$output/wrong-day.txt"
+printf 'day_night_pairs\tPASS\nambiguous_and_mismatched_pairs\tREJECTED\n' > "$output/receipt.tsv"

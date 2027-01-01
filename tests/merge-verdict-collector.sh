@@ -211,6 +211,58 @@ write_authority AUTHORIZED merge-authorizing-task recovered "$accepted_scope"
 
 run_collector clean env
 expect_pass clean
+# Drive the same acceptance matrix through the normal collection path. Keep
+# the original policy and the generated git fixture isolated from case edits.
+(
+    . "$root/tests/exact-consumption.sh"
+    original_policy=$policy
+    check_consumption_case() {
+        policy=$work/policy-$1
+        cp -R "$original_policy" "$policy"
+        cp "$3/receipts.tsv" "$3/consumer.tsv" "$policy/"
+        if test -f "$3/consumption-policy.tsv"; then
+            cp "$3/consumption-policy.tsv" "$policy/"
+            pin=$(sha256sum "$3/consumption-policy.tsv")
+            printf 'consumption_policy_sha256\t%s\n' "${pin%% *}" >> "$policy/settings.tsv"
+            pin=$(sha256sum "$3/consumer.tsv")
+            printf 'consumption_history_sha256\t%s\n' "${pin%% *}" >> "$policy/settings.tsv"
+            if test "$2" = PASS && test ! -d "$work/pinned-policy"; then
+                cp -R "$policy" "$work/pinned-policy"
+            fi
+        fi
+
+        run_collector "consumption-$1" env
+        cmp "$3/receipts.tsv" "$directory/receipts.tsv"
+        cmp "$3/consumer.tsv" "$directory/consumer.tsv"
+        if test -f "$3/consumption-policy.tsv"; then
+            cmp "$3/consumption-policy.tsv" "$directory/consumption-policy.tsv"
+        else
+            test ! -e "$directory/consumption-policy.tsv"
+        fi
+        record_consumption_result "$1" "$2" "$directory" "$status" "$work/$name.err" "$work/$name.out"
+    }
+    run_consumption_cases "$work/matrix" "$H"
+
+    # Change only policy availability or bytes after the owner pinned a
+    # passing case. Neither may silently downgrade to legacy verification.
+    policy=$work/pinned-policy
+    cp "$policy/settings.tsv" "$work/settings"
+    printf 'consumption_policy_sha256\t\n' >> "$policy/settings.tsv"
+    run_collector duplicate-policy-pin env
+    expect_fail duplicate-policy-pin RUNTIME-POLICY-DIGEST
+    cp "$work/settings" "$policy/settings.tsv"
+    cp "$policy/consumer.tsv" "$work/history"
+    printf '\n' >> "$policy/consumer.tsv"
+    run_collector history-digest-mismatch env
+    expect_fail history-digest-mismatch RUNTIME-HISTORY-DIGEST
+    cp "$work/history" "$policy/consumer.tsv"
+    printf '\n' >> "$policy/consumption-policy.tsv"
+    run_collector policy-digest-mismatch env
+    expect_fail policy-digest-mismatch RUNTIME-POLICY-DIGEST
+    rm "$policy/consumption-policy.tsv"
+    run_collector policy-file-missing env
+    expect_fail policy-file-missing RUNTIME-POLICY-DIGEST
+)
 run_collector contextual-authority-later-okay env
 expect_pass contextual-authority-later-okay
 

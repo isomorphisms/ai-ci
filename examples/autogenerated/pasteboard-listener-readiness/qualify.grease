@@ -33,14 +33,36 @@ sed 's/companion initialize uid=2000/companion initialize uid=10209/' "$output/n
 sed '/companion initialize/d' "$output/native.log" > "$output/no-initialize.log"
 sed 's/exception=0 accepted=1/exception=0 accepted=0/' "$output/native.log" > "$output/refused-initialize.log"
 sed 's/worker connection callback code=1/worker connection callback code=2/' "$output/native.log" > "$output/disconnected.log"
-for name in wrong-owner stale-worker refused-listener no-connection stale-epoch stale-app wrong-caller wrong-worker-uid no-initialize refused-initialize disconnected {
+cp "$output/native.log" "$output/late-disconnect.log"
+head -1 "$output/disconnected.log" >> "$output/late-disconnect.log"
+cp "$output/late-disconnect.log" "$output/reconnected-only.log"
+head -1 "$output/native.log" >> "$output/reconnected-only.log"
+cp "$output/native.log" "$output/late-refusal.log"
+tail -1 "$output/refused-listener.log" >> "$output/late-refusal.log"
+sed 's/PasteboardObserver:/Other:/' "$output/native.log" > "$output/wrong-tag.log"
+cp "$output/reconnected-only.log" "$output/no-reinitialization.log"
+tail -1 "$output/retained.log" >> "$output/no-reinitialization.log"
+cat "$output/native.log" "$output/no-initialize.log" > "$output/superseded.log"
+for name in wrong-owner stale-worker refused-listener no-connection stale-epoch stale-app wrong-caller wrong-worker-uid no-initialize refused-initialize disconnected late-disconnect reconnected-only late-refusal wrong-tag no-reinitialization superseded {
   try { "$grease" "$helper" "$output/processes.txt" "$output/uid.txt" "$output/$name.log" > "$output/$name.txt" }
   if (_error.code !== 1) { echo "FAIL readiness negative $name" >&2; exit 1 }
 }
+cat "$output/late-disconnect.log" "$output/retained.log" > "$output/recovered.log"
+"$grease" "$helper" "$output/processes.txt" "$output/uid.txt" "$output/recovered.log" > "$output/recovered.txt"
+cmp "$output/positive.txt" "$output/recovered.txt"
+sed -n '2p' "$output/native.log" > "$output/worker-first.log"
+sed -n '1p;3p' "$output/native.log" >> "$output/worker-first.log"
+"$grease" "$helper" "$output/processes.txt" "$output/uid.txt" "$output/worker-first.log" > "$output/worker-first.txt"
+cmp "$output/positive.txt" "$output/worker-first.txt"
+cp "$output/native.log" "$output/unrelated.log"
+head -1 "$output/disconnected.log" | sed 's/321 322/999 999/' >> "$output/unrelated.log"
+"$grease" "$helper" "$output/processes.txt" "$output/uid.txt" "$output/unrelated.log" > "$output/unrelated.txt"
+cmp "$output/positive.txt" "$output/unrelated.txt"
 cp "$output/processes.txt" "$output/two-workers.txt"
 printf 'shell 777 other:pasteboard_observer\n' >> "$output/two-workers.txt"
 try { "$grease" "$helper" "$output/two-workers.txt" "$output/uid.txt" "$output/native.log" > "$output/two-workers.result.txt" }
 if (_error.code !== 1) { echo 'FAIL multiple workers accepted' >&2; exit 1 }
 printf 'listener_ready_parser\tPASS\nregistered_and_retained\tPASS\nwrong_owner_stale_worker_refused_missing_connection_stale_epoch_stale_app_multiple_workers\tREJECTED\n' > "$output/receipt.tsv"
 printf 'wrong_caller_wrong_worker_UID_missing_or_refused_initialization_disconnected_callback\tREJECTED\n' >> "$output/receipt.tsv"
+printf 'disconnect_reconnect_without_listener_late_refusal_wrong_tag\tREJECTED\nfresh_retention_after_reconnect_and_worker_first\tPASS\n' >> "$output/receipt.tsv"
 cat "$output/receipt.tsv"
