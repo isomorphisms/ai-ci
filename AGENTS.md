@@ -20,6 +20,20 @@ When shortening the front page, move useful material into a linked companion REA
 
 - **Treat a human-found bad test as a generator bug until shown otherwise.** Repair the concrete test, then search for the semantic defect class across repositories and investigate the upstream reasoning mechanism, prompt, helper, fixture, oracle, schema, wrapper, or precedent that made the bad test seem valid. Prefer repairing the earliest reusable cause that can be changed safely. Before broad causal changes, establish landmarks such as exact revisions, known-good controls, known-bad mutants, independent semantic outputs, consumer inventories, and executed-case provenance; rerun them afterward and investigate every unexpected movement. Preserve the original defect and corrected form as regression evidence. See issue #183.
 
+## Performance-sensitive work
+
+Test the complete action at realistic sizes. Name the first useful result
+and the work it needs. Vary unrelated data and reachable code independently
+of the active input. Set limits on observed work at the responsible boundary,
+leaving room for cheaper implementations and necessary validation.
+
+**Run a deliberately wasteful implementation that gives the right answer.**
+It must pass the same correctness checks and fail specifically on excess work.
+Keep a working alternative and a wrong-answer control. A crash, missing
+counter, timeout or log line claiming reuse cannot establish this result.
+Follow the [evaluation protocol](docs/evaluation-protocol.md#performance-sensitive-actions)
+and [executable examples](work-limits/README.md).
+
 ## Establish repository state before changing anything
 
 Do not edit, build, pull, rebase, create files, create branches, or run repair
