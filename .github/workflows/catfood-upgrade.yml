@@ -38,6 +38,7 @@ jobs:
         run: |
           _ithon/ithon catfood-upgrade/test.pi _ithon/ithon _catfood "$RUNNER_TEMP/upgrades" > "$RUNNER_TEMP/upgrade-results.txt"
           cat "$RUNNER_TEMP/upgrade-results.txt"
+          grep -E '^(owner|checker)[[:space:]]' "$RUNNER_TEMP/upgrade-results.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Check the complete phone fixture through the consumer action
         uses: ./catfood-upgrade
         with:

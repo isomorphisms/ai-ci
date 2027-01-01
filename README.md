@@ -2,6 +2,10 @@
 
 `ai-ci` is a shared contract test suite for AI-authored project work.
 
+[Dependency preflight](dependency-preflight/README.md) retrieves the exact
+archive and verifies its contents before a dependent build. The separate
+Grease source route checks the current job's fixture build and smoke output.
+
 [Document collection](document-collection/README.md) checks each requested
 Flexible Pipes source against the actual cache bytes and a separately restored
 archive. It rejects missing objects even when the retrieval receipt says

@@ -82,6 +82,12 @@ Re-establish the actual state before proceeding.
   renderer, or convenient reimplementation does not count as acceptance of the
   named implementation.
 
+- **Test a forbidden implementation that gives the right answer.** When the
+  contract specifies how a result is computed, run both implementations
+  against the same independent oracle. Require a separate observation to
+  identify the forbidden path and accept permitted uses of the same operation.
+  See [testing the implementation](docs/evaluation-protocol.md#testing-the-implementation).
+
 - **Build through ICK or the Android NDK.** Every maintained compile/link stage
   must declare exactly one of `ick` or `ndk` as its build toolchain. A
   multi-stage build may use both only by recording the stages separately; for

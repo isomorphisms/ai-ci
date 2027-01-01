@@ -1,0 +1,39 @@
+name: Qualify source-built Grease for host fixtures
+description: Build with the scoped builder and run the RHS owner's verifier before compiling a consumer
+inputs:
+  catfood:
+    description: Workspace-relative Cat Food checkout containing the reviewed RHS verifier
+    required: true
+outputs:
+  executable:
+    description: The exact executable passed to the source verifier
+    value: ${{ steps.build.outputs.executable }}
+  receipt:
+    description: Matching source build receipt directory
+    value: ${{ steps.build.outputs.receipt }}
+runs:
+  using: composite
+  steps:
+    - name: Check the owner verifier before the source bootstrap
+      shell: sh
+      env:
+        OWNER: ${{ inputs.catfood }}
+      run: |
+        set -eu
+        test "$(git -C "$GITHUB_WORKSPACE/$OWNER" rev-parse HEAD)" = 6c46d48a747a47757a77e0e1c5aec0324797babc
+        printf '%s  %s\n' 842fcddb69649ea6aa4e202987f52541e0e00dfe7c8ac5d434626503ef94ad8e "$GITHUB_WORKSPACE/$OWNER/profiles/rhs-evaluation/provision.pi" | sha256sum -c -
+    - name: Build from the five pinned source checkouts
+      id: build
+      uses: isomorphisms/ai-ci/grease-fixtures@76983db8e89eba874189baccad90c4aaca5cf6fd
+    - name: Verify receipt, checkouts, copied binary, version and exact smoke output
+      shell: sh
+      env:
+        OWNER: ${{ inputs.catfood }}
+        RHS_GREASE_EXECUTABLE: ${{ steps.build.outputs.executable }}
+        RHS_GREASE_RECEIPT: ${{ steps.build.outputs.receipt }}
+      run: |
+        set -eu
+        work=$(mktemp -d "$RUNNER_TEMP/grease-source.XXXXXXXX")
+        "$GITHUB_WORKSPACE/.grease-fixture-src/ithon/ithon" "$GITHUB_WORKSPACE/$OWNER/profiles/rhs-evaluation/provision.pi" grease-source "$work"
+        cmp "$work/profile/grease.tsv" "$RHS_GREASE_RECEIPT/build.tsv"
+        cmp "$work/profile/bin/grease" "$RHS_GREASE_EXECUTABLE"

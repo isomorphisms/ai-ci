@@ -62,6 +62,47 @@ whether the representation preserves the distinction. The
 [theta exercise](../evals/substantive-review/README.md) includes an accurate
 answer that omits the argument and two valid ways of illustrating it.
 
+### Testing the implementation
+
+When the contract specifies how to compute a result, test two claims
+independently. Does the output match the oracle? Did the implementation use
+the required method? Change the implementation while keeping the inputs,
+expected answers and observers fixed. Choose a forbidden alternative that
+still gets every answer right. If the contract allows that technique
+elsewhere, exercise the exception to catch an overbroad ban.
+
+In [ai-ci #658](https://github.com/isomorphisms/ai-ci/issues/658), a host
+replay rounded signed E5M3 sums and differences through binary16. It matched
+all 512 × 512 operand pairs for each operation. The
+[ICK grid](https://github.com/isomorphisms/ick/blob/942ecb52cf4968f2514d4db1afe0529fbca05783/dmd/qualification/representations/grid.pi)
+also checks negation, equality and ordering. Inverting the comparison of the
+two infinities tests the grid's sensitivity to a wrong answer. It leaves
+the arithmetic untouched. The [implementation control](https://github.com/isomorphisms/ick/blob/68ec23b6056c632fd417670b0d4106c8e70afd5c/dmd/qualification/representations/widen.patch)
+changes the two operators in a temporary library copy. The
+[instruction check](https://github.com/isomorphisms/ick/blob/68ec23b6056c632fd417670b0d4106c8e70afd5c/dmd/qualification/representations/implementation.pi)
+follows each operation in the executable that emitted the grid.
+
+Require these outcomes separately in debug and optimized builds.
+
+| Case | Numerical check | Implementation check |
+| --- | --- | --- |
+| Direct signed E5M3 addition and subtraction | Pass | Accept exact integer sums in units of 2⁻¹⁷ rounded once to E5M3 |
+| Same operators routed through binary16 | Pass | Reject each operator for implicit widening |
+| Product and quotient explicitly requested in Float16 | Pass their separate value tests | Allow both explicit conversions and operations |
+| Inverted infinity comparison in captured output | Reject that comparison | No implementation change |
+
+Inspect the artifact that produced each result. Follow each operator through
+its emitted instructions, inlined code and reachable helpers. A floating-point
+instruction elsewhere in the binary says nothing about the sum. Record the
+revision, target, build options, artifact digest, result counts and the
+instructions or call paths supporting each verdict.
+
+Require evidence of the specific violation. A missing body, unresolved
+helper, failed build or numerical mismatch cannot count as detection of
+widening. If the optimizer eliminates the forbidden path, the control no
+longer challenges the check in that build. Block qualification until the
+control exercises the path and the implementation check catches it.
+
 ## Compare outcomes on actual assignments
 
 The weekly review uses all assignments in the week up to ten, then the

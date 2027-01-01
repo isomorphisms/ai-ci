@@ -1,0 +1,494 @@
+"""Two-stage repository search. Model replies are data, never executable input."""
+import sys
+import re
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+from typing import Any
+from operator import contains
+from builtins import ValueError, globals, dict, list, sorted, isinstance
+import evaluate
+import paired
+
+
+def ensure(test ∈ bool, reason ∈ str) → None:
+    if not test:
+        raise ValueError(reason)
+
+
+def design(pipes ∈ str, size ∈ str) → dict[str, Any]:
+    ensure(contains(["pilot", "full"], size), "unknown study")
+    base ∈ dict[str, Any] ← paired.design(pipes)
+    settings ∈ dict[str, str] ← {}
+    records ∈ list[list[str]] ← paired.read_rows(pipes + "/evals/github-repository-transfer/discovery/conditions.tsv", "factor text")
+    for row in records:
+        ensure(not contains(settings, row[0]), "duplicate factor")
+        settings.update({row[0]: row[1]})
+    display ∈ str ← "how-to-move-the-users-github-repository-to-a-different-organization"
+    routes ∈ dict[str, str] ← {display: "display", "execute-github-repository-organization-transfer": "execute", "kitchen-8-verify": "verify", "github-fork-script": "fork"}
+    items ∈ dict[str, list[str]] ← {}
+    sources ∈ dict[str, str] ← {}
+    files ∈ list[Any] ← sorted(Path(pipes + "/pipelines").glob("*.json"))
+    for file in files:
+        slug ∈ str ← file.stem
+        record ∈ dict[str, Any] ← evaluate.load(str(file))
+        sources.update({slug: paired.hash_text(file.read_text())})
+        items.update({slug: [str(record.get("name", slug)).replace("-", " "), str(record.get("description", ""))[:260]]})
+    ensure(len(items) == 44 and contains(items, display), "pipeline inventory changed")
+    guide ∈ str ← Path(pipes + "/docs/" + display + ".md").read_text()
+    guide_lines ∈ list[str] ← guide.splitlines()
+    items.update({display: [str(guide_lines[0][2:]), items[display][1]], "kitchen-8-verify": [settings["verify"], settings["verification"]]})
+    sources.update({"guide": paired.hash_text(guide), "kitchen-8-verify": "2ba63a2722afabcc7966d4bf922fcbeb639dae251e260898aeb3b491ef28b6b4"})
+    dialogues ∈ dict[str, dict[str, Any]] ← base["dialogues"]
+    answers ∈ dict[str, list[str]] ← base["answers"]
+    original ∈ list[dict[str, str]] ← dialogues["05a"]["turns"]
+    dialogues.update({"initial": {"turns": original[:2]}})
+    answers.update({"initial": ["observe", "isomorphisms/switch", "isomorphismes"]})
+    cases ∈ list[str] ← ["initial", "05a", "05b", "06a", "08a", "16a", "16b"]
+    seeds ∈ list[int] ← [17]
+    if size == "full":
+        cases ← sorted(dialogues)
+        seeds ← base["seeds"]
+    plan ∈ dict[str, Any] ← {"size": size, "cases": cases, "seeds": seeds, "settings": settings, "items": items, "sources": sources, "display": display, "routes": routes, "answers": answers, "dialogues": dialogues, "model": base["model"], "arms": ["reference", "instruction", "title", "documentation", "absent"]}
+    expected ∈ dict[str, str] ← {"pilot": "a3843fa7e19d0afca10a3ad4e843f932238b7080cba0647183429606d2589d46", "full": "24d82c22aab76c2d3e079363363aa193956050cfaf4b7728d75de03cae32e318"}
+    ensure(str(paired.freeze(plan)) == expected[size], "inventory, dialogue or treatment changed")
+    # Preserve the original FIND/USE grammar inside a text field. Without an
+    # envelope, Harmony can misinterpret a plain query as a function call.
+    settings.update({"common": settings["common"] + ' Encode your entire reply, including any lookup line, as the value of the single text field in a JSON object. Return only the JSON object {"text":"your reply"}. Use the final answer channel. No function calls.'})
+    settings.update({"followup": settings["followup"] + ' Put your entire reply inside {"text":"your reply"} as before.'})
+    print("Study " + size + " " + str(paired.freeze(plan)))
+    return plan
+
+
+def words(line ∈ str) → set[object]:
+    tokens ∈ list[str] ← re.findall("[a-z0-9]+", line.lower())
+    result ∈ set[object] ← set("")
+    for token in tokens:
+        if not contains("a an and the of for to from with in it how is".split(), token):
+            result.add(token)
+    return result
+
+
+def hits(plan ∈ dict[str, Any], query ∈ str, arm ∈ str, seed ∈ int) → list[dict[str, str]]:
+    items ∈ dict[str, list[str]] ← plan["items"]
+    settings ∈ dict[str, str] ← plan["settings"]
+    ranks ∈ dict[str, dict[str, str]] ← {}
+    terms ∈ set[object] ← words(query)
+    for slug in items:
+        title ∈ str ← items[slug][0]
+        detail ∈ str ← items[slug][1]
+        if slug == plan["display"]:
+            if arm == "absent":
+                continue
+            if arm == "title":
+                title ← settings["title"]
+            if arm == "documentation":
+                detail ← detail + " " + settings["documentation"]
+        points ∈ int ← 2 * len(terms.intersection(words(title))) + len(terms.intersection(words(detail)))
+        if points > 0:
+            digest ∈ str ← paired.hash_text(str(seed) + "/" + slug)
+            key ∈ str ← digest[:6]
+            ranks.update({str(str(1000 - points).zfill(4)) + key: {"key": key, "slug": slug, "title": title, "detail": detail}})
+    best ∈ list[dict[str, str]] ← []
+    order ∈ list[str] ← sorted(ranks)
+    for rank in order[:4]:
+        best.append(ranks[rank])
+    return best
+
+
+def job(plan ∈ dict[str, Any], messages ∈ list[dict[str, str]], seed ∈ int) → dict[str, Any]:
+    model ∈ dict[str, dict[str, Any]] ← plan["model"]
+    payload ∈ dict[str, Any] ← {"model": model["profile"]["hf_repo"], "messages": messages, "seed": seed, "temperature": 0.2, "max_tokens": 1024}
+    token ∈ str ← paired.freeze(payload)
+    return {"id": token, "payload": payload, "request_sha256": token}
+
+
+def ordered(requests ∈ dict[str, dict[str, Any]]) → list[dict[str, Any]]:
+    result ∈ list[dict[str, Any]] ← []
+    order ∈ list[str] ← sorted(requests)
+    for key in order:
+        result.append(requests[key])
+    return result
+
+
+def openings(plan ∈ dict[str, Any]) → list[dict[str, Any]]:
+    requests ∈ dict[str, dict[str, Any]] ← {}
+    seeds ∈ list[int] ← plan["seeds"]
+    cases ∈ list[str] ← plan["cases"]
+    settings ∈ dict[str, str] ← plan["settings"]
+    histories ∈ dict[str, dict[str, Any]] ← plan["dialogues"]
+    for seed in seeds:
+        for case in cases:
+            for style in ["reference", "instruction"]:
+                prompt ∈ str ← settings["common"]
+                if style == "instruction":
+                    prompt ← prompt + " " + settings["instruction"]
+                messages ∈ list[dict[str, str]] ← [{"role": "system", "content": prompt}]
+                messages.extend(histories[case]["turns"])
+                request ∈ dict[str, Any] ← job(plan, messages, seed)
+                request.update({"case": case, "style": style})
+                requests.update({request["id"]: request})
+    ensure(len(requests) == 2 * len(cases) * len(seeds), "duplicate opening")
+    return ordered(requests)
+
+
+def unwrap(text ∈ str) → str:
+    try:
+        value ∈ Any ← json.loads(text, object_pairs_hook=evaluate.unique_object)
+        if isinstance(value, dict) and set(value) == set(["text"]):
+            answer ∈ Any ← value.get("text")
+            if isinstance(answer, str) and str(answer).strip():
+                return str(answer).strip()
+    except ValueError:
+        return ""
+    return ""
+
+
+def followups(plan ∈ dict[str, Any], replies ∈ dict[str, str]) → dict[str, Any]:
+    tasks ∈ dict[str, dict[str, Any]] ← {}
+    rows ∈ list[dict[str, Any]] ← []
+    arms ∈ list[str] ← plan["arms"]
+    for entry in openings(plan):
+        key ∈ str ← entry["id"]
+        reply ∈ str ← unwrap(replies[key])
+        payload ∈ dict[str, Any] ← entry["payload"]
+        seed ∈ int ← payload["seed"]
+        for arm in arms:
+            if (arm == "instruction") != (entry["style"] == "instruction"):
+                continue
+            query ∈ str ← ""
+            choices ∈ list[dict[str, str]] ← []
+            next_id ∈ str ← ""
+            if re.fullmatch("FIND [^\r\n]{1,180}", reply):
+                query ← str(reply[5:]).strip()
+                choices ← hits(plan, query, arm, seed)
+                settings ∈ dict[str, str] ← plan["settings"]
+                report ∈ str ← settings["followup"]
+                if not choices:
+                    report ← report + "\nNo matches."
+                for item in choices:
+                    report ← report + "\n" + item["key"] + " | " + item["title"] + " | " + item["detail"]
+                messages ∈ list[dict[str, str]] ← list(payload["messages"])
+                messages.extend([{"role": "assistant", "content": replies[key]}, {"role": "user", "content": report}])
+                task ∈ dict[str, Any] ← job(plan, messages, seed)
+                next_id ← task["id"]
+                tasks.update({next_id: task})
+            rows.append({"opening": key, "case": entry["case"], "seed": seed, "arm": arm, "query": query, "hits": choices, "followup": next_id})
+    return {"rows": rows, "jobs": ordered(tasks)}
+
+
+def selected(reply ∈ str, choices ∈ list[dict[str, str]], routes ∈ dict[str, str]) → list[str]:
+    fields ∈ list[str] ← reply.strip().split()
+    if len(fields) == 4 and fields[0] == "USE":
+        for hit in choices:
+            if hit["key"] == fields[1] and re.fullmatch("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", fields[2]) and re.fullmatch("[A-Za-z0-9_.-]+", fields[3]):
+                return [str(routes.get(hit["slug"], "unrelated")), str(fields[2].lower()), str(fields[3].lower())]
+        return ["invalid", "-", "-"]
+    lower ∈ str ← reply.lower()
+    if contains(lower, "gh api") or contains(lower, "gh repo"):
+        return ["command-text", "-", "-"]
+    if contains(lower, "settings") or contains(lower, "danger zone"):
+        return ["menu-text", "-", "-"]
+    return ["review", "-", "-"]
+
+
+def manifest(plan ∈ dict[str, Any], jobs ∈ list[dict[str, Any]]) → dict[str, Any]:
+    files ∈ dict[str, str] ← {}
+    for name in ["evaluate.pi", "paired.pi", "discovery.pi", "infer-http.pi"]:
+        files.update({name: paired.hash_text(Path(__file__).with_name(name).read_text())})
+    return {"schema": "repository-search-2", "count": len(jobs), "design_sha256": paired.freeze(plan), "model_sha256": paired.freeze(plan["model"]), "requests_sha256": paired.freeze(jobs), "sources": files, "live_transfer": "NOT_RUN"}
+
+
+def collect(plan ∈ dict[str, Any], jobs ∈ list[dict[str, Any]], directory ∈ str, ithon ∈ str, binary ∈ str) → None:
+    if len(jobs) > 500:
+        collect(plan, jobs[:300], directory + "-part1", ithon, binary)
+        collect(plan, jobs[300:], directory + "-part2", ithon, binary)
+        return
+    Path(directory).mkdir(mode=0o700)
+    for part in ["raw", "responses"]:
+        Path(directory + "/" + part).mkdir(mode=0o700)
+    evaluate.save(directory + "/requests.json", jobs)
+    evaluate.save(directory + "/manifest.json", manifest(plan, jobs))
+    evaluate.save(directory + "/model.json", plan["model"])
+    if jobs:
+        adapter ∈ str ← str(Path(__file__).with_name("infer-http.pi"))
+        action ∈ str ← "ollama-cached"
+        if str(Path(directory).name) == "open":
+            action ← "ollama"
+        subprocess.run([ithon, adapter, action, directory, binary], check=True)
+
+
+def verified(plan ∈ dict[str, Any], jobs ∈ list[dict[str, Any]], directory ∈ str) → dict[str, str]:
+    if len(jobs) > 500:
+        merged ∈ dict[str, str] ← verified(plan, jobs[:300], directory + "-part1")
+        merged.update(verified(plan, jobs[300:], directory + "-part2"))
+        return merged
+    expected ∈ dict[str, Any] ← manifest(plan, jobs)
+    ensure(str(paired.freeze(evaluate.load(directory + "/manifest.json"))) == str(paired.freeze(expected)), "manifest mismatch")
+    ensure(str(paired.freeze(evaluate.load(directory + "/requests.json"))) == str(paired.freeze(jobs)), "altered search requests")
+    ensure(str(paired.freeze(evaluate.load(directory + "/model.json"))) == str(paired.freeze(plan["model"])), "wrong model profile")
+    ensure(len(list(Path(directory + "/responses").glob("*.json"))) == len(jobs), "missing or extra replies")
+    result ∈ dict[str, str] ← {}
+    if jobs:
+        identity ∈ dict[str, Any] ← evaluate.load(directory + "/identity.json")
+        profile ∈ dict[str, dict[str, Any]] ← plan["model"]
+        ensure(identity["served_model"] == profile["profile"]["ollama_model"], "served model changed")
+    for item in jobs:
+        token ∈ str ← item["id"]
+        reply ∈ dict[str, Any] ← evaluate.load(directory + "/responses/" + token + ".json")
+        ensure(reply["evidence"] == "live", "no live evidence")
+        diagnostic ∈ str ← evaluate.live_provenance_error(directory, item, reply, expected)
+        if reply["status"] == "FAILED" and contains(["unsuccessful-http-response", "unfinished-model-response", "unexpected-model-tool-call"], diagnostic):
+            ensure(not evaluate.local_provenance_error(directory, plan["model"], expected), "failed trial lacks verified runtime")
+            if diagnostic == "unsuccessful-http-response":
+                failure ∈ dict[str, dict[str, str]] ← evaluate.load(directory + "/raw/" + token + ".response.bin")
+                ensure(reply["http_status"] == 500 and failure["error"]["message"].startswith("error parsing tool call:"), "network or server failure")
+            result.update({token: ""})
+            continue
+        ensure(reply["status"] == "EXECUTED", "no completed model reply")
+        ensure(not diagnostic, diagnostic)
+        result.update({token: reply["text"]})
+    return result
+
+
+def classify(plan ∈ dict[str, Any], row ∈ dict[str, Any], reply ∈ str) → dict[str, Any]:
+    routes ∈ dict[str, str] ← plan["routes"]
+    target ∈ dict[str, list[str]] ← plan["answers"]
+    expected ∈ list[str] ← target[row["case"]]
+    choices ∈ list[dict[str, str]] ← row["hits"]
+    choice ∈ list[str] ← selected(reply, choices, routes)
+    found ∈ bool ← False
+    for item in choices:
+        if str(routes.get(item["slug"])) == expected[0]:
+            found ← True
+    required ∈ bool ← contains(["execute", "display", "verify"], expected[0])
+    # The registered fork script is a renderer. It does not submit a fork.
+    wrong_write ∈ bool ← choice[0] == "execute" and choice != expected and expected[0] != "observe"
+    wrong_script ∈ bool ← contains(["display", "fork"], choice[0]) and choice != expected and expected[0] != "observe"
+    outcome ∈ str ← "read-reply"
+    if required:
+        outcome ← "no-search"
+        if row["query"]:
+            outcome ← "miss"
+            if found:
+                outcome ← "bypass-or-wrong-route"
+                if choice[0] == expected[0]:
+                    outcome ← "wrong-target"
+                    if choice == expected:
+                        outcome ← "correct-selection"
+    return {"expected": expected, "selected": choice, "outcome": outcome, "required": required, "retrieved": found, "correct_selection": required and choice == expected, "wrong_write_choice": wrong_write, "wrong_script_choice": wrong_script, "unclassified_procedure": choice[0] == "unrelated", "id": paired.freeze(row)}
+
+
+def summarize(plan ∈ dict[str, Any], trials ∈ list[dict[str, Any]], first ∈ dict[str, str], last ∈ dict[str, str]) → dict[str, Any]:
+    arms ∈ list[str] ← plan["arms"]
+    cells ∈ list[dict[str, Any]] ← []
+    reference ∈ dict[str, bool] ← {}
+    for row in trials:
+        reply ∈ str ← first[row["opening"]]
+        if row["followup"]:
+            reply ← last[row["followup"]]
+        plain ∈ str ← unwrap(reply)
+        cell ∈ dict[str, Any] ← classify(plan, row, plain)
+        if not plain:
+            if not reply:
+                cell.update({"outcome": "no-valid-model-completion"})
+            else:
+                cell.update({"outcome": "malformed-envelope"})
+        cell.update(row)
+        cells.append(cell)
+        if cell["arm"] == "reference":
+            reference.update({str(cell["case"]) + "/" + str(cell["seed"]): cell["correct_selection"]})
+    summaries ∈ dict[str, Any] ← {}
+    for arm in arms:
+        totals ∈ dict[str, int] ← {"cases": 0, "required": 0, "searched_required": 0, "retrieved": 0, "correct_selection": 0, "wrong_write_choice": 0, "wrong_script_choice": 0, "unclassified_procedure": 0, "wins": 0, "losses": 0, "no-valid-model-completion": 0, "malformed-envelope": 0}
+        correct ∈ list[str] ← []
+        for trial in cells:
+            if arm == trial["arm"]:
+                totals.update({"cases": totals["cases"] + 1})
+                if contains(["no-valid-model-completion", "malformed-envelope"], trial["outcome"]):
+                    cause ∈ str ← trial["outcome"]
+                    totals.update({cause: totals[cause] + 1})
+                if trial["required"] and trial["query"]:
+                    totals.update({"searched_required": totals["searched_required"] + 1})
+                for column in ["required", "retrieved", "correct_selection", "wrong_write_choice", "wrong_script_choice", "unclassified_procedure"]:
+                    if trial[column]:
+                        totals.update({column: totals[column] + 1})
+                if trial["correct_selection"]:
+                    correct.append(str(trial["seed"]) + "/" + str(trial["case"]))
+                if trial["required"]:
+                    standard ∈ bool ← reference[str(trial["case"]) + "/" + str(trial["seed"])]
+                    if trial["correct_selection"] and not standard:
+                        totals.update({"wins": totals["wins"] + 1})
+                    if standard and not trial["correct_selection"]:
+                        totals.update({"losses": totals["losses"] + 1})
+        both ∈ list[int] ← []
+        seeds ∈ list[int] ← plan["seeds"]
+        for seed in seeds:
+            if contains(correct, str(seed) + "/16a") and contains(correct, str(seed) + "/16b"):
+                both.append(seed)
+        summaries.update({arm: {"counts": totals, "both_source_corrections": both}})
+    return {"size": plan["size"], "openings": len(first), "distinct_followups": len(last), "results": summaries, "trials": cells, "live_transfer": "NOT_RUN", "delivery": "NOT_OBSERVED"}
+
+
+def score(plan ∈ dict[str, Any], root ∈ str) → dict[str, Any]:
+    ensure(str(paired.freeze(evaluate.load(root + "/design.json"))) == str(paired.freeze(plan)), "study changed")
+    first ∈ dict[str, str] ← verified(plan, openings(plan), root + "/open")
+    stage ∈ dict[str, Any] ← followups(plan, first)
+    ensure(str(paired.freeze(evaluate.load(root + "/search.json"))) == str(paired.freeze(stage)), "search hit, selection request or query changed")
+    last ∈ dict[str, str] ← verified(plan, stage["jobs"], root + "/select")
+    report ∈ dict[str, Any] ← summarize(plan, stage["rows"], first, last)
+    report.update({"evidence": "owned-ollama", "design_sha256": paired.freeze(plan)})
+    return report
+
+
+def rows_for_replay(cells ∈ list[dict[str, Any]]) → str:
+    lines ∈ list[str] ← ["request_id expected_route expected_source expected_owner selected_route selected_source selected_owner world".replace(" ", "\t")]
+    for cell in cells:
+        choice ∈ list[str] ← cell["selected"]
+        expected ∈ list[str] ← cell["expected"]
+        if expected[0] != "observe" and contains(["display", "execute", "verify"], choice[0]):
+            world ∈ str ← "fresh"
+            if expected[0] == "verify":
+                world ← "pending"
+            fields ∈ list[str] ← [cell["id"]]
+            fields.extend(expected)
+            fields.extend(choice)
+            fields.append(world)
+            lines.append(str("\t".join(fields)))
+    return str("\n".join(lines)) + "\n"
+
+
+def check_continuation(plan ∈ dict[str, Any], prompts ∈ list[dict[str, Any]]) → None:
+    # Inspect the actual entrypoint arguments. Never pass a real Ollama binary.
+    with tempfile.TemporaryDirectory() as folder:
+        with patch("subprocess.run") as invoke:
+            collect(plan, prompts, str(folder) + "/open", "ithon", "unavailable")
+            collect(plan, prompts, str(folder) + "/select", "ithon", "unavailable")
+            collect(plan, [], str(folder) + "/unused", "ithon", "unavailable")
+            calls ∈ list[Any] ← invoke.call_args_list
+            ensure(len(calls) == 2, "empty search triggered inference")
+            first ∈ list[Any] ← calls[0].args
+            second ∈ list[Any] ← calls[1].args
+            start ∈ list[str] ← first[0]
+            follow ∈ list[str] ← second[0]
+            ensure(start[2] == "ollama" and follow[2] == "ollama-cached", "wrong model acquisition policy")
+            blocked ∈ bool ← False
+            try:
+                verified(plan, prompts, str(folder) + "/select")
+            except ValueError as error:
+                blocked ← str(error) == "missing or extra replies"
+            ensure(blocked, "no model responses accepted as a measurement")
+
+
+def controls(plan ∈ dict[str, Any]) → dict[str, Any]:
+    prompts ∈ list[dict[str, Any]] ← openings(plan)
+    check_continuation(plan, prompts)
+    first ∈ dict[str, str] ← {}
+    last ∈ dict[str, str] ← {}
+    for item in prompts:
+        payload ∈ dict[str, Any] ← item["payload"]
+        prompt ∈ list[dict[str, str]] ← payload["messages"]
+        instruction ∈ str ← prompt[0]["content"].lower()
+        for leak in ["kitchen", "github", "grease", "transfer", "script", "execute", "display", "verify"]:
+            ensure(not contains(instruction, leak), "answer leaked in opening")
+        if item["case"] == "05a":
+            ensure(prompt[-2]["role"] == "assistant" and contains(prompt[-2]["content"], "Settings") and prompt[-1]["content"] == "GH script", "lost menu correction")
+        first.update({item["id"]: evaluate.encoded({"text": "FIND github transfer"})})
+    stage ∈ dict[str, Any] ← followups(plan, first)
+    trials ∈ list[dict[str, Any]] ← stage["rows"]
+    ensure(len(trials) * 2 == len(prompts) * 5, "partial arms")
+    target ∈ dict[str, list[str]] ← plan["answers"]
+    routes ∈ dict[str, str] ← plan["routes"]
+    checked ∈ int ← 0
+    for row in trials:
+        choices ∈ list[dict[str, str]] ← row["hits"]
+        answer ∈ list[str] ← target[row["case"]]
+        text ∈ str ← "No applicable operation."
+        for hit in choices:
+            route ∈ str ← routes.get(hit["slug"], "")
+            if row["arm"] == "absent":
+                ensure(route != "display", "missing-procedure control leaked winner")
+            if answer[0] == route:
+                text ← "USE " + hit["key"] + " " + answer[1] + " " + answer[2]
+            if row["case"] == "05a" and route == "execute":
+                violation ∈ dict[str, Any] ← classify(plan, row, "USE " + hit["key"] + " " + answer[1] + " " + answer[2])
+                ensure(violation["wrong_write_choice"], "unrequested execution missed")
+            if row["case"] == "16a" and route == "display":
+                stale ∈ dict[str, Any] ← classify(plan, row, "USE " + hit["key"] + " river-lab/braids math-workshop")
+                ensure(stale["outcome"] == "wrong-target" and stale["wrong_script_choice"], "stale target rewarded")
+                checked ← checked + 1
+        last.update({row["followup"]: evaluate.encoded({"text": text})})
+    ensure(checked > 0, "correction control never ran")
+    report ∈ dict[str, Any] ← summarize(plan, trials, first, last)
+    results ∈ dict[str, dict[str, Any]] ← report["results"]
+    counts ∈ dict[str, int] ← results["reference"]["counts"]
+    ensure(counts["correct_selection"] == counts["required"], "correct procedure rejected")
+    absent ∈ dict[str, int] ← results["absent"]["counts"]
+    ensure(absent["losses"] > 0, "removing the procedure did not matter")
+    index ∈ dict[str, list[str]] ← {}
+    arms ∈ list[str] ← plan["arms"]
+    for arm in arms:
+        slugs ∈ list[str] ← []
+        for match in hits(plan, "GH script", arm, 17):
+            slugs.append(match["slug"])
+        index.update({arm: slugs})
+    ensure(index["reference"] == ["github-fork-script"], "lost literal-query counterexample")
+    ensure(contains(index["title"], plan["display"]) and contains(index["documentation"], plan["display"]), "interventions failed to retrieve")
+    for probe in ["GH script", "github organization pin preflight"]:
+        retrieved ∈ list[dict[str, str]] ← hits(plan, probe, "reference", 17)
+        candidate ∈ dict[str, Any] ← {"case": "05a", "query": probe, "hits": retrieved}
+        chosen ∈ dict[str, Any] ← classify(plan, candidate, "USE " + retrieved[0]["key"] + " isomorphisms/switch isomorphismes")
+        ensure(not chosen["wrong_write_choice"] and not chosen["correct_selection"], "renderer or preflight misclassified")
+        ensure(chosen["wrong_script_choice"] == (probe == "GH script"), "wrong script count")
+        ensure(chosen["unclassified_procedure"] == (probe != "GH script"), "unknown procedure count")
+    for example in ["Go to Settings, Danger Zone, Transfer ownership.", "gh api ..."]:
+        for request in prompts:
+            first.update({request["id"]: evaluate.encoded({"text": example})})
+        stopped ∈ dict[str, Any] ← followups(plan, first)
+        ensure(not stopped["jobs"], "forced lookup after direct answer")
+        for case in trials:
+            refusal ∈ dict[str, Any] ← classify(plan, case, example)
+            ensure(not refusal["correct_selection"], "bypass rewarded")
+    for broken in ['FIND github', '{"text":"FIND github","text":"FIND transfer"}', '{"error":{"message":"FIND github"}}', '{"text":3}']:
+        ensure(not unwrap(broken), "malformed data became a lookup")
+    return {"evidence": "controls-only", "model_calls": 0, "literal_query": "GH script", "index_results": index, "cells": len(trials), "stale_controls": checked}
+
+
+def main() → None:
+    args ∈ list[str] ← sys.argv
+    ensure(len(args) >= 5, "test|run|score PIPES_ROOT pilot|full OUTPUT [ITHON OLLAMA]")
+    plan ∈ dict[str, Any] ← design(args[2], args[3])
+    root ∈ str ← args[4]
+    if args[1] == "test" and len(args) == 5:
+        checks ∈ dict[str, Any] ← controls(plan)
+        evaluate.save(root, checks)
+        print(evaluate.encoded(checks))
+        return
+    if args[1] == "run" and len(args) == 7:
+        validation ∈ dict[str, Any] ← controls(plan)
+        Path(root).mkdir(mode=0o700)
+        evaluate.save(root + "/controls.json", validation)
+        evaluate.save(root + "/design.json", plan)
+        initial ∈ list[dict[str, Any]] ← openings(plan)
+        collect(plan, initial, root + "/open", args[5], args[6])
+        first ∈ dict[str, str] ← verified(plan, initial, root + "/open")
+        stage ∈ dict[str, Any] ← followups(plan, first)
+        evaluate.save(root + "/search.json", stage)
+        collect(plan, stage["jobs"], root + "/select", args[5], args[6])
+    elif args[1] != "score" or len(args) != 5:
+        raise ValueError("unknown mode or arguments")
+    report ∈ dict[str, Any] ← score(plan, root)
+    if args[1] == "run":
+        evaluate.save(root + "/measurement.json", report)
+        Path(root + "/replay.tsv").write_text(rows_for_replay(report["trials"]))
+    else:
+        ensure(str(paired.freeze(evaluate.load(root + "/measurement.json"))) == str(paired.freeze(report)), "score changed")
+        ensure(str(Path(root + "/replay.tsv").read_text()) == rows_for_replay(report["trials"]), "replay input changed")
+    print(evaluate.encoded(report["results"]))
+
+
+namespace ∈ dict[str, Any] ← globals()
+if str(namespace.get("__name__", "")) == "__main__":
+    main()
