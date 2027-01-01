@@ -1,0 +1,71 @@
+"""Exercise the decoded curve test against one archived episode and damaged copies."""
+from builtins import AssertionError, list
+from pathlib import Path
+import hashlib
+import subprocess
+import sys
+
+args ∈ list[str] ← sys.argv
+if len(args) != 4 and len(args) != 5:
+    sys.exit("usage: test-mellin.pi ITHON EPISODE_DIR NEW_OUTPUT [AICI_VIDEO]")
+ithon ∈ str ← args[1]
+episode ∈ Path ← Path(args[2])
+target ∈ Path ← Path(args[3])
+verifier ∈ str ← str(Path(__file__).resolve().parent.joinpath("mellin.pi"))
+target.mkdir(parents=True, exist_ok=False)
+filename ∈ str ← "theta-mellin-scaling-preview.mp4"
+original ∈ Path ← episode.joinpath(filename)
+contract ∈ str ← str(episode.joinpath("video.contract.tsv"))
+results ∈ Path ← target.joinpath("results.tsv")
+results.write_text("case\tsha256\tvideo_contract\texpected\tobserved\n")
+
+def examine(name ∈ str, movie ∈ Path, expected ∈ str, compare ∈ bool) → None:
+    outcome ∈ str ← "NOT_RUN"
+    if len(args) == 5 and compare:
+        previous ∈ object ← subprocess.run([args[4], "verify", contract, str(movie.parent)], capture_output=True)
+        output ∈ bytes ← previous.stdout
+        errors ∈ bytes ← previous.stderr
+        target.joinpath(name + ".baseline").write_bytes(output + errors)
+        status ∈ int ← previous.returncode
+        if status != 0:
+            raise AssertionError(name + " changed the baseline verdict")
+        outcome ← "PASS"
+    run ∈ object ← subprocess.run([ithon, verifier, str(movie)], capture_output=True)
+    target.joinpath(name + ".tsv").write_bytes(run.stdout)
+    target.joinpath(name + ".stderr").write_bytes(run.stderr)
+    code ∈ int ← run.returncode
+    error ∈ str ← run.stderr.decode()
+    observed ∈ str ← "PASS"
+    if code != 0:
+        lines ∈ list[str] ← error.strip().splitlines()
+        observed ← str(lines[-1].removeprefix("ValueError: "))
+    digest ∈ str ← hashlib.sha256(movie.read_bytes()).hexdigest()
+    row ∈ str ← name + "\t" + digest + "\t" + outcome + "\t" + expected + "\t" + observed
+    results.write_text(str(results.read_text()) + row + "\n")
+    print(row)
+    if observed != expected:
+        raise AssertionError(name + " " + error)
+
+def damage(name ∈ str, effect ∈ str, expected ∈ str, compare ∈ bool) → None:
+    folder ∈ Path ← target.joinpath(name)
+    folder.mkdir()
+    movie ∈ Path ← folder.joinpath(filename)
+    command ∈ list[str] ← ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(original), "-filter_complex", effect, "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast", "-qp", "0", "-pix_fmt", "yuv420p", "-an", str(movie)]
+    process ∈ object ← subprocess.run(command, check=True)
+    examine(name, movie, expected, compare)
+
+examine("original", original, "PASS", True)
+damage("reencode", "null", "PASS", True)
+# Preserve the labels and width bracket. Replace the graph with the same
+# episode's n≈2 plot, during the n=3 hold. The one-frame overlay
+# repeats its last frame for the rest of the episode.
+freeze ∈ str ← "split=2[base][copy];[copy]trim=start_frame=43:end_frame=44,setpts=PTS-STARTPTS,crop=298:374:58:186[wrong];[base][wrong]overlay=58:186:enable="
+damage("wrong-scale", freeze + "'gte(n,68)'", "MELLIN-SCALE", True)
+damage("interrupted-hold", freeze + "'eq(n,88)'", "MELLIN-SCALE", True)
+damage("no-bracket", "drawbox=54:640:400:16:color=black:t=fill", "MELLIN-WIDTH", False)
+damage("no-reference", "drawbox=110:300:260:218:color=black:t=fill:enable='gte(n,70)'", "MELLIN-REFERENCE", False)
+damage("no-fill", "drawbox=62:406:95:24:color=black:t=fill", "MELLIN-FILL", False)
+damage("clipped-top", "drawbox=53:185:35:14:color=black:t=fill", "MELLIN-HEIGHT", False)
+damage("gap", "drawbox=123:365:50:21:color=black:t=fill", "MELLIN-CURVE", False)
+damage("jump", "split=2[base][copy];[copy]trim=start_frame=15:end_frame=16,setpts=PTS-STARTPTS,crop=438:482:54:180[still];[base][still]overlay=54:180:enable='between(n,24,35)'", "MELLIN-PROGRESSION", False)
+damage("wrong-size", "scale=270:480", "MELLIN-PROFILE", False)

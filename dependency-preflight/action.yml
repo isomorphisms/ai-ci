@@ -1,0 +1,34 @@
+name: Verify a pinned download before dependent work
+description: Fetch the named archive and verify the owner record and payload required by this route
+inputs:
+  contract:
+    description: Path to the consumer's reviewed two-column dependency TSV
+    required: true
+outputs:
+  archive:
+    description: Verified archive in runner temporary storage
+    value: ${{ steps.verify.outputs.archive }}
+  payload:
+    description: Verified regular member in runner temporary storage
+    value: ${{ steps.verify.outputs.payload }}
+  receipt:
+    description: Exact pins verified by this invocation
+    value: ${{ steps.verify.outputs.receipt }}
+runs:
+  using: composite
+  steps:
+    - name: Check out the checked Ithon frontend
+      uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      with:
+        repository: dilapidated-shed/ithon
+        ref: d6e83969f82512e920fb17b44326cb54f31d015c
+        path: .dependency-preflight-ithon
+        persist-credentials: false
+    - name: Fetch and stage this dependency
+      id: verify
+      shell: sh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CONTRACT: ${{ inputs.contract }}
+        PYTHONDONTWRITEBYTECODE: '1'
+      run: '"$GITHUB_WORKSPACE/.dependency-preflight-ithon/ithon" "$GITHUB_ACTION_PATH/preflight.pi" "$CONTRACT"'

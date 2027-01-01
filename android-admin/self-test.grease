@@ -87,8 +87,7 @@ printf '%s\n' \
   'event=6 host_pid=42 document_epoch=1 host_generation=1 activity_generation=1 renderer_generation=2 code=0 elapsed_ms=1600' > "$evidence/numeric.log"
 "$grease" "$controls/verify-diagnostics.grease" "$evidence/numeric.log" yes > "$evidence/diagnostic-positive.txt"
 printf 'control\texpected_diagnostic\toutcome\n' > "$evidence/diagnostic-controls.tsv"
-for mutation in secret unknown missing duplicate stale no-positive unknown-epoch unknown-elapsed metric-epoch marker-unknown marker-secret \
-  probe-missing probe-unfinished probe-duplicate probe-host probe-checkpoint probe-attributed probe-measurement probe-count probe-order probe-generation initial-commit fresh-finish {
+for mutation in secret unknown missing duplicate stale no-positive unknown-epoch unknown-elapsed metric-epoch marker-unknown marker-secret probe-missing probe-unfinished probe-duplicate probe-host probe-checkpoint probe-attributed probe-measurement probe-count probe-order probe-generation initial-commit fresh-finish {
   var expected = 'FAIL nonnumeric unknown missing or stale native diagnostics'
   if (mutation === 'secret') {
     sed 's/dns_ms=10001/dns_ms=IB_SYNTHETIC_ONLY_MUTATION/' "$evidence/numeric.log" > "$evidence/mutant.log"

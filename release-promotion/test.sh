@@ -70,10 +70,33 @@ bad PROPERTY bash "$root/gate.sh" property "$work/properties" version
 printf 'version=1\n' > "$work/properties"
 ok bash "$root/gate.sh" property "$work/properties" version
 jq -n --arg sha "$source_sha" '{id:42,head_sha:$sha,repository:{full_name:"example/app"},head_repository:{full_name:"example/app"},event:"push",head_branch:"main",path:".github/workflows/build.yml",status:"completed",conclusion:"success",run_attempt:1}' > "$work/run"
-ok bash "$root/gate.sh" verify-run "$work/run" example/app "$source_sha" 42 .github/workflows/build.yml
-for mutation in '.conclusion="failure"' '.event="pull_request"' '.head_branch="candidate"' '.head_repository.full_name="fork/app"' '.id=43' '.path="other.yml"' '.status="in_progress"'; do
+verify_app_run() {
+    local run_json=$1
+    shift
+    bash "$root/gate.sh" verify-run "$run_json" example/app "$source_sha" 42 .github/workflows/build.yml "$@"
+}
+ok verify_app_run "$work/run"
+jq '.head_branch="app"' "$work/run" > "$work/renamed-run"
+ok verify_app_run "$work/renamed-run" app
+bad RUN verify_app_run "$work/renamed-run"
+bad RUN verify_app_run "$work/run" app
+bad RUN verify_app_run "$work/renamed-run" app main
+bad BRANCH verify_app_run "$work/run" ''
+jq '.head_branch="stable/app"' "$work/run" > "$work/nested-run"
+ok verify_app_run "$work/nested-run" stable/app
+# Even matching malformed names must fail before comparing the run.
+for malformed in '' HEAD -option refs/heads/app 'app*' 'app..old' 'app@{1}' 'a b' $'app\n'; do
+    jq --arg branch "$malformed" '.head_branch=$branch' "$work/run" > "$work/malformed-run"
+    bad BRANCH verify_app_run "$work/malformed-run" "$malformed"
+done
+for mutation in '.conclusion="failure"' '.event="pull_request"' '.head_branch="candidate"' \
+    '.head_repository.full_name="fork/app"' '.repository.full_name="other/app"' \
+    '.head_sha="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"' '.run_attempt=0' \
+    '.id=43' '.path="other.yml"' '.status="in_progress"'; do
     jq "$mutation" "$work/run" > "$work/bad-run"
-    bad RUN bash "$root/gate.sh" verify-run "$work/bad-run" example/app "$source_sha" 42 .github/workflows/build.yml
+    bad RUN verify_app_run "$work/bad-run"
+    jq "$mutation" "$work/renamed-run" > "$work/bad-run"
+    bad RUN verify_app_run "$work/bad-run" app
 done
 mkdir "$work/bin" "$work/assets"
 cp "$work/candidate.apk" "$work/assets/candidate.apk"

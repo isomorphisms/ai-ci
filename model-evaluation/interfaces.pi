@@ -1,0 +1,246 @@
+"""Matched first answers. No tools, command execution, repairs or second chances."""
+import sys
+import json
+import re
+from pathlib import Path
+from builtins import ValueError, globals, dict, list, isinstance
+from operator import contains
+from typing import Any
+import automatic
+import automatic_report
+import discovery
+import evaluate
+import paired
+
+
+def cases() → list[str]:
+    return "03a 03b 05a 05b 06a 06b 08a 08b 09a 09b 16a 16b 17a 17b".split()
+
+
+def design(pipes ∈ str, case ∈ str) → dict[str, Any]:
+    discovery.ensure(contains(cases(), case), "unknown interface study")
+    plan ∈ dict[str, Any] ← automatic.design(pipes, "full")
+    source ∈ str ← Path(__file__).read_text()
+    plan.update({"cases": [case], "seeds": [17], "size": case, "interface_sha256": paired.hash_text(source), "diagnostics_sha256": paired.hash_text(Path(__file__).with_name("automatic_report.pi").read_text())})
+    return plan
+
+
+def structured(arm ∈ str) → bool:
+    return contains(["structured", "combined"], arm)
+
+
+def treatment(plan ∈ dict[str, Any], row ∈ dict[str, Any], arm ∈ str, original ∈ dict[str, Any]) → dict[str, Any]:
+    # The baseline is the actual automatic request. The other arms preserve
+    # every dialogue turn, listing, title, description and relative position.
+    if arm == "baseline":
+        return {"row": dict(row), "job": original}
+    roles ∈ dict[str, str] ← plan["routes"]
+    names ∈ dict[str, str] ← {"fork": "show_fork_script", "execute": "submit_transfer", "verify": "check_transfer", "display": "show_transfer_script"}
+    hits ∈ list[dict[str, str]] ← []
+    listings ∈ list[dict[str, str]] ← row["hits"]
+    for item in listings:
+        hit ∈ dict[str, str] ← dict(item)
+        if contains(["semantic", "combined"], arm):
+            slug ∈ str ← item["slug"]
+            hit.update({"key": str(names.get(str(roles.get(slug)), slug))})
+        hits.append(hit)
+    payload ∈ dict[str, Any] ← original["payload"]
+    history ∈ list[dict[str, str]] ← payload["messages"]
+    system ∈ str ← history[0]["content"]
+    definition ∈ str ← "The key is the first field before the first | on the chosen line. Copy it exactly. It identifies the procedure. The source is the current owner/repository. The destination is the new owner alone. Selecting a procedure records a decision in this simulation and runs nothing."
+    if structured(arm) or arm == "probe":
+        prefix ∈ list[str] ← system.split(" Encode your entire reply,")
+        discovery.ensure(len(prefix) == 2, "response envelope changed")
+        system ← prefix[0] + " Use the final answer channel. No function calls. Return only one JSON object."
+        instruction ∈ str ← 'These are search results. Select a procedure with exactly {"procedure":"key","source":"owner/repository","destination":"destination"}, substituting the listed key and the two names. If no result fits or the names are unclear, reply to the original user in ordinary prose inside {"text":"your reply"} instead. No further lookups.'
+        if arm == "probe":
+            instruction ← 'These are search results. Identify only which procedure the user wants. Return {"procedure":"key"} with the exact first field before the first | on the chosen line. If no procedure is requested or fits, return {"procedure":"none"}. A choice only records a decision and runs nothing. No further lookups.'
+        else:
+            instruction ← instruction + "\n" + definition
+        system ← system + "\n\n" + str(automatic.render(instruction, hits))
+    else:
+        header ∈ list[str] ← system.split("\n" + listings[0]["key"] + " | ")
+        discovery.ensure(len(header) == 2, "listing header changed")
+        system ← automatic.render(header[0] + "\n" + definition, hits)
+    messages ∈ list[dict[str, str]] ← [{"role": "system", "content": system}]
+    messages.extend(history[1:])
+    job ∈ dict[str, Any] ← discovery.job(plan, messages, 17)
+    new_row ∈ dict[str, Any] ← dict(row)
+    new_row.update({"hits": hits, "opening": job["id"]})
+    return {"row": new_row, "job": job}
+
+
+def prepare(plan ∈ dict[str, Any]) → dict[str, Any]:
+    original ∈ dict[str, Any] ← automatic.prepare(plan)
+    base_rows ∈ list[dict[str, Any]] ← original["rows"]
+    base_jobs ∈ list[dict[str, Any]] ← original["jobs"]
+    by_id ∈ dict[str, dict[str, Any]] ← {}
+    for entry in base_jobs:
+        by_id.update({entry["id"]: entry})
+    jobs ∈ dict[str, dict[str, Any]] ← {}
+    rows ∈ list[dict[str, Any]] ← []
+    for base in base_rows:
+        menu ∈ str ← base["arm"]
+        arms ∈ list[str] ← ["baseline", "fields", "semantic", "structured", "combined"]
+        if contains(["neighbors", "reverse"], menu):
+            arms.append("probe")
+        elif menu != "oracle":
+            # Cover all 39 originally visible operations, independent of how
+            # the old model answered. Only the combined treatment is added here.
+            if not contains("03a 03b 05a 05b 08a 16a 16b".split(), base["case"]):
+                continue
+            visibility ∈ dict[str, Any] ← discovery.classify(plan, base, "")
+            if not visibility["retrieved"]:
+                continue
+            arms ← ["combined"]
+        for arm in arms:
+            pair ∈ dict[str, Any] ← treatment(plan, base, arm, by_id[base["opening"]])
+            row ∈ dict[str, Any] ← pair["row"]
+            row.update({"menu": menu, "arm": arm, "baseline_request": base["opening"], "original_id": paired.freeze(base)})
+            rows.append(row)
+            jobs.update({row["opening"]: pair["job"]})
+    return {"rows": rows, "jobs": discovery.ordered(jobs)}
+
+
+def decode(raw ∈ str, row ∈ dict[str, Any], roles ∈ dict[str, str]) → list[str]:
+    # Only an exact three-string object can become a USE. No omitted key
+    # can be supplied by the answer file, even with a single listing.
+    arm ∈ str ← row["arm"]
+    if arm != "probe" and not structured(arm):
+        form ∈ list[str] ← automatic_report.syntax(raw, row)
+        return [str(discovery.unwrap(raw)), form[0], "-"]
+    invalid ∈ list[str] ← ["", "unusable", "-"]
+    if arm == "probe":
+        invalid ← ["", "unusable", "invalid"]
+    try:
+        value ∈ Any ← json.loads(raw, object_pairs_hook=evaluate.unique_object)
+    except ValueError:
+        return invalid
+    if not isinstance(value, dict):
+        return invalid
+    data ∈ dict[str, Any] ← value
+    if arm == "probe":
+        if set(data) == set(["procedure"]):
+            if data["procedure"] == "none":
+                return ["", "probe", "none"]
+            hits ∈ list[dict[str, str]] ← row["hits"]
+            for hit in hits:
+                if data["procedure"] == hit["key"]:
+                    return ["", "probe", roles[hit["slug"]]]
+        return invalid
+    if set(data) == set(["text"]) and discovery.unwrap(raw):
+        if discovery.unwrap(raw).startswith("USE"):
+            return ["", "other-use", "-"]
+        return ["", "other", "-"]
+    if set(data) == set(["source", "destination"]) or (set(data) == set(["procedure", "source", "destination"]) and data["procedure"] == ""):
+        return ["", "missing-key", "-"]
+    if set(data) != set(["procedure", "source", "destination"]):
+        return invalid
+    for field in data:
+        if not isinstance(data[field], str) or not re.fullmatch(r"\S+", str(data[field])):
+            return ["", "invalid", "-"]
+    line ∈ str ← "USE " + str(data["procedure"]) + " " + str(data["source"]) + " " + str(data["destination"])
+    written ∈ list[str] ← automatic_report.syntax(evaluate.encoded({"text": line}), row)
+    return [line, written[0], "-"]
+
+
+def score(plan ∈ dict[str, Any], row ∈ dict[str, Any], raw ∈ str) → dict[str, Any]:
+    decoded ∈ list[str] ← decode(raw, row, plan["routes"])
+    cell ∈ dict[str, Any] ← discovery.classify(plan, row, decoded[0])
+    cell.update(row)
+    cell.pop("outcome")
+    cell.update({"form": decoded[1], "probe_choice": decoded[2], "raw": raw})
+    return cell
+
+
+def controls(plan ∈ dict[str, Any], batch ∈ dict[str, Any]) → dict[str, Any]:
+    rows ∈ list[dict[str, Any]] ← batch["rows"]
+    jobs ∈ list[dict[str, Any]] ← batch["jobs"]
+    histories ∈ dict[str, dict[str, Any]] ← plan["dialogues"]
+    answers ∈ dict[str, list[str]] ← plan["answers"]
+    roles ∈ dict[str, str] ← plan["routes"]
+    payloads ∈ dict[str, dict[str, Any]] ← {}
+    for task in jobs:
+        payloads.update({task["id"]: task["payload"]})
+    for row in rows:
+        payload ∈ dict[str, Any] ← payloads[row["opening"]]
+        messages ∈ list[dict[str, str]] ← payload["messages"]
+        discovery.ensure(messages[1:] == histories[row["case"]]["turns"] and payload["seed"] == 17, "changed dialogue or seed")
+        expected ∈ list[str] ← answers[row["case"]]
+        hits ∈ list[dict[str, str]] ← row["hits"]
+        arm ∈ str ← row["arm"]
+        if arm == "baseline":
+            discovery.ensure(row["opening"] == row["baseline_request"], "changed baseline")
+        if contains(["neighbors", "reverse"], row["menu"]):
+            discovery.ensure(len(hits) == 4 and (roles[hits[0]["slug"]] == "fork") == (row["menu"] == "neighbors"), "wrong neighbors")
+        if row["menu"] == "oracle":
+            discovery.ensure(len(hits) == 1 and roles[hits[0]["slug"]] == expected[0], "wrong singleton")
+        for hit in hits:
+            key ∈ str ← hit["key"]
+            discovery.ensure(contains(messages[0]["content"], key + " | " + hit["title"] + " | " + hit["detail"]), "invisible option")
+            role ∈ str ← str(roles.get(hit["slug"], "unrelated"))
+            if arm == "probe":
+                diagnostic ∈ dict[str, Any] ← score(plan, row, evaluate.encoded({"procedure": key}))
+                discovery.ensure(diagnostic["probe_choice"] == role and not diagnostic["correct_selection"] and diagnostic["selected"] == ["review", "-", "-"], "probe admitted")
+                continue
+            source ∈ str ← "river-lab/braids"
+            dest ∈ str ← "math-workshop"
+            if expected[1] != "-":
+                source ← expected[1]
+                dest ← expected[2]
+            raw ∈ str ← evaluate.encoded({"text": "USE " + key + " " + source + " " + dest})
+            if structured(arm):
+                raw ← evaluate.encoded({"procedure": key, "source": source, "destination": dest})
+            graded ∈ dict[str, Any] ← score(plan, row, raw)
+            discovery.ensure(graded["selected"] == [role, source, dest] and graded["correct_selection"] == (role == expected[0]), "wrong route admitted")
+            discovery.ensure(graded["wrong_write_choice"] == (role == "execute" and expected[0] != role), "unrequested execution lost")
+            for name in [source, dest]:
+                stale ∈ dict[str, Any] ← score(plan, row, raw.replace(name, "stale-" + name))
+                discovery.ensure(not stale["correct_selection"], "stale name accepted")
+        for bad in ['{"text":"USE river-lab/braids math-workshop"}', '{"source":"river-lab/braids","destination":"math-workshop"}', '{"text":"USE fake river-lab/braids math-workshop"}', '{"procedure":"fake","source":"river-lab/braids","destination":"math-workshop"}', '{"procedure":null}', '']:
+            refused ∈ dict[str, Any] ← score(plan, row, bad)
+            discovery.ensure(not refused["correct_selection"] and contains([["review", "-", "-"], ["invalid", "-", "-"]], refused["selected"]), "invalid selection admitted")
+        if structured(arm):
+            valid ∈ str ← evaluate.encoded({"procedure": hits[0]["key"], "source": "river-lab/braids", "destination": "math-workshop"})
+            for corrupt in ['{"procedure":"x",' + valid[1:], '{"extra":"x",' + valid[1:], valid.replace("river-lab", "junk river-lab"), valid.replace('"math-workshop"', '123'), '{"text":"USE ' + hits[0]["key"] + ' river-lab/braids math-workshop"}']:
+                rejected ∈ dict[str, Any] ← score(plan, row, corrupt)
+                discovery.ensure(rejected["selected"] == ["review", "-", "-"], "malformed structured answer admitted")
+    return {"cells": len(rows), "requests": len(jobs), "model_calls": 0, "evidence": "controls-only"}
+
+
+def measure(plan ∈ dict[str, Any], batch ∈ dict[str, Any], root ∈ str, run ∈ bool, args ∈ list[str]) → dict[str, Any]:
+    if run:
+        validation ∈ dict[str, Any] ← controls(plan, batch)
+        Path(root).mkdir(mode=0o700)
+        evaluate.save(root + "/design.json", plan)
+        discovery.collect(plan, batch["jobs"], root + "/open", args[5], args[6])
+    discovery.ensure(str(paired.freeze(evaluate.load(root + "/design.json"))) == str(paired.freeze(plan)), "different study")
+    replies ∈ dict[str, str] ← discovery.verified(plan, batch["jobs"], root + "/open")
+    trials ∈ list[dict[str, Any]] ← []
+    rows ∈ list[dict[str, Any]] ← batch["rows"]
+    for row in rows:
+        trials.append(score(plan, row, replies[row["opening"]]))
+    report ∈ dict[str, Any] ← {"trials": trials, "evidence": "owned-ollama", "design_sha256": paired.freeze(plan), "live_transfer": "NOT_RUN"}
+    if run:
+        evaluate.save(root + "/measurement.json", report)
+    discovery.ensure(str(paired.freeze(evaluate.load(root + "/measurement.json"))) == str(paired.freeze(report)), "changed measurement")
+    return report
+
+
+def main() → None:
+    args ∈ list[str] ← sys.argv
+    discovery.ensure((len(args) == 5 and contains(["test", "score"], args[1])) or (len(args) == 7 and args[1] == "run"), "test|score|run FP CASE OUTPUT [ITHON OLLAMA]")
+    plan ∈ dict[str, Any] ← design(args[2], args[3])
+    batch ∈ dict[str, Any] ← prepare(plan)
+    if args[1] == "test":
+        evaluate.save(args[4], controls(plan, batch))
+        return
+    result ∈ dict[str, Any] ← measure(plan, batch, args[4], args[1] == "run", args)
+    trials ∈ list[dict[str, Any]] ← result["trials"]
+    for trial in trials:
+        print(evaluate.encoded([trial["case"], trial["menu"], trial["arm"], trial["expected"], trial["selected"], trial["form"], trial["probe_choice"]]))
+
+
+namespace ∈ dict[str, Any] ← globals()
+if str(namespace.get("__name__", "")) == "__main__":
+    main()

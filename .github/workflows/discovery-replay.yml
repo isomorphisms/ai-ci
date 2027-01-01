@@ -1,0 +1,69 @@
+name: Offline transfer decision replay
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/discovery-replay.yml'
+      - 'model-evaluation/**'
+      - 'tests/fixtures/transfer-handoff/**'
+      - 'transfer-handoff/verify.grease'
+      - 'grease-fixtures/**'
+  push:
+    branches: [ai-ci]
+    paths:
+      - '.github/workflows/discovery-replay.yml'
+      - 'model-evaluation/**'
+      - 'tests/fixtures/transfer-handoff/**'
+      - 'transfer-handoff/verify.grease'
+      - 'grease-fixtures/**'
+permissions:
+  contents: read
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Confirm the selected checkout provides the replay and fixture
+        run: |
+          test -s model-evaluation/replay.pi
+          test -s model-evaluation/paired_observations.pi
+          test -s model-evaluation/evaluate.pi
+          test -s tests/fixtures/transfer-handoff/gh
+          test -s transfer-handoff/verify.grease
+          test -s grease-fixtures/action.yml
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/kitchen
+          ref: fb00be81e47093076c0015c77910be82ed9bbcad
+          path: _kitchen
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/flexible-pipes
+          ref: 8b118202422ed449aecda718ea335dac50c36396
+          path: _pipes
+          persist-credentials: false
+      - id: grease
+        uses: ./grease-fixtures
+      - name: Replay Kitchen on isolated repositories without model calls
+        env:
+          GREASE_BINARY: ${{ steps.grease.outputs.executable }}
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/replay-ithon.jsonl
+        run: .grease-fixture-src/ithon/ithon model-evaluation/replay.pi test "$GREASE_BINARY" _kitchen _pipes "$RUNNER_TEMP/replay"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: offline-transfer-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/replay/**/*.json
+            ${{ runner.temp }}/replay/*/*.status
+            ${{ runner.temp }}/replay/*/*.stderr
+            ${{ runner.temp }}/replay/*/posts
+            ${{ runner.temp }}/replay/*/effects
+            ${{ runner.temp }}/replay/*/reads
+            ${{ runner.temp }}/replay-ithon.jsonl
+            ${{ steps.grease.outputs.receipt }}
+          if-no-files-found: error

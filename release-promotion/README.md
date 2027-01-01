@@ -5,8 +5,13 @@ observations, required physical checks and workflow wiring. No compiler or app
 runtime is substituted by these shell/JSON checks.
 
 - `property FILE KEY`: read one nonempty property as data, never source it.
-- `verify-run JSON REPOSITORY SOURCE RUN_ID WORKFLOW_PATH`: require a successful
-  completed main-branch push run from the same repository and exact source.
+- `verify-run JSON REPOSITORY SOURCE RUN_ID WORKFLOW_PATH [DEFAULT_BRANCH]`
+  requires a successful completed push on the exact branch, repository,
+  workflow and source commit. Pass the short branch name from the trusted
+  workflow's `github.event.repository.default_branch` through a quoted
+  environment variable. Never derive the expected branch from the run being
+  checked or a dispatch input. Omitting this argument retains the original
+  `main` check. An explicitly empty name fails.
 - `physical CONTEXT RECEIPT CANDIDATE_APK UNSIGNED_APK`: hash the actual bytes,
   require an exact binding, physical device, named observer, report reference,
   plausible timestamp and every declared check with a nonempty observation.
