@@ -1,0 +1,119 @@
+#!/usr/bin/env grease
+set -eu -o pipefail
+
+if (len(ARGV) !== 4) {
+    echo 'usage: receipts.grease CURRENT_NDK_REPO LEGACY_NDK_REPO ARMV7_LIBRARY TEST_KEY' >&2
+    exit 2
+}
+var current = ARGV[0]
+var legacy = ARGV[1]
+var library = ARGV[2]
+var key = ARGV[3]
+var here = $(dirname "$0")
+var policy = $(realpath "$here/../..")
+var work = $(mktemp -d)
+trap --add EXIT { rm -rf -- "$work" }
+
+# Exercise the public test registration. Never install, upload or deliver these APKs.
+sed 's/org.isomorphisms.androidndk.fixture/org.isomorphisms.wegert/' \
+    "$current/apk/tests/fixtures/AndroidManifest.xml" > "$work/AndroidManifest.xml"
+cp -- "$library" "$work/libfixture.so"
+proc package(root, name, version) {
+    env ANDROID_PACKAGE_ID=org.isomorphisms.wegert ANDROID_EXPECTED_LABEL='android-NDK fixture' \
+        ANDROID_VERSION_CODE="$version" ANDROID_VERSION_NAME=1-test \
+        ANDROID_MIN_SDK=26 ANDROID_TARGET_SDK=34 ANDROID_REQUIRE_NO_DEX=1 \
+        ANDROID_KEYSTORE="$key" ANDROID_KEYSTORE_TYPE=PKCS12 ANDROID_KEY_ALIAS=wegert-debug \
+        ANDROID_STORE_PASSWORD=wegert-debug ANDROID_KEY_PASSWORD=wegert-debug \
+        ANDROID_EXPECTED_CERT_SHA256=de9b1d47c5a65e6d46a204b79dd9ee566b9d3c9832ba81ebc4213d3392e92ff9 \
+        bash "$root/apk/build-nativeactivity-apk.sh" "$work/AndroidManifest.xml" \
+        "$work/libfixture.so" armeabi-v7a "$work/$name.apk"
+}
+package "$legacy" old 1
+package "$current" new 2
+var receipt = "$work/new.receipt.tsv"
+
+proc gate(root, name, candidate, output, prior) {
+    env AICI_PACKAGER_ROOT="$root" AICI_ROOT="$policy/tests/fixtures/build-toolchain-good" \
+        AICI_APK="$work/$name.apk" AICI_PACKAGER_RECEIPT="$candidate" \
+        AICI_EXPECTED_ABI=armeabi-v7a AICI_SIGNING_LANE=test \
+        AICI_RECEIPT_OUTPUT="$work/$output.tsv" AICI_PRIOR_RECEIPT="$prior" \
+        bash "$policy/android-producer/check.sh"
+}
+proc value(file, key) {
+    awk -F '\t' -v k="$key" '$1==k {print $2; n++} END {if(n!=1) exit 1}' "$file"
+}
+proc accept(root, name, prior, update) {
+    var candidate = "$work/$name.receipt.tsv"
+    gate "$root" "$name" "$candidate" "$name" "$prior"
+    var output = "$work/$name.tsv"
+    test "$(value "$output" schema)" = aici-android-producer-v1
+    test "$(value "$output" result)" = PASS
+    test "$(value "$output" packager_commit)" = "$(git -C "$root" rev-parse HEAD)"
+    test "$(value "$output" apk_sha256)" = "$(sha256sum "$work/$name.apk" | cut -d ' ' -f1)"
+    test "$(value "$output" update_identity_result)" = "$update"
+    printf 'ACCEPTED\t%s\t%s\n' "$name" "$(value "$candidate" schema)"
+}
+accept "$legacy" old '' NOT_VERIFIED
+accept "$current" new "$work/old.tsv" PASS
+test "$(value "$work/new.tsv" prior_apk_sha256)" = "$(value "$work/old.tsv" apk_sha256)"
+
+proc reject(root, name, candidate, diagnostic) {
+    try { gate "$root" "$name" "$candidate" rejected '' > "$work/log" 2>&1 }
+    if (_error.code === 0) {
+        echo "unexpected acceptance for $diagnostic" >&2
+        exit 1
+    }
+    cat "$work/log"
+    grep -Fq -- "$diagnostic" "$work/log"
+    test ! -e "$work/rejected.tsv"
+    printf 'REJECTED\t%s\n' "$diagnostic"
+}
+var bad = "$work/bad.tsv"
+reject "$current" old "$receipt" 'APK digest does not match receipt'
+reject "$current" old "$work/old.receipt.tsv" 'v2 packager requires a v2 receipt'
+reject "$legacy" new "$receipt" 'v2 receipt requires a v2 packager'
+sed '1s/-v2$/-v1/' "$receipt" > "$bad"
+reject "$legacy" new "$bad" 'v1 receipt contains v2 material fields'
+sed '1s/-v2$/-v3/' "$receipt" > "$bad"
+reject "$current" new "$bad" 'unsupported packager receipt schema'
+sed '1s/-v2$/-v4/' "$receipt" > "$bad"
+reject "$current" new "$bad" 'unsupported packager receipt schema'
+sed '/^version_name/d' "$receipt" > "$bad"
+reject "$current" new "$bad" 'receipt fields or field order'
+sed '/^native_sha256/p' "$receipt" > "$bad"
+reject "$current" new "$bad" 'receipt fields or field order'
+sed 's/^version_name.*/version_name\tchanged/' "$receipt" > "$bad"
+reject "$current" new "$bad" 'material digest does not match'
+sed 's/^schema_sha256.*/schema_sha256\twrong/' "$receipt" > "$bad"
+reject "$current" new "$bad" 'schema digest does not match'
+
+# Reseal the material after mutation so only an independent byte check can catch it.
+proc replace_material(key, replacement) {
+    awk -F '\t' -v key="$key" -v v="$replacement" 'BEGIN {OFS=FS} $1==key {$2=v} {print}' \
+        "$receipt" > "$work/edited"
+    var digest = $(sed '/^material_sha256/,$d' "$work/edited" | sha256sum | cut -d ' ' -f1)
+    awk -F '\t' -v v="$digest" 'BEGIN {OFS=FS} $1=="material_sha256" {$2=v} {print}' \
+        "$work/edited" > "$bad"
+}
+var zeros = '0000000000000000000000000000000000000000000000000000000000000000'
+replace_material native_sha256 "$zeros"
+reject "$current" new "$bad" 'native digest mismatch'
+replace_material verifier_sha256 "$zeros"
+reject "$current" new "$bad" 'verifier digest mismatch'
+replace_material packager_sha256 "$zeros"
+reject "$current" new "$bad" 'packager digest mismatch'
+replace_material require_no_dex 0
+reject "$current" new "$bad" 'v2 requires a no-DEX receipt'
+replace_material native_library libother.so
+reject "$current" new "$bad" 'expected exactly one lib/armeabi-v7a/libother.so'
+replace_material version_code 3
+reject "$current" new "$bad" 'packager receipt versionCode mismatch'
+replace_material signer_cert_sha256 "$zeros"
+reject "$current" new "$bad" 'packager receipt signer mismatch'
+
+# Mutate a disposable copy, never the caller's checkout.
+git clone -q --no-hardlinks "$current" "$work/dirty"
+git -C "$work/dirty" checkout -q --detach "$(git -C "$current" rev-parse HEAD)"
+echo '# modified' >> "$work/dirty/apk/verify-nativeactivity-receipt.grease"
+reject "$work/dirty" new "$receipt" 'packager input differs from the merged checkout'
+echo 'PASS producer v1 and v2 signed APK checks'

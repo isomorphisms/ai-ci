@@ -14,6 +14,10 @@ inputs:
   packager-root:
     description: "Checked-out isomorphisms/android-NDK repository used for packaging"
     required: true
+  grease:
+    description: "Absolute path to the same Grease runtime used by android-NDK (defaults to ANDROID_GREASE)"
+    required: false
+    default: ""
   expected-abi:
     description: "Only native ABI expected in the APK"
     required: true
@@ -36,8 +40,13 @@ inputs:
 runs:
   using: "composite"
   steps:
+    - name: Qualify the host verifier compiler
+      id: ick
+      uses: isomorphisms/ai-ci/ick-host@d929ae61bcc58c0cbe94451f62d7ad2e8a99f413
     - shell: bash
       env:
+        ICK: ${{ steps.ick.outputs.compiler }}
+        AICI_GREASE: ${{ inputs.grease }}
         AICI_APK: ${{ inputs.apk }}
         AICI_ROOT: ${{ inputs.root }}
         AICI_PACKAGER_RECEIPT: ${{ inputs.packager-receipt }}

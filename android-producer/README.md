@@ -13,14 +13,39 @@ It verifies that:
   `isomorphisms/ai-ci@ai-ci`;
 - the consumer's `ci/build-toolchain.tsv` satisfies
   `build-toolchain-v0`;
-- the android-NDK packager receipt names a full packager commit already
-  reachable from protected `isomorphisms/android-NDK@android-NDK`;
+- the packager checkout is at a full commit reachable from protected
+  `isomorphisms/android-NDK@android-NDK`;
 - package ID and signer match the central Android signing registry;
 - versionCode, ABI, APK SHA-256, signer, and NativeActivity launcher match the
   finished APK and the packager receipt;
 - direct NativeActivity APKs contain no DEX by default;
 - when a prior accepted receipt is supplied, package/signer identity remains
   stable and versionCode does not decrease.
+
+## Matching the receipt to the packager
+
+Pass the signed APK, its adjacent `.receipt.tsv` and the checkout that produced
+them. The action qualifies host ICK for the two C checks. For current android-NDK
+builds, pass the same absolute Grease executable used to package the APK through
+the `grease` input or export `ANDROID_GREASE` for the action step. Direct callers
+of `check.sh` also export the absolute qualified compiler as `ICK`.
+
+The merged packager revision determines the receipt protocol. A v2 checkout
+requires `android-ndk-nativeactivity-apk-v2`. The gate compares the schema,
+builder and verifier with their committed bytes before invoking the canonical
+verifier. It checks ordered fields, material and APK digests, then independently
+compares the builder, verifier and extracted native library against the receipt.
+V2 always requires a DEX-free package. V3 and v4 have separate DEX contracts.
+Historic v1 builders continue to use v1 receipts. Relabeling v2 as v1 fails.
+The gate's own output remains `aici-android-producer-v1`.
+
+The [signed receipt tests](tests/receipts.grease) run both real packagers with
+a temporary ARMv7 fixture under the public Wegert test identity. They check
+cross-version continuity and reject swapped packages, mismatched schemas,
+malformed rows and altered hashes even when the material digest was recomputed.
+The fixture APKs and candidate verdicts stay in temporary storage.
+
+## Authority and evidence
 
 A candidate policy or packager PR may be tested as candidate work, but this
 normal producer gate deliberately refuses to let an unmerged policy or

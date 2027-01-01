@@ -82,8 +82,10 @@ require_file "$AICI_PACKAGER_ROOT/apk/build-nativeactivity-apk.sh"
 verify_merged_commit "isomorphisms/ai-ci" "$AICI_POLICY_REF" "AICI policy"
 
 packager_schema=$(tsv_value "$AICI_PACKAGER_RECEIPT" schema)
-[[ "$packager_schema" == android-ndk-nativeactivity-apk-v1 ]] ||
-    fail "unsupported packager receipt schema: $packager_schema"
+case "$packager_schema" in
+    android-ndk-nativeactivity-apk-v1|android-ndk-nativeactivity-apk-v2) ;;
+    *) fail "unsupported packager receipt schema: $packager_schema" ;;
+esac
 
 git -C "$AICI_PACKAGER_ROOT" diff --quiet -- apk/build-nativeactivity-apk.sh ||
     fail "android-NDK packager checkout has local modifications"
@@ -91,6 +93,66 @@ git -C "$AICI_PACKAGER_ROOT" diff --cached --quiet -- apk/build-nativeactivity-a
     fail "android-NDK packager checkout has staged modifications"
 packager_commit=$(git -C "$AICI_PACKAGER_ROOT" rev-parse HEAD)
 verify_merged_commit "isomorphisms/android-NDK" "$packager_commit" "android-NDK packager"
+
+command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
+command -v unzip >/dev/null 2>&1 || fail "unzip is required"
+entries=$(unzip -Z1 "$AICI_APK") || fail "cannot list APK entries"
+
+# The packager revision selects the protocol. Never let a relabeled v2
+# receipt opt out of the ordered material and schema checks.
+schema_path=apk/nativeactivity-receipt-v2.schema.tsv
+schema_entry=$(git -C "$AICI_PACKAGER_ROOT" ls-tree "$packager_commit" -- "$schema_path")
+if [[ -n "$schema_entry" ]]; then
+    [[ "$packager_schema" == android-ndk-nativeactivity-apk-v2 ]] ||
+        fail "v2 packager requires a v2 receipt"
+    verifier=apk/verify-nativeactivity-receipt.grease
+    if git -C "$AICI_PACKAGER_ROOT" cat-file -e "$packager_commit:$verifier" 2>/dev/null; then
+        runtime=${AICI_GREASE:-${ANDROID_GREASE:-}}
+        [[ "$runtime" == /* && -x "$runtime" ]] ||
+            fail "the packager's absolute Grease runtime path is required"
+    else
+        # S01 predates the migration of the canonical verifier to Grease.
+        verifier=apk/verify-nativeactivity-receipt.sh
+        runtime=bash
+    fi
+    for relative in "$schema_path" "$verifier" apk/build-nativeactivity-apk.sh; do
+        path="$AICI_PACKAGER_ROOT/$relative"
+        [[ -f "$path" && ! -L "$path" ]] &&
+            git -C "$AICI_PACKAGER_ROOT" show "$packager_commit:$relative" | cmp -s - "$path" ||
+            fail "packager input differs from the merged checkout: $relative"
+    done
+    report=$("$runtime" "$AICI_PACKAGER_ROOT/$verifier" "$AICI_PACKAGER_RECEIPT" "$AICI_APK")
+    printf '%s\n' "$report"
+    grep -Fxq $'ANDROID_NDK_RECEIPT\tPASS' <<< "$report" ||
+        fail "missing android-NDK receipt verification result"
+    packager_sha=$(sha256sum "$AICI_PACKAGER_ROOT/apk/build-nativeactivity-apk.sh" | awk '{print $1}')
+    verifier_sha=$(sha256sum "$AICI_PACKAGER_ROOT/$verifier" | awk '{print $1}')
+    [[ $(tsv_value "$AICI_PACKAGER_RECEIPT" packager_sha256) == "$packager_sha" ]] ||
+        fail "packager receipt packager digest mismatch"
+    [[ $(tsv_value "$AICI_PACKAGER_RECEIPT" verifier_sha256) == "$verifier_sha" ]] ||
+        fail "packager receipt verifier digest mismatch"
+    [[ $(tsv_value "$AICI_PACKAGER_RECEIPT" require_no_dex) == 1 ]] ||
+        fail "v2 requires a no-DEX receipt"
+    native_library=$(tsv_value "$AICI_PACKAGER_RECEIPT" native_library)
+    [[ "$native_library" =~ ^lib[A-Za-z0-9_.+-]+\.so$ ]] ||
+        fail "invalid v2 native library basename"
+    native_path="lib/$AICI_EXPECTED_ABI/$native_library"
+    [[ $(grep -Fxc -- "$native_path" <<< "$entries") == 1 ]] ||
+        fail "expected exactly one $native_path in the APK"
+    native_digest=$(unzip -p "$AICI_APK" "$native_path" | sha256sum | awk '{print $1}')
+    [[ $(tsv_value "$AICI_PACKAGER_RECEIPT" native_sha256) == "$native_digest" ]] ||
+        fail "packager receipt native digest mismatch"
+elif [[ "$packager_schema" != android-ndk-nativeactivity-apk-v1 ]]; then
+    fail "v2 receipt requires a v2 packager"
+else
+    git -C "$AICI_PACKAGER_ROOT" grep -Fq android-ndk-nativeactivity-apk-v1 \
+        "$packager_commit" -- apk/build-nativeactivity-apk.sh ||
+        fail "missing historical v1 packager"
+    if grep -E '^(material_sha256|schema_sha256|verifier_sha256|packager_sha256)[[:space:]]' \
+        "$AICI_PACKAGER_RECEIPT" >/dev/null; then
+        fail "v1 receipt contains v2 material fields"
+    fi
+fi
 
 android_home=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 [[ -n "$android_home" ]] || fail "ANDROID_HOME/ANDROID_SDK_ROOT is required"
@@ -103,16 +165,17 @@ aapt2="$build_tools/aapt2"
 apksigner="$build_tools/apksigner"
 [[ -x "$aapt2" && -x "$apksigner" ]] ||
     fail "Android build-tools aapt2/apksigner are required"
-command -v cc >/dev/null 2>&1 || fail "host C compiler is required for AICI verifier"
-command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
-command -v unzip >/dev/null 2>&1 || fail "unzip is required"
+[[ ${ICK:-} == /* && -x "$ICK" ]] || fail "qualified host ICK compiler is required"
 
-aici="${RUNNER_TEMP:-/tmp}/aici-android-producer-kernel"
-cc -std=c17 -Wall -Wextra -Werror -O2     "$action_root/src/aici.c"     -o "$aici"
+work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/aici-android-producer.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+aici="$work/aici-android-producer-kernel"
+"$ICK" -fno-link-libatomic -std=c17 -Wall -Wextra -Werror -O2 "$action_root/src/aici.c" -o "$aici"
 "$aici" verify "$action_root/contracts/build-toolchain-v0.contract.tsv" "$AICI_ROOT"
 
-signing_verifier="${RUNNER_TEMP:-/tmp}/aici-android-signing"
-cc -std=c17 -Wall -Wextra -Werror -pedantic -O2     "$action_root/src/aici_android_signing.c"     -o "$signing_verifier"
+signing_verifier="$work/aici-android-signing"
+"$ICK" -fno-link-libatomic -std=c17 -Wall -Wextra -Werror -pedantic -O2 \
+    "$action_root/src/aici_android_signing.c" -o "$signing_verifier"
 
 badging=$("$aapt2" dump badging "$AICI_APK")
 package=$(
@@ -167,22 +230,22 @@ receipt_signer=$(tsv_value "$AICI_PACKAGER_RECEIPT" signer_cert_sha256)
     fail "packager receipt signer mismatch"
 
 abis=$(
-    unzip -Z1 "$AICI_APK" |
-        sed -n 's#^lib/\([^/]*\)/.*#\1#p' |
+    sed -n 's#^lib/\([^/]*\)/.*#\1#p' <<< "$entries" |
         sort -u
 )
 [[ "$abis" == "$AICI_EXPECTED_ABI" ]] ||
     fail "APK native ABI set mismatch: expected $AICI_EXPECTED_ABI got ${abis:-none}"
 
 case "$AICI_REQUIRE_NO_DEX" in
-    true|1|yes)
-        if unzip -Z1 "$AICI_APK" | grep -Eq '(^|/)classes[0-9]*\.dex$'; then
-            fail "direct NativeActivity APK unexpectedly contains DEX"
-        fi
-        ;;
-    false|0|no) ;;
+    true|1|yes) require_no_dex=true ;;
+    false|0|no) require_no_dex=false ;;
     *) fail "invalid AICI_REQUIRE_NO_DEX value: $AICI_REQUIRE_NO_DEX" ;;
 esac
+if [[ "$require_no_dex" == true || "$packager_schema" == android-ndk-nativeactivity-apk-v2 ]]; then
+    if grep -Eq '(^|/)classes[0-9]*\.dex$' <<< "$entries"; then
+        fail "direct NativeActivity APK unexpectedly contains DEX"
+    fi
+fi
 
 update_status=NOT_VERIFIED
 prior_sha=-
