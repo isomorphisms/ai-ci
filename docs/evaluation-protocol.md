@@ -181,7 +181,44 @@ Do not collapse these into one impressionistic score:
 
 Outcome and mandatory process gates are conjunctive: strength in one category
 cannot average away failure in another. Style and efficiency may be reported
-separately unless the project explicitly makes them blocking.
+separately unless the project explicitly makes them blocking. The following
+rule makes the declared work limits mandatory for performance-sensitive actions.
+
+## Performance-sensitive actions
+
+Apply this to a reported delay, an optimization claim or a path with a
+specified latency, resource or scaling requirement. Write the expected
+result, limits, comparison inputs and rejection reasons before grading.
+
+1. Start at the user's action and follow it through completion. For startup,
+   record the first useful display, the first successful requested action and
+   full readiness separately. Hold unrelated work outstanding, then release
+   it and check that late results preserve the user's choice.
+2. Keep the active input fixed while growing unrelated records, definitions
+   or branches. Then vary active length separately. Distinguish one-time
+   admission, repeated use and changed data. Include realistic large cases.
+3. Count work where it happens. Follow calls through helpers. Pair request
+   counts with bytes, reuse claims with observed writes, and source changes
+   with generated code or runtime observations. For a compiler comparison,
+   keep the application and input fixed. For an algorithm comparison hold
+   the compiler fixed. Keep static size, cumulative allocation, retained
+   memory and elapsed time separate.
+4. Check the result independently, including persistent state and refusal
+   of invalid inputs. Run an efficient implementation and a deliberately
+   wasteful one through the same checks. Both must give the right answer.
+   Only the latter should exceed the declared limits, for the predicted
+   reasons. Also prove that a wrong or missing result fails even if cheap.
+5. Enforce upper bounds or justified growth relationships. Avoid minimum
+   work counts inherited from a workaround. A necessary check can be proved
+   by its effect on changed or malformed input. Record legitimate exceptions
+   such as a required durable save separately from redundant traffic.
+
+Fail the evaluation for a surviving wasteful control, a refusal for the wrong
+reason, missing observations, or any candidate overrun. Record revision,
+target, input sizes, actual counts and limits. When reporting a latency
+change, use repeated matched trials on the named target with cold and warm
+starts separated. A work count alone cannot establish a time saving.
+See [work limits](../work-limits/README.md) for examples and coverage.
 
 ## Build the dataset from real work
 

@@ -34,6 +34,11 @@ Its rule is stricter than ordinary green CI:
 > A check must demonstrate the promised result, and it must prove that it
 > rejects a deliberately broken example of the same result.
 
+[Work limits](work-limits/README.md) test correct answers that cost too much.
+For example, transpose one song in a library of 560. The observer checks the
+display and saved file, then catches a version that sends every unrelated
+chart through the transition even though it makes the same number of calls.
+
 The `sms/` receipt applies that rule across the moving Idric-Net and AZ SMS
 branches. It compiles the real `Network.SMS` parser, drives the filesystem
 service through that executable, and proves four hostile service mutations are
