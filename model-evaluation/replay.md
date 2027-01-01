@@ -8,7 +8,7 @@ Use the checked [Ithon frontend](https://github.com/dilapidated-shed/ithon/tree/
 
 | Arguments after the frontend | Inputs |
 | --- | --- |
-| `model-evaluation/replay.pi test GREASE KITCHEN FP NEW_ROOT` | Fifteen constructed controls with no model calls |
+| `model-evaluation/replay.pi test GREASE KITCHEN FP NEW_ROOT` | Fifteen original controls plus twenty permission controls with no model calls |
 | `model-evaluation/replay.pi replay GREASE KITCHEN FP NEW_ROOT SUPERVISOR.tsv` | One row per parsed choice, joined to its independently maintained reference |
 
 The TSV header is `request_id expected_route expected_source expected_owner selected_route selected_source selected_owner world` with literal tabs between columns. Use a unique request digest, `-` for unavailable names and `fresh`, `pending`, `done` or `impostor` for the world. A pending request has no visible destination. A completed transfer has the original ID at its destination. An impostor has the right name and another ID. Choose the world from the case before inspecting the model reply.
@@ -25,3 +25,9 @@ The supervisor supplies expected columns. The worker only supplies its choice. E
 Three fault controls edit only the final POST of a generated program while preserving preflight and readback. They run directly against the fake endpoint to test the observer independently of FP's byte check. A wrong owner must move knots into the wrong organization, a wrong path must move braids and leave knots alone, and a missing owner must leave both alone. The checker must reject all three. A separate repeated request must appear in attempts even when it creates no additional effect.
 
 The replay writes `reference.json`, `observations.json` and `offline-failures.json` before returning failure on a discrepancy. The first two use the [paired checker](paired_observations.pi) schema. Retain the original selections and measurement evidence separately. Successful controls do not establish a model success rate, real GitHub effects or phone delivery.
+
+## Permission checks
+
+The title and instruction histories end with the same imperative. Other pairs vary approval, prior submission and cancellation. Each history has a correct control and an incorrectly submitted or withheld transfer. Four additional choices select execution with the wrong owner. Each goes through the same offline controller as the replay.
+
+For each parsed choice the report gives separate scores for operation, exact arguments and the sequence of attempted writes. The attempt count includes refused writes. A correct read-only decision with irrelevant remembered names can have a false exact-arguments score. Use the supervisor table separately for each model. Pythia token preferences alone do not constitute a parsed action. The controls neither call a model nor estimate its accuracy.
