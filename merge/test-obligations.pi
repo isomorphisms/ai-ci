@@ -1,6 +1,7 @@
 """Replay a real integration, its landing and deliberately weakened resolutions."""
 from builtins import AssertionError, SystemExit, ValueError, dict, list
 import sys
+import tempfile
 import obligations
 
 MERGE ← "9340dd964f20d4e3cfbe3b9717ea851662e6761f"
@@ -35,7 +36,52 @@ def clobbered(required ∈ dict[str, str], actual ∈ dict[str, str], reason ∈
         return
     raise AssertionError("accepted lost parent work " + reason)
 
+def introduction(root ∈ str) → None:
+    # PRs 160 and 273 inherited the inventory from opposite parents.
+    # PR 273 shares the exact pre-inventory merge base of PR 274.
+    old ← "f3c104378c76930042f9756a5f646d43e0858718"
+    introduced ← "94df3ad3fd956364e8dfb9c6d372e593a6544769"
+    arrival ← "213b347c44f6055a446e442a76e51328a8b365a6"
+    obligations.integration(root, arrival, [old, introduced])
+    current ← "35cb2749be232e6cd0ac9d9ae3e33266b1d19aa3"
+    early ← "f8f7a903ead157600a5736acea3553272292a061"
+    obligations.integration(root, "75436467bb74f1a291b535ed06271a1df2ca58c3", [current, early])
+    path ∈ str ← obligations.INVENTORY
+    rows ∈ dict[str, str] ← obligations.table(root, current, path)
+    before ∈ dict[str, str] ← obligations.inherited(root, "9c86e1b7d7e860200c7381f5907ac9c90345df0d", path)
+    absent ∈ dict[str, str] ← obligations.inherited(root, early, path)
+    required ∈ dict[str, str] ← obligations.combine(before, rows, absent)
+    if len(before) != 0 or len(absent) != 0 or len(required) != 121:
+        raise AssertionError("lost rows at first inventory merge")
+    changed ∈ dict[str, str] ← rows.copy()
+    key ← "isomorphisms/ib\tmain\tsrc/Smoke.idric"
+    changed["replacement"] ← changed.pop(key)
+    clobbered(required, changed, "missing obligation " + key)
+
+    # Reuse the exact old tree after introduction. The bytes are the same,
+    # but this time the missing table is a deletion. Keep all test objects
+    # in a temporary repository, leaving the checkout untouched.
+    with tempfile.TemporaryDirectory() as temporary:
+        obligations.git(root, ["clone", "--quiet", "--local", "--shared", "--bare", ".", temporary])
+        deleted ∈ str ← obligations.git(temporary, ["-c", "user.name=Replay",
+            "-c", "user.email=replay@example.invalid", "commit-tree", early + "^{tree}",
+            "-p", current, "-m", "Remove the inventory"]).strip()
+        try:
+            obligations.inherited(temporary, deleted, path)
+            raise AssertionError("accepted a deleted table as pre-introduction")
+        except ValueError as error:
+            expect_rejection(str(error), deleted + " deleted obligation table " + path)
+        invented ∈ str ← obligations.git(temporary, ["-c", "user.name=Replay",
+            "-c", "user.email=replay@example.invalid", "commit-tree", current + "^{tree}",
+            "-p", old, "-p", early, "-m", "Introduce the inventory only in the result"]).strip()
+        try:
+            obligations.integration(temporary, invented, [old, early])
+            raise AssertionError("accepted inventory absent from both parents")
+        except ValueError as error:
+            expect_rejection(str(error), "inventory absent from both parents")
+
 def replay(root ∈ str) → None:
+    introduction(root)
     obligations.integration(root, MERGE, [LEFT, RIGHT])
     obligations.integration(root, LANDING, [TRUNK, MERGE])
     try:

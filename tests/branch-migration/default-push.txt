@@ -1,6 +1,7 @@
 android-framebuffer-screens.yml
 android-producer-self-test.yml
 android-signing-self-test.yml
+catfood-archives.yml
 catfood-native-ithon-fixtures.yml
 catfood-upgrade.yml
 charcoal-vendor.yml

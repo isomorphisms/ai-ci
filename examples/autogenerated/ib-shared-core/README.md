@@ -6,6 +6,18 @@ producer assertion list is not treated as an oracle. The actual source modules
 are snapshotted by Kitchen, checked, and evaluated in distinct build directories
 for clean, three production mutants and recovery.
 
+The renderer cases call both transition functions. A valid observation
+must commit the page and detach a lost renderer in separate trials.
+Change each of the seven callback fields alone against a still-attached
+renderer and require both transitions to refuse it. Keeping the same
+38 named results preserves the native recipe's 46-line contract.
+On IB `2425d21d984de21e5b65ae0d2e09c586120239ee` and Idriç
+`94dfd99bd3e376507fedc8611053b7173b2519f0`, the source evaluator
+accepted the clean implementation and rejected eleven changes. These
+removed each comparison in turn, bypassed both guards, refused every
+commit or loss, or returned the unchanged task after a commit. Earlier
+Linux native receipts cover the earlier oracle only.
+
 NativeFoundationOracle adds eight golden native ABI/UTF-8 boundary cases and is
 generated explicitly with maintained Idriç/Chez. The library is compiled/linked
 through qualified native ICK. Compiled C mutation and missing-library refusal

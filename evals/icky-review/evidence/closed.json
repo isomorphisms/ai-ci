@@ -1,0 +1,149 @@
+{
+  "original": "7e54fdb7402dab9baf44356c120c90e93805e5f8",
+  "repaired": "4165c6af32cd6f0e220eb59434129ab7cf790508",
+  "sources": {
+    "ArbitraryName.idr": "2c760cca267381a4a2622eb03eb4bfc5e00f05c8feb2537b3355735e894092f6",
+    "Client.idr": "12e27df542113db46437c782bc1ce2a2d86f15f312ec4a55aca49448f17c20ff",
+    "Decimal.idr": "47bfb6533bdbba051ff1e7872aad300f154f0091e468184f523fb7f594c12c8c",
+    "Diagnostic.idr": "5452c2ea2fb4b3ac367305fb4596656ce85765c87f36f5145d56cb90c41848d2",
+    "Driver.idr": "87860da40aa716a91838fba3e18136d51beb4a795df5aaf24d96de4213607c11",
+    "Glyph.idr": "0ace530bd1afae66464ed135c16c415e67d65cf9d1de558d3b6837b3459797bf",
+    "InvalidDecimal.idr": "07c79d29737d5d267f1a760b0b0977308d4de88ee936949285521647fedcc6d3",
+    "InvalidExpression.idr": "9c1d1714034a1fba4453aa499857c6b511a4905b4fc5f9432117b7228154412a",
+    "Located.idr": "6d198bb28ef16f6fa6bb572042b9f38ba3a9ff31579235bd911296e546bde492",
+    "MixedCoordinates.idr": "c2111cb6009fc9236ebd330b85e88f8903ca4eaad96f75e74518696d34bb75bc",
+    "MixedSeverity.idr": "83a86d68a2874b0557457f647df274fcc7caad50a7529f51c20570fa97995cae",
+    "Name.idr": "5105bf86e7bda15ba4199d88fcb11769875eab14711f783d6975d2f9b9904a51",
+    "Parse.idr": "f16f41772bec3809362ead45789258513f2468bbe6157273b35f2d179bb4ae7c",
+    "Protocol.idr": "5a9ff8118fcbafead1b35b22afc3d81aef4c32022b7200c511f2a56f2124f947",
+    "Scan.idr": "96d2d4b4151a1d27c06632056516f4f3ea6aa14f60c1c6547aed2fbcd4a5e9ac",
+    "Source.idr": "006f19560466c54cb7e0805422baeec1e85976085b36061d24090e5542313e8b",
+    "SourceProtocol.idr": "c55deeb2b2902dc397a6a0ae4e8c1b1143196b669c0baa3be14a2bbcc18bb278",
+    "Syntax.idr": "5d6641c94fa6d5d00ee85a99d3d9fd3af604a1078b14216c50746db1c0c91188",
+    "Token.idr": "bac708f5a5729b1266bf7831aab3380114ccce54a1d378f1efb4d38a657c8d41",
+    "Valid.idr": "973ce91768e7e40fae00b0317ba2d72645f3414d8f6b1d59c7c050cde4af71e3",
+    "arity.source": "10dfb3883fa8eb5df5d2de8729e86d9f42f526aa51b1fe03b98510a0639d104b",
+    "full.source": "83a8eeb8cbcd97241a1c3d421a36e37707c7e65e3bd819751b7c83e5d10b72b2",
+    "missing.source": "03a00c79f39313080ea862cc4b6e8009e777b568243f3f10e844d0514024df3e",
+    "scope.source": "663a82d60cdd9bc9063c318f6c1d88dab7206493610fb07076e331ac162733f5",
+    "unrelated.source": "9c1d1714034a1fba4453aa499857c6b511a4905b4fc5f9432117b7228154412a"
+  },
+  "runs": {
+    "version": {
+      "command": "idris2",
+      "args": [
+        "--version"
+      ],
+      "status": 0,
+      "out": "Idris 2, version 0.8.0-2bce7677f\n"
+    },
+    "producer": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "Syntax.idr"
+      ],
+      "status": 0,
+      "out": "1/3: Building Glyph (Glyph.idr)\n2/3: Building Name (Name.idr)\n3/3: Building Syntax (Syntax.idr)\n"
+    },
+    "valid": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "Valid.idr"
+      ],
+      "status": 0,
+      "out": "4/4: Building Valid (Valid.idr)\n"
+    },
+    "client": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "Client.idr"
+      ],
+      "status": 0,
+      "out": "4/4: Building Client (Client.idr)\n"
+    },
+    "arity": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "InvalidExpression.idr"
+      ],
+      "status": 1,
+      "out": "4/4: Building InvalidExpression (InvalidExpression.idr)\nError: While processing right hand side of badExpression. When unifying:\n    FinalPiece -> Expr\nand:\n    Expr\nMismatch between: FinalPiece -> Expr and Expr.\n\nInvalidExpression:7:17--7:43\n 3 | import Glyph\n 4 | import Syntax\n 5 |\n 6 | badExpression : Expr\n 7 | badExpression = MkExpr [GlyphPiece Target]\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^^\n\n"
+    },
+    "full": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "InvalidExpression.idr"
+      ],
+      "status": 1,
+      "out": "4/4: Building InvalidExpression (InvalidExpression.idr)\nError: While processing right hand side of badExpression. When unifying:\n    Piece\nand:\n    FinalPiece\nMismatch between: Piece and FinalPiece.\n\nInvalidExpression:7:28--7:45\n 3 | import Glyph\n 4 | import Syntax\n 5 |\n 6 | badExpression : Expr\n 7 | badExpression = MkExpr [] (GlyphPiece Target)\n                                ^^^^^^^^^^^^^^^^^\n\n"
+    },
+    "missing": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "InvalidExpression.idr"
+      ],
+      "status": 0,
+      "out": "Error: Module MissingGlyph not found\n\nInvalidExpression:3:1--3:20\n 1 | module InvalidExpression\n 2 |\n 3 | import MissingGlyph\n     ^^^^^^^^^^^^^^^^^^^\n\n"
+    },
+    "scope": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "InvalidExpression.idr"
+      ],
+      "status": 1,
+      "out": "4/4: Building InvalidExpression (InvalidExpression.idr)\nError: While processing right hand side of badExpression. Undefined name OutOfScope. \n\nInvalidExpression:7:39--7:49\n 3 | import Glyph\n 4 | import Syntax\n 5 |\n 6 | badExpression : Expr\n 7 | badExpression = MkExpr [] (GlyphPiece OutOfScope)\n                                           ^^^^^^^^^^\n\n"
+    },
+    "unrelated": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "InvalidExpression.idr"
+      ],
+      "status": 1,
+      "out": "4/4: Building InvalidExpression (InvalidExpression.idr)\nError: While processing right hand side of other. When unifying:\n    Bool\nand:\n    Nat\nMismatch between: Bool and Nat.\n\nInvalidExpression:10:9--10:13\n 06 | badExpression : Expr\n 07 | badExpression = MkExpr [] (FinalNoun (NaturalNoun 1))\n 08 |\n 09 | other : Nat\n 10 | other = True\n              ^^^^\n\n"
+    },
+    "ArbitraryName": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "ArbitraryName.idr"
+      ],
+      "status": 1,
+      "out": "2/2: Building ArbitraryName (ArbitraryName.idr)\nError: While processing right hand side of badName. Name Name.ValidName is private.\n\nArbitraryName:6:11--6:20\n 2 |\n 3 | import Name\n 4 |\n 5 | badName : Name\n 6 | badName = ValidName \"@\"\n               ^^^^^^^^^\n\nSuggestion: add an explicit export or public export modifier. By default, all names are private in namespace blocks.\n"
+    },
+    "MixedCoordinates": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "MixedCoordinates.idr"
+      ],
+      "status": 1,
+      "out": "1/2: Building Source (Source.idr)\n2/2: Building MixedCoordinates (MixedCoordinates.idr)\nError: While processing right hand side of badOffset. When unifying:\n    SourceLine\nand:\n    SourceOffset\nMismatch between: SourceLine and SourceOffset.\n\nMixedCoordinates:6:27--6:51\n 2 |\n 3 | import Source\n 4 |\n 5 | badOffset : Nat\n 6 | badOffset = offsetNumber (positionLine sourceStart)\n                               ^^^^^^^^^^^^^^^^^^^^^^^^\n\n"
+    },
+    "MixedSeverity": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "MixedSeverity.idr"
+      ],
+      "status": 1,
+      "out": "3/4: Building Diagnostic (Diagnostic.idr)\n4/4: Building MixedSeverity (MixedSeverity.idr)\nError: While processing right hand side of badWarning. When unifying:\n    Diagnostic Fatal\nand:\n    Diagnostic Warning\nMismatch between: Fatal and Warning.\n\nMixedSeverity:7:14--7:76\n 3 | import Diagnostic\n 4 | import Source\n 5 |\n 6 | badWarning : WarningDiagnostic\n 7 | badWarning = MkDiagnostic (pointSpan sourceStart) (UnexpectedCharacter '@')\n                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n\n"
+    },
+    "InvalidDecimal": {
+      "command": "idris2",
+      "args": [
+        "--check",
+        "InvalidDecimal.idr"
+      ],
+      "status": 1,
+      "out": "1/2: Building Decimal (Decimal.idr)\n2/2: Building InvalidDecimal (InvalidDecimal.idr)\nError: While processing right hand side of badDigitValue. Can't find an implementation for FromChar DecimalDigit.\n\nInvalidDecimal:6:28--6:31\n 2 |\n 3 | import Decimal\n 4 |\n 5 | badDigitValue : Nat\n 6 | badDigitValue = digitValue 'x'\n                                ^^^\n\n"
+    }
+  }
+}

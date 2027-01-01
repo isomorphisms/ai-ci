@@ -22,9 +22,46 @@ static int send_all(int fd, SSL *tls, const void *data, size_t size) {
     return 1;
 }
 
+/* Use the same archived bytes and the same request on every final hop.
+   The shifted response changes only the interval, never the entity. */
+static void archive_range(int fd, SSL *tls, const char *request, const char *path) {
+    if (!tls || strncmp(request, "GET ", 4) || !strstr(request, " HTTP/1.1\r\n") ||
+        !strstr(request, "\r\nRange: bytes=843666201-843675567\r\n")) return;
+    const char *kind = strrchr(path, '/') + 1;
+    int shifted = !strcmp(kind, "shifted");
+    int full = !strcmp(kind, "full");
+    if (!shifted && !full && strcmp(kind, "exact")) return;
+    char header[256];
+    if (!strncmp(path, "/archive/start/", 15)) {
+        int n = snprintf(header, sizeof(header),
+                         "HTTP/1.1 302 Found\r\nLocation: /archive/final/%s\r\n"
+                         "Content-Length: 0\r\nConnection: close\r\n\r\n", kind);
+        (void)send_all(fd, tls, header, (size_t)n);
+        return;
+    }
+    if (strncmp(path, "/archive/final/", 15)) return;
+    unsigned char record[9367];
+    FILE *file = fopen("range.warc.gz", "rb");
+    if (!file) return;
+    size_t bytes = fread(record, 1, sizeof(record), file);
+    int complete = bytes == sizeof(record) && fgetc(file) == EOF && !ferror(file);
+    fclose(file);
+    if (!complete) return;
+    const char *interval = shifted ? "843666202-843675568" : "843666201-843675567";
+    int n = snprintf(header, sizeof(header),
+                     "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes %s/952222438\r\n"
+                     "Content-Length: %zu\r\nConnection: close\r\n\r\n", interval, bytes);
+    if (full)
+        n = snprintf(header, sizeof(header),
+                     "HTTP/1.1 200 OK\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", bytes);
+    fprintf(stderr, "archive final %s\n", kind);
+    if (send_all(fd, tls, header, (size_t)n)) (void)send_all(fd, tls, record, bytes);
+}
+
 static void respond(int fd, SSL *tls, const char *request, int port) {
     char path[256];
     if (sscanf(request, "%*s %255s", path) != 1) return;
+    if (!strncmp(path, "/archive/", 9)) { archive_range(fd, tls, request, path); return; }
     if (!strcmp(path, "/timeout")) { sleep(17); return; }
     if (!strcmp(path, "/malformed")) {
         const char *r = "garbage 200 OK\r\n\r\n";

@@ -1,0 +1,43 @@
+name: Dependency preflight
+on:
+  pull_request:
+    paths:
+      - 'dependency-preflight/**'
+      - 'transfer-handoff/**'
+      - '.github/workflows/dependency-preflight.yml'
+  push:
+    paths:
+      - 'dependency-preflight/**'
+      - 'transfer-handoff/**'
+      - '.github/workflows/dependency-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    name: Isolated dependency checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: ithon
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/catfood
+          ref: 6c46d48a747a47757a77e0e1c5aec0324797babc
+          path: catfood
+          persist-credentials: false
+      - name: Challenge archive and payload admission
+        run: ithon/ithon dependency-preflight/test-download.pi
+      - name: Challenge the source-built handoff
+        env:
+          PYTHONPATH: ${{ github.workspace }}/catfood/profiles/rhs-evaluation
+        run: ithon/ithon dependency-preflight/test-source.pi ithon/ithon

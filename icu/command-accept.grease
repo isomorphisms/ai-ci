@@ -1,12 +1,17 @@
 #!/usr/bin/env grease
 # Independently exercise the public Idriç range API and the actual command.
-if (int($#) !== 4) { echo 'requires ICU RESPONSE_PROBE FIXTURE EVIDENCE_DIRECTORY' >&2; exit 2 }
+var replay = int($#) === 5
+if (int($#) !== 4 and not replay) { echo 'requires ICU RESPONSE_PROBE FIXTURE EVIDENCE_DIRECTORY [REED_WARC]' >&2; exit 2 }
 var icu = $1
 var probe = $2
 var fixture = $3
 var evidence = $4
 mkdir -p "$evidence"
 var work = "$(mktemp -d)"
+if (replay) {
+  cp "$5" "$work/range.warc.gz"
+  test "$(sha256sum < "$work/range.warc.gz" | cut -d ' ' -f1)" = f9652a22cff1d6b5649b6bf9420b9c7c6c7058019348e8d201cb03ed42cf5d58
+}
 cd "$work"
 umask 077
 openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost' > certificate.stdout 2> certificate.stderr
@@ -30,6 +35,22 @@ for label in wrong-status wrong-offset wrong-total missing duplicate encoding tr
   try { "$probe" range "https://localhost:28443/range-$label" 10 5 "$label.body" > "$label.stdout" 2> "$label.stderr" }
   if (_error.code !== 1) { echo "FAIL public range $label" >&2; exit 1 }
   pass "public-range-$label"
+}
+if (replay) {
+  var start = 'https://localhost:28443/archive/start'
+  "$probe" range "$start/exact" 843666201 9367 exact.body > exact.stdout
+  grep -Fx 'archive final exact' tls.stderr
+  test "$(cat exact.stdout)" = b'206\t9367'
+  cmp range.warc.gz exact.body
+  pass redirected-archive-exact
+  for variant in shifted full {
+    try { "$probe" range "$start/$variant" 843666201 9367 "$variant.body" > "$variant.stdout" 2> "$variant.stderr" }
+    if (_error.code !== 1) { echo "FAIL redirected archive $variant" >&2; exit 1 }
+    grep -Fx "archive final $variant" tls.stderr
+    test "$(cat "$variant.stdout")" = 'ICU malformed or unsupported HTTP framing'
+    test ! -e "$variant.body"
+    pass "redirected-archive-$variant-refused"
+  }
 }
 for option in --http1.0 --http1.1 {
   "$icu" "$option" get http://127.0.0.1:28080/version-redirect > version.body

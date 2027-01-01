@@ -98,6 +98,39 @@ same_browser_identity before after =
   identity_text before.tab_identity ≟ identity_text after.tab_identity &&
   identity_text before.navigation_identity ≟ identity_text after.navigation_identity
 
+-- Vary exactly one field against the same attached task. A detached task
+-- alone cannot distinguish any of the seven identity comparisons.
+stale_observations : RendererObservation → List RendererObservation
+stale_observations (ObservedRenderer task tab nav host h renderer r) =
+  [ ObservedRenderer tab tab nav host h renderer r
+  , ObservedRenderer task task nav host h renderer r
+  , ObservedRenderer task tab task host h renderer r
+  , ObservedRenderer task tab nav task h renderer r
+  , ObservedRenderer task tab nav host (h + 1) renderer r
+  , ObservedRenderer task tab nav host h task r
+  , ObservedRenderer task tab nav host h renderer (r + 1)
+  ]
+
+refuses_stale : LongViewTask → RendererObservation → Bool
+refuses_stale live stale =
+  not (observes_current_renderer stale live) &&
+  refused (record_page_commit stale live) &&
+  refused (record_renderer_loss stale live)
+
+accepts_current : RendererObservation → LongViewTask → Bool
+accepts_current observation live =
+  case (record_page_commit observation live, record_renderer_loss observation live) of
+    (Just committed, Just detached) ⇒
+      same_browser_identity live committed &&
+      same_browser_identity live detached &&
+      observes_current_renderer observation committed &&
+      refused detached.renderer_identity &&
+      refused (record_page_commit observation detached) &&
+      (case committed.reconstruction of
+         reconstructed_page_not_yet_confirmed ⇒ True
+         _ ⇒ False)
+    _ ⇒ False
+
 lifecycle_cases : List (Text, Bool)
 lifecycle_cases = case fixture of
   Nothing ⇒ [("lifecycle-fixture", False)]
@@ -106,9 +139,10 @@ lifecycle_cases = case fixture of
     let lost = renderer_was_lost live in
     [ ("restart-keeps-browser-identity", same_browser_identity live restarted)
     , ("renderer-loss-keeps-browser-identity", same_browser_identity live lost)
-    , ("current-renderer-observation-admitted", observes_current_renderer observation live)
-    , ("old-host-observation-refused", refused (record_page_commit observation restarted))
-    , ("detached-renderer-observation-refused", refused (record_page_commit observation lost))
+    , ("current-renderer-observation-admitted", observes_current_renderer observation live &&
+        accepts_current observation live && all (refuses_stale live) (stale_observations observation))
+    , ("old-host-observation-refused", refuses_stale restarted observation)
+    , ("detached-renderer-observation-refused", refuses_stale lost observation)
     , ("restart-does-not-prove-authentication", case restarted.session of
          session_not_proven ⇒ True
          _ ⇒ False)
