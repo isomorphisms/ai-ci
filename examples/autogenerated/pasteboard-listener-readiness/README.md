@@ -44,3 +44,22 @@ owner identities. The new cases keep the earlier successful events in the
 log and append a disconnect, a refusal, an incomplete reconnect or a
 complete reconnect. The final case must restore readiness. These are
 host replays. The installed copy and history checks remain required.
+
+## Integration review on 2027-01-01
+
+The listener check passed five positive examples and refused 18 faulty
+traces. Replaying retained API 29, 34 and 35 logs accepted worker setup
+before the callback. A later disconnect must still invalidate readiness.
+A new installation and a live reboot on the integrated build remain open.
+
+The [integrated revision](https://github.com/isomorphisms/ai-ci/commit/619d9861239ba75c75ad260509307f0401ade583)
+flagged the old Conway main key for review. The topic parent had the
+exact inventory blob of its common ancestor. I compared each row with
+the [destination inventory](https://github.com/isomorphisms/ai-ci/blob/d929ae61bcc58c0cbe94451f62d7ad2e8a99f413/idric/source-inventory-v1.tsv)
+by project, relative path, policy and role. Each had one distinct match.
+Of 160 rows, 62 kept their keys and 87 changed only branch. Four dirichlet
+and seven subriemannian rows also changed owner. The destination added
+379 rows. The [branch migration](https://github.com/isomorphisms/ai-ci/commit/46164ff7)
+and [owner changes](https://github.com/isomorphisms/ai-ci/commit/f0e47e80)
+account for the old names. Keep the 539 destination rows verbatim.
+The checker, its workflow and both FP16 tables are unchanged.
