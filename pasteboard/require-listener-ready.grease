@@ -18,16 +18,33 @@ FILENAME == ARGV[2] {
   next
 }
 FILENAME == ARGV[3] {
-  if ($3 == app && index($0, "worker connection callback code=1 ") &&
-      index($0, "uid=2000 current=1 ") && $0 ~ /accepted=1$/) connection = 1
+  if ($6 != "PasteboardObserver:") next
+  # All three retained emulator logs initialize the worker before the
+  # first app callback. Consume that evidence once per connection.
+  if ($3 == app && index($0, "worker connection callback ") &&
+      index($0, "uid=2000 current=1 ")) {
+    connection = (index($0, "callback code=1 ") && $0 ~ /accepted=1$/)
+    initialized = connection && pending_init
+    pending_init = 0
+    listener = 0
+  }
   # Initialization authenticates the installed app owner before the worker
   # clears Binder calling identity to register under its own shell UID.
-  if ($3 == worker && index($0, "companion initialize uid=2000 owner=" uid " shell_uid=2000 ") &&
-      index($0, "package=1 operation=1 ") && $0 ~ /accepted=1$/) initialized = 1
-  if ($3 == worker &&
+  if ($3 == worker && index($0, "companion initialize ")) {
+    pending_init = (index($0, "companion initialize uid=2000 owner=" uid " shell_uid=2000 ") &&
+      index($0, "package=1 operation=1 ") && $0 ~ /accepted=1$/)
+    initialized = connection && pending_init
+    listener = 0
+  }
+  if ($3 == worker && (index($0, "clipboard listener registration ") ||
+                        index($0, "clipboard listener configuration "))) {
+    listener = (connection && initialized &&
       (index($0, "clipboard listener registration accepted=1 ") ||
        index($0, "clipboard listener configuration retained=1 ")) &&
-      $0 ~ /caller_uid=2000$/) listener = 1
+      $0 ~ /caller_uid=2000$/)
+    pending_init = 0
+    if (!listener) initialized = 0
+  }
 }
 END {
   if (apps != 1 || workers != 1 || owners != 1 || uid < 10000 || uid >= 100000 ||
