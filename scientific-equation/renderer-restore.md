@@ -40,3 +40,25 @@ receipt with its adjacent frame and sign and zoom controls, the pulled
 
 This test covers the bound IB fixture on an x86_64 emulator. It leaves
 physical C67 operation, production update signing and finished media open.
+
+## Integration review on 2027-01-01
+
+With ICK at 2aa624e6, the two pinned SURFER engines each reproduced the
+65 × 65 exact, sign-change and zoom-change frames from the retained host
+run byte for byte. The analytical check accepted each with its own
+parameters. The older engine's frame failed the current Android byte
+comparison. The current engine's retained receipt matched 30 frames
+and 28 external launches on API 34. The replay refused 26 corruptions.
+This is a replay of saved evidence. The integrated hosted job and a
+physical C67 run are separate checks.
+
+The [integrated revision](https://github.com/isomorphisms/ai-ci/commit/21c8ae6c2f395bb863d7cc0624d80f7e9f5f21ab)
+flagged the old Conway main key for review. The topic parent had the
+exact inventory blob of its common ancestor. I compared each row with
+the [destination inventory](https://github.com/isomorphisms/ai-ci/blob/d929ae61bcc58c0cbe94451f62d7ad2e8a99f413/idric/source-inventory-v1.tsv)
+by project, relative path, policy and role. Each had one distinct match.
+Of 391 rows, 103 kept their keys and 288 changed branch. The destination
+added 148 rows. The [branch migration](https://github.com/isomorphisms/ai-ci/commit/46164ff7)
+and [owner changes](https://github.com/isomorphisms/ai-ci/commit/f0e47e80)
+account for the old names. Keep the 539 destination rows verbatim.
+The checker, its workflow and both FP16 tables are unchanged.
