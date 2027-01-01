@@ -3,7 +3,7 @@ name: Wiggle retained-frame verifier fixtures
 on:
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - .github/workflows/wiggle-media-fixtures.yml
       - ci/build-toolchain.tsv

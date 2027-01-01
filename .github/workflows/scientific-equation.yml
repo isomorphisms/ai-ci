@@ -87,7 +87,13 @@ jobs:
           grep -Fx 'PASS: independent mutation controls and image impersonation refusal' independent-ib160-verdict.txt
           grep -Fx 'NOT_RUN: finished still, movie, Android exact-restore, physical device' independent-ib160-verdict.txt
 
+      - name: Qualify the declared native ICK compiler
+        id: ick
+        uses: ./ick-host
+
       - name: Independently verify actual engine pixels on both pinned revisions
+        env:
+          ICK: ${{ steps.ick.outputs.compiler }}
         shell: bash
         run: |
           set -euo pipefail
@@ -99,10 +105,6 @@ jobs:
             "$GITHUB_WORKSPACE/independent-renderer-evidence" | tee independent-renderer-verdict.txt
           grep -Fx 'PASS: independent bounded host pixel acceptance; no release promotion' independent-renderer-verdict.txt
           grep -Fx 'NOT_RUN: finished media, Android exact-restore, physical C67' independent-renderer-verdict.txt
-
-      - name: Qualify the declared native ICK compiler
-        id: ick
-        uses: isomorphisms/ai-ci/ick-host@903b2cb27ea572c9c6cb2ffa9f39e0fbf06ec9f8
 
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:

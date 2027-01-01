@@ -41,7 +41,7 @@ awk -F '\t' '
     NR == 1 && $0 != "lane\trepository\trequested_ref\trole\treceipt_owner" { exit 1 }
     $1 == "sms" {
         if (NF != 5 || !($4 in repo) || $2 != repo[$4] || $5 != repo["acceptance"] ||
-            ($4 == "acceptance" && $3 != "main") || $3 == "" || ++seen[$4] != 1) exit 1
+            ($4 == "acceptance" && $3 != "ai-ci") || $3 == "" || ++seen[$4] != 1) exit 1
         print $4 "\t" $2 "\t" $3 "\t" $5
     }
     END { for (role in repo) if (seen[role] != 1) exit 1 }

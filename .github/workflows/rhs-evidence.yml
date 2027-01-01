@@ -2,7 +2,7 @@ name: RHS independent evidence controls
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [ai-ci]
 permissions:
   contents: read
 jobs:

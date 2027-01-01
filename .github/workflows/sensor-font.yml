@@ -2,7 +2,7 @@ name: Independent continuous sensor-font acceptance
 on:
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - 'subpixel/sensor_font_verify.c'
       - 'subpixel/sensor-font/**'

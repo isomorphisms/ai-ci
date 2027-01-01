@@ -18,7 +18,7 @@ on:
       - 'src/workflow_source.h'
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - '.github/workflows/icu-loopback.yml'
       - 'ci/build-toolchain.tsv'
@@ -77,6 +77,14 @@ jobs:
                 print qualified
               }
             ' ci/build-toolchain.tsv > "$evidence/build-toolchain.tsv"
+      - name: Check out the retained Common Crawl record for redirected ranges
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: bl4ckb4ll/syllabus
+          ref: 2b763957af22a3bc77ec379c52176f95d667894b
+          path: .tools/syllabus
+          sparse-checkout: parsers/fixtures/common-crawl/reed-20260906235851
+          persist-credentials: false
       - name: Check out the qualified ICU candidate source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -165,6 +173,7 @@ jobs:
           }
           {
             printf 'source\tcommit\ttree\n'
+            record_source syllabus .tools/syllabus 2b763957af22a3bc77ec379c52176f95d667894b
             record_source ick .ick-host-source "$ICK_SHA"
             record_source idric .tools/Idric "$IDRIC_SHA"
             record_source idric-net .tools/Idric-Net "$IDRIC_NET_SHA"
@@ -181,11 +190,15 @@ jobs:
             sh source-integrity/run.sh "$source" dilapidated-shed/icu "$ICU_SHA" "$evidence/icu-source" -- \
             bash -euo pipefail -c '
               root="$1" work="$2" prefix="$3" evidence="$4" provider="$5"
-              timeout 120 grease "$root/icu/command-accept.grease" "$prefix/bin/icu" "$prefix/bin/response-probe" "$work/fixture" "$work/command" | tee "$evidence/command.log"
+              timeout 120 grease "$root/icu/command-accept.grease" "$prefix/bin/icu" "$prefix/bin/response-probe" "$work/fixture" "$work/command" "$root/.tools/syllabus/parsers/fixtures/common-crawl/reed-20260906235851/range.warc.gz" | tee "$evidence/command.log"
               timeout 120 grease "$root/icu/accept.grease" "$prefix" "$work" "$root" capture | tee "$evidence/capture.log"
               timeout 120 grease "$root/icu/accept.grease" "$prefix" "$work" "$root" proxy | tee "$evidence/proxy.log"
               timeout 120 grease "$root/icu/reject-limit-mutant.grease" "$provider" "$prefix" "$ICK" "$root" "$work/limit-mutant" | tee "$evidence/limit-mutant.log"
               cp "$work/command/accepted.tsv" "$evidence/command.tsv"
+              for check in redirected-archive-exact redirected-archive-shifted-refused redirected-archive-full-refused
+              do
+                grep -Fx "$(printf "%s\tPASS" "$check")" "$evidence/command.tsv"
+              done
               cp "$work/capture-acceptance/accepted.tsv" "$evidence/capture.tsv"
               cp "$work/capture-acceptance/loader-witness.txt" "$evidence/loader-witness.txt"
               cp "$work/proxy-acceptance/accepted.tsv" "$evidence/proxy.tsv"

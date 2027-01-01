@@ -10,7 +10,7 @@ ibrev=e45d4cd328aab363b74160e0fe9878e4eb77c504
 expr='x^4 - x*y^3 - z^4 + z = 0'
 mutant='x^4 - x*y^3 + z^4 + z = 0'
 sparse='+1:4,0,0;-1:1,3,0;-1:0,0,4;+1:0,0,1'
-cc=${CC:-cc}
+cc=${ICK:?set ICK to the qualified native compiler}
 die() { printf '%s\n' "$*" >&2; exit 2; }
 sha() { h=$(sha256sum < "$1") || return; printf '%s\n' "$h" | cut -d ' ' -f 1; }
 check_source() {
@@ -39,7 +39,7 @@ command -v jq >/dev/null || die 'jq required'
 if test "$#" -eq 1 && test "$1" = --oracle-selftest; then
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT HUP INT TERM
-    "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 -fno-fast-math -ffp-contract=off "$here/renderer-oracle.c" -lm -o "$tmp/oracle"
+    "$cc" -fno-link-libatomic -std=c17 -Wall -Wextra -Werror -pedantic -O2 -fno-fast-math -ffp-contract=off "$here/renderer-oracle.c" -lm -o "$tmp/oracle"
     "$tmp/oracle" selftest
     exit
 fi
@@ -58,7 +58,7 @@ binding=$(awk -F '\t' 'NR==2{ print; exit }' "$harvest/equations.tsv" |
 mkdir "$out"
 for file in document.html source.tsv equations.tsv; do cp "$harvest/$file" "$out/$file"; done
 oracle="$out/renderer-oracle"
-"$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 -fno-fast-math -ffp-contract=off "$here/renderer-oracle.c" -lm -o "$oracle"
+"$cc" -fno-link-libatomic -std=c17 -Wall -Wextra -Werror -pedantic -O2 -fno-fast-math -ffp-contract=off "$here/renderer-oracle.c" -lm -o "$oracle"
 "$oracle" selftest
 compiler=$("$cc" --version | sed -n '1p')
 driver="$here/renderer-driver.c"
@@ -93,7 +93,7 @@ qualify() {
     done < "$dest/native-files.txt" > "$dest/native-hashes.jsonl"
     hashes=$(jq -sc 'from_entries' "$dest/native-hashes.jsonl")
     binary="$dest/renderer"
-    set -- "$cc" -std=c17 -Wall -Wextra -Werror -pedantic -O2 -fno-fast-math -ffp-contract=off -I "$root/native/android"
+    set -- "$cc" -fno-link-libatomic -std=c17 -Wall -Wextra -Werror -pedantic -O2 -fno-fast-math -ffp-contract=off -I "$root/native/android"
     if test "$revision" = "$old"; then set -- "$@" -DOLD_API; fi
     set -- "$@" "$driver" "$root/native/android/formula.c" "$root/native/surfer_raytracer.c"
     if test "$revision" = "$current"; then set -- "$@" "$root/native/surfer_vecmath.c"; fi

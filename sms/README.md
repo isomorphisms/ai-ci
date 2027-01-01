@@ -19,7 +19,7 @@ bash sms/run-cross-repository.sh ../Idric-Net ../az ../Idric
 ```
 
 The workflow resolves the [SMS lane manifest](../idric/current-heads-v1.tsv)
-once and checks out those exact commits. The acceptance lane follows ai-ci main
+once and checks out those exact commits. The acceptance lane follows the `ai-ci` branch
 for scheduled runs. A push uses its event commit and a pull request uses its
 exact head. The runner verifies each checkout's GitHub origin, commit and
 tracked source before starting the build.

@@ -9,7 +9,7 @@ on:
       - source-integrity/run.sh
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - charcoal/verify-vendored.grease
       - charcoal/qualify-vendored.grease

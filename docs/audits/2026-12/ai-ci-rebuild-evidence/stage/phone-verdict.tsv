@@ -1,0 +1,13 @@
+meta	schema	aici-stage-verdict-v1
+summary	selected_complete	no
+summary	first_required_failure	none
+summary	first_required_incomplete	device_identity
+summary	disposition	HOLD_FOR_EVIDENCE
+kind	stage_id	attempt	actor	required	selected	depends_on	claim	observation	declared_evidence_validity	evidence_validity	diagnosis	disposition	exit	signal	command	source_identity	producer_digest	log_digest	native_code	detail
+verdict	device_identity	0	catfood	yes	yes	-	device_identity	NOT_RUN	INCOMPLETE	INCOMPLETE	UNKNOWN	HOLD_FOR_EVIDENCE	-	-	-	-	-	-	absent_receipt	no observation for selected stage
+verdict	catfood_legacy_migration	0	catfood	yes	yes	-	catfood_legacy_migration	NOT_RUN	INCOMPLETE	INCOMPLETE	UNKNOWN	HOLD_FOR_EVIDENCE	-	-	-	-	-	-	absent_receipt	no observation for selected stage
+verdict	grease_readable_osh	0	catfood	yes	yes	-	grease_readable_osh	NOT_RUN	INCOMPLETE	INCOMPLETE	UNKNOWN	HOLD_FOR_EVIDENCE	-	-	-	-	-	-	absent_receipt	no observation for selected stage
+verdict	grease_ib_ysh_mapped_index	0	catfood	yes	yes	-	grease_ib_ysh_mapped_index	NOT_RUN	INCOMPLETE	INCOMPLETE	UNKNOWN	HOLD_FOR_EVIDENCE	-	-	-	-	-	-	absent_receipt	no observation for selected stage
+verdict	cloud_storage_osh_help	0	catfood	yes	yes	-	cloud_storage_osh_help	NOT_RUN	INCOMPLETE	INCOMPLETE	UNKNOWN	HOLD_FOR_EVIDENCE	-	-	-	-	-	-	absent_receipt	no observation for selected stage
+verdict	ike_runtime	0	catfood	yes	yes	-	ike_runtime	NOT_RUN	INCOMPLETE	INCOMPLETE	UNKNOWN	HOLD_FOR_EVIDENCE	-	-	-	-	-	-	absent_receipt	no observation for selected stage
+verdict	reddit_direct_dex_jni	0	catfood	yes	yes	-	reddit_direct_dex_jni	NOT_RUN	INCOMPLETE	INCOMPLETE	UNKNOWN	HOLD_FOR_EVIDENCE	-	-	-	-	-	-	absent_receipt	no observation for selected stage

@@ -1,0 +1,93 @@
+name: AZ and Cat Food offline search
+on:
+  pull_request:
+    paths:
+      - az-consumer/**
+      - .github/workflows/az-consumer.yml
+      - .github/actions/android-observer-grease/action.yml
+  push:
+    branches: [ai-ci]
+    paths:
+      - az-consumer/**
+      - .github/workflows/az-consumer.yml
+      - .github/actions/android-observer-grease/action.yml
+  workflow_dispatch:
+    inputs:
+      az:
+        description: Full Ashtray-Archer/az commit
+        type: string
+      catfood:
+        description: Full isomorphisms/catfood commit
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      AZ_SHA: ${{ inputs.az || 'fa231dab2d0a654530d191067f531cc515bac807' }}
+      CATFOOD_SHA: ${{ inputs.catfood || '5e1b1464299dffc440da5b9ea017bf17be773764' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: Ashtray-Archer/az
+          ref: ${{ env.AZ_SHA }}
+          path: _az
+          sparse-checkout: bin
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/catfood
+          ref: ${{ env.CATFOOD_SHA }}
+          path: _catfood
+          sparse-checkout: |
+            .github/workflows
+            ci
+            android
+            tests/fixtures
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/catfood
+          ref: 9599dd1ba25227d34fe682f9e8a5e710590b24b5
+          path: _previous
+          sparse-checkout: |
+            .github/workflows
+            ci
+            android
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: _ithon
+          sparse-checkout: Lib
+          persist-credentials: false
+      - uses: ./.github/actions/android-observer-grease
+      - name: Replay installed AZ and both original broken transports
+        env:
+          ITHON_PYTHON: /usr/bin/python3
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/az-checked.jsonl
+        run: |
+          command -v jq
+          _ithon/ithon az-consumer/replay.pi _az "$AZ_SHA" _catfood "$CATFOOD_SHA" _previous "$GREASE" > "$RUNNER_TEMP/az-observations.tsv"
+          test -s "$ITHON_CHECK_RECEIPT"
+          cat "$RUNNER_TEMP/az-observations.tsv"
+      - name: Keep the input hashes, test results and build records
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: az-consumer-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/az-observations.tsv
+            ${{ runner.temp }}/az-checked.jsonl
+            ${{ runner.temp }}/android-observer-grease/
+          if-no-files-found: error

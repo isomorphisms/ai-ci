@@ -2,6 +2,15 @@
 
 `ai-ci` is a shared contract test suite for AI-authored project work.
 
+[Dependency preflight](dependency-preflight/README.md) retrieves the exact
+archive and verifies its contents before a dependent build. The separate
+Grease source route checks the current job's fixture build and smoke output.
+
+[Document collection](document-collection/README.md) checks each requested
+Flexible Pipes source against the actual cache bytes and a separately restored
+archive. It rejects missing objects even when the retrieval receipt says
+`verified`.
+
 [Source-bound requirement projection](requirements/README.md) canonically
 binds applicable owner/program/target obligations and explicit corrections to
 maintained request bytes without treating retrieval or copied prose as proof of
@@ -164,6 +173,12 @@ second heuristic merge decision.
 
 ## Workflow trigger integrity
 
+The [branch migration tests](tests/branch-migration/README.md) exercise
+Cat Food with fresh and previously narrow clones, compare default-branch
+filters and checkouts, and run consumer fixtures against exact policy pins.
+The separate qualification checks expose incompatible updates and policies
+outside the default history.
+
 A semantic check is only protective when changes to the implementation it
 asserts can actually trigger the workflow. The shared
 `workflow-integrity-v0` contract already provides event-scoped
@@ -244,6 +259,11 @@ causal evidence, and computes the first required failure without erasing
 independent successful scope or dependent `NOT_RUN` stages. The ingestion action
 exercises the first native mapping; Kitchen and Flexible Pipes mappings remain
 pending their owner schemas.
+
+The [Cat Food upgrade action](catfood-upgrade/README.md) tests a required
+operation independently of the submitted report. It observes migration on an
+existing installation, runs the replacement command and checks that user files
+survive. The phone and tablet profiles run as Linux host fixtures.
 
 ## Idriç bounded orthogonal-core acceptance
 

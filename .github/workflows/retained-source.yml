@@ -2,7 +2,7 @@ name: Retained-source host receipt controls
 
 on:
   push:
-    branches: [main]
+    branches: [ai-ci]
     paths:
       - .github/workflows/retained-source.yml
       - grease-fixtures/**

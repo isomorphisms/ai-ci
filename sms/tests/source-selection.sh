@@ -40,7 +40,7 @@ selection="$work/accepted.tsv"
     printf 'role\trepository\trequested_ref\tresolved_sha\treceipt_owner\n'
     printf 'compiler\tdilapidated-shed/Idric\tIdriç\t%s\tisomorphisms/ai-ci\n' "$idric_sha"
     printf 'parser\tdilapidated-shed/Idric-Net\tsms-server-foundation\t%s\tisomorphisms/ai-ci\n' "$idric_net_sha"
-    printf 'service\tAshtray-Archer/az\tmain\t%s\tisomorphisms/ai-ci\n' "$az_sha"
+    printf 'service\tAshtray-Archer/az\taz\t%s\tisomorphisms/ai-ci\n' "$az_sha"
     printf 'acceptance\tisomorphisms/ai-ci\t%s\t%s\tisomorphisms/ai-ci\n' "$event_ref" "$aici_sha"
 } > "$selection"
 
@@ -98,7 +98,7 @@ if AICI_REF="$event_ref" AICI_SHA="$aici_sha" SMS_SOURCE_SELECTION="$selection" 
 fi
 grep -Fx "receipt_owner${tab}isomorphisms/ai-ci" "$receipt" >/dev/null
 grep -Fx "dependency${tab}isomorphisms/ai-ci${tab}$event_ref${tab}$aici_sha${tab}tracked-clean" "$receipt" >/dev/null
-grep -Fx "dependency${tab}Ashtray-Archer/az${tab}main${tab}$az_sha${tab}tracked-clean" "$receipt" >/dev/null
+grep -Fx "dependency${tab}Ashtray-Archer/az${tab}az${tab}$az_sha${tab}tracked-clean" "$receipt" >/dev/null
 grep -Fx "stage${tab}repository_checkouts${tab}PASS" "$receipt" >/dev/null
 grep -Fx "stage${tab}compiler_build${tab}FAIL" "$receipt" >/dev/null
 

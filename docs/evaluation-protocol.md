@@ -30,6 +30,96 @@ evidence attributed to that identity. Preserve global logs as context. Every
 scoped failure check needs paired controls: an unrelated actor's identical
 failure marker must not fail the target, while the target's marker must fail.
 
+## Challenge the proposed test
+
+For [#171](https://github.com/isomorphisms/ai-ci/issues/171), give a second
+reviewer the request, source material and applicable corrections first.
+Before revealing the solution, tests, answer key or verdict, save a dated
+account of the requested result, essential reasoning, acceptable alternatives
+and evidence that could change the reviewer's mind. Distinguish instructions
+from the reviewer's proposed criteria. Disclose prior exposure to the key.
+
+Then compare that account with the proposed test. Try to construct a plausible
+wrong answer that passes, a sound answer it rejects and an omitted requirement
+that changes the outcome. Record unsuccessful searches too. Preserve the
+examples alongside the old and revised verdicts. Check the corrected test on
+both sides of the decision. Once shown, a case counts as public development
+material. Reserve independently prepared unseen variants for qualification.
+Keep disagreements, useful partial results and unknowns visible.
+
+For a build, compare the operation prepared for dispatch against independently
+authorized requirements and the owner's current selection before the first
+worker effect. Then check what actually ran and the delivered result. A
+correctly delivered contradiction still fails. [#181](https://github.com/isomorphisms/ai-ci/issues/181)
+tracks this distinction for Grease.
+
+Apply the same review to the substance of an answer. In mathematics, changing
+the object or domain can change a correct conclusion. In research, inspect
+the inference from evidence and test a qualification that could reverse it.
+For teaching material, ask whether an editor can reconstruct the explanation.
+For architecture, give the consumer two inputs it must distinguish and see
+whether the representation preserves the distinction. The
+[theta exercise](../evals/substantive-review/README.md) includes an accurate
+answer that omits the argument and two valid ways of illustrating it.
+
+### Testing the implementation
+
+When the contract specifies how to compute a result, test two claims
+independently. Does the output match the oracle? Did the implementation use
+the required method? Change the implementation while keeping the inputs,
+expected answers and observers fixed. Choose a forbidden alternative that
+still gets every answer right. If the contract allows that technique
+elsewhere, exercise the exception to catch an overbroad ban.
+
+In [ai-ci #658](https://github.com/isomorphisms/ai-ci/issues/658), a host
+replay rounded signed E5M3 sums and differences through binary16. It matched
+all 512 × 512 operand pairs for each operation. The
+[ICK grid](https://github.com/isomorphisms/ick/blob/942ecb52cf4968f2514d4db1afe0529fbca05783/dmd/qualification/representations/grid.pi)
+also checks negation, equality and ordering. Inverting the comparison of the
+two infinities tests the grid's sensitivity to a wrong answer. It leaves
+the arithmetic untouched. The [implementation control](https://github.com/isomorphisms/ick/blob/68ec23b6056c632fd417670b0d4106c8e70afd5c/dmd/qualification/representations/widen.patch)
+changes the two operators in a temporary library copy. The
+[instruction check](https://github.com/isomorphisms/ick/blob/68ec23b6056c632fd417670b0d4106c8e70afd5c/dmd/qualification/representations/implementation.pi)
+follows each operation in the executable that emitted the grid.
+
+Require these outcomes separately in debug and optimized builds.
+
+| Case | Numerical check | Implementation check |
+| --- | --- | --- |
+| Direct signed E5M3 addition and subtraction | Pass | Accept exact integer sums in units of 2⁻¹⁷ rounded once to E5M3 |
+| Same operators routed through binary16 | Pass | Reject each operator for implicit widening |
+| Product and quotient explicitly requested in Float16 | Pass their separate value tests | Allow both explicit conversions and operations |
+| Inverted infinity comparison in captured output | Reject that comparison | No implementation change |
+
+Inspect the artifact that produced each result. Follow each operator through
+its emitted instructions, inlined code and reachable helpers. A floating-point
+instruction elsewhere in the binary says nothing about the sum. Record the
+revision, target, build options, artifact digest, result counts and the
+instructions or call paths supporting each verdict.
+
+Require evidence of the specific violation. A missing body, unresolved
+helper, failed build or numerical mismatch cannot count as detection of
+widening. If the optimizer eliminates the forbidden path, the control no
+longer challenges the check in that build. Block qualification until the
+control exercises the path and the implementation check catches it.
+
+## Compare outcomes on actual assignments
+
+The weekly review uses all assignments in the week up to ten, then the
+first ten by first recorded time with stable ID as the tie breaker. State the
+population and dates. Keep retries with the original, include missing checks
+and report other consequential incidents separately. Judge the work first.
+Where the same retained inputs allow safe replay, name both revisions and
+compare their decisions on each assignment.
+
+Report wrong work caught and missed among independently judged wrong results,
+and good work accepted and blocked among sound results. Show denominators,
+missing decisions and unresolved judgments separately. Track recurring defects,
+human corrections and whether the revised work succeeded on reassessment.
+Regrading an unchanged answer demonstrates a change in acceptance. Evidence
+of improved work requires a new result. Separate live outcomes, replays and
+constructed controls.
+
 ## Design each case before using it as a gate
 
 Every case declares:
@@ -182,6 +272,13 @@ reliability. Most original rows remain specifications for a future runner. The
 `oracle-meta-*` rows are executed by `tests/semantic-oracles/meta-corpus/` for
 the bounded M01, M02, M04, M06, M09 and M23 scenarios only; that runner does
 not establish execution or soundness for the other rows.
+
+The [continuity development family](../evals/continuity/README.md) adds
+eight public `continuity-dev-*` rows. Its offline job qualifies a bounded
+answer grader and the fresh-command capture path. Each model evaluation
+requires three independent trials on each packet. Unverified commands, stored
+answers and grader controls cannot meet that requirement. The original
+protected continuity and pressure cases remain separate specifications.
 
 ## Sources
 

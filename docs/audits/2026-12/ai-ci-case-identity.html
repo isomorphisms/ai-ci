@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>ai-ci • Holomorphic case identity</title>
+<style>
+:root{color-scheme:light dark;--ink:#17292f;--paper:#fafaf6;--muted:#425961;--line:#c6d2cf;--link:#145f78;--warn:#9c351c;--ok:#14654e}
+@media(prefers-color-scheme:dark){:root{--ink:#f0f2ed;--paper:#172025;--muted:#b3c5ca;--line:#425354;--link:#8ccfde;--warn:#ffab91;--ok:#8fe0bf}}
+body{font:16px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--paper);margin:0 auto;max-width:44rem;padding:clamp(1rem,4vw,3rem)}h1,h2{line-height:1.13;letter-spacing:-.025em}h1{font:600 clamp(1.95rem,5vw,2.7rem)/1.06 Georgia,serif;margin:.55em 0}h2{font-size:1.17rem;margin:1.75em 0 .45em}p{margin:.65rem 0}header{color:var(--muted);font-size:.82rem;letter-spacing:.06em;border-bottom:2px solid var(--ink);padding-bottom:.9rem}a{color:var(--link);text-underline-offset:.18em}table{border-collapse:collapse;width:100%;font-size:.94rem;margin:.8rem 0}th,td{text-align:left;padding:.65rem .4rem;border-bottom:1px solid var(--line)}th:first-child,td:first-child{padding-left:0}th{vertical-align:bottom}td:not(:first-child){font-weight:600;color:var(--ok)}td.miss{color:var(--warn)}code{font-size:.91em;overflow-wrap:anywhere}small,footer,summary{color:var(--muted);font-size:.89rem}details{margin-top:1rem}summary{cursor:pointer}footer{border-top:1px solid var(--line);margin-top:1.25rem;padding-top:.8rem}pre{font-size:.82rem;white-space:pre-wrap;overflow-wrap:anywhere}li{margin:.48em 0}ol{padding-left:1.35em}@media(max-width:480px){table{font-size:.86rem}td,th{padding:.62rem .23rem}}@media print{body{font-size:11pt;padding:0}h2{break-after:avoid}details{break-before:page}}
+</style>
+<body><header>isomorphisms/ai-ci &nbsp; • &nbsp; 15 December 2026 &nbsp; • &nbsp; Host replay</header>
+<h1>ai-ci accepted two mislabeled test results</h1>
+<p>I swapped the results for halving the input and reversing a sign. The verifier accepted the swapped records. All 17 tests of the draft verifier still passed. Comparing the two source files with the edits each case called for identified both errors.</p>
+<p><a href="https://github.com/isomorphisms/ai-ci/pull/372">isomorphisms/ai-ci PR #372, “Bind Holomorphic semantic claims to required cases and observed exits”</a> improves two checks. It rejects a shortened list and detects a different log when the recorded hash stays fixed.</p>
+<h2>Replay of the archived test results</h2>
+<table><thead><tr><th>Change to a local copy</th><th>Default<br><code>932f530</code></th><th>Draft<br><code>af2207a</code></th></tr></thead><tbody>
+<tr><td>Leave all results intact</td><td>Accept</td><td>Accept</td></tr>
+<tr><td>Reverse the order of the rows</td><td>Accept</td><td>Accept</td></tr>
+<tr><td>Remove one result</td><td>Reject</td><td>Reject</td></tr>
+<tr><td>Remove it from the supplied list too</td><td class="miss">Missed</td><td>Reject</td></tr>
+<tr><td>Replace just one log</td><td class="miss">Missed</td><td>Reject</td></tr>
+<tr><td>Use the half-scale result twice</td><td class="miss">Missed</td><td class="miss">Missed</td></tr>
+<tr><td>Exchange the two complete results</td><td class="miss">Missed</td><td class="miss">Missed</td></tr></tbody></table>
+<small>“Missed” means the verifier accepted altered evidence. The original archives had six correctly labeled source files each. No defect in the original results is alleged.</small>
+<h2>Why the exchange worked</h2>
+<p>The <a href="https://github.com/isomorphisms/ai-ci/blob/af2207a813ad12221fe45fad55e052050931e66a/validators/verify_semantic_mutants.sh#L126-L161">verifier</a> compares the files with the hashes given in the same result. Both cases are supposed to produce a mathematical mismatch. Exchanging the complete sets keeps each hash correct and every filename present. Counting different programs would catch the duplicate but would allow the exchange.</p>
+<p>In the original first real-component comparison, the correct value is about 0.00411523. The half-scale case produced 0.000128601. The sign error produced −0.00411523. Each is a real mismatch with a different cause.</p>
+<h2>What to test before merging</h2>
+<p>Bind each case name to its expected change to the <a href="https://github.com/isomorphismes/holomorphic/blob/7041b262c553e295b9769ebb84b7cb626e2ce50e/android/app/src/main/cpp/holomorphic_walk.c">pinned source</a>. I reconstructed all six source files independently of the submitted records from the <a href="https://github.com/isomorphisms/ai-ci/blob/af2207a813ad12221fe45fad55e052050931e66a/tests/semantic-oracles/holomorphic-t1/run.sh#L114-L131">specified edits</a>. Byte comparison accepted the originals and reordered rows, flagged the duplicated case, and flagged both exchanged cases. Keep the draft’s log checks too. A source comparison alone misses the changed log.</p>
+<p>The equivalent Cat Food test is to run a different operation under the migration name. The check should demand the replacement command’s output and compare the protected files before and after the upgrade.</p>
+<h2>How to repeat the comparison</h2>
+<ol><li>Use each archive with the corresponding revision of <code>validators/verify_semantic_mutants.sh</code> and <code>tests/semantic-oracles/holomorphic-t1/</code>. Verify the archive hash. Restore the executable bit on <code>*.bin</code> after unpacking. The verifier checks that bit. No archived executable was run.</li>
+<li>Start each trial from a fresh copy. For the exchange, swap the <code>scale-half</code> and <code>wrong-real-sign</code> prefixes of the candidate source, binary, smoke log and semantic log. Swap those names in the case ID and test name columns of <code>aici-holomorphic-t1.tsv</code>. Keep each set of hashes with its bytes. For the duplicate, copy the half-scale set over the sign set and give the copied row the sign case’s names.</li>
+<li>Use the original subject, verifier revision, oracle, seed, target and compiler parameters for each replay. The draft also takes the compiler digest. Run the verifier and its <code>receipt_meta_tests.sh</code> on the originals and both altered sets. The default suite rejected its 13 internal controls and the draft rejected its 17 on all three inputs.</li></ol>
+<footer><a href="https://github.com/isomorphisms/ai-ci/actions/runs/49706413483/artifacts/16958206135">Default archive</a> · <a href="https://github.com/isomorphisms/ai-ci/commit/932f5303bf217b668e8debc7ca2371418b8cd37d">Default revision</a> · <a href="https://github.com/isomorphisms/ai-ci/actions/runs/47118743887/artifacts/15726449360">Draft archive</a> · <a href="https://github.com/isomorphisms/ai-ci/commit/af2207a813ad12221fe45fad55e052050931e66a">Draft revision</a><p>Both archive hashes matched GitHub. This tested the result verifier locally. It did not rerun the original compilation, the full workflow or a device.</p></footer>
+<details><summary>Archive hashes and local results</summary><pre>Default SHA-256   2e9444d062eea2390cbaf161472a38c269bc4aa3ecbfe5bf1b57896127ddc345
+Draft SHA-256     048b3241cb30cba69f3f08a7cd5444e67ed83f7a8ba012ec5b9298f59037e2b5
+
+source disagreement	none
+default	unchanged	0	AICI-SEMANTIC-RECEIPT-ACCEPTED cases=6 source=7041b262c553e295b9769ebb84b7cb626e2ce50e oracle=hand-derived-six-values layer=host-CPU-not-GPU-or-device
+default	original suite	0	AICI-META-ACCEPTANCE valid=1 invalid-rejected=13 invalid-accepted=0
+default	cut receipt	1	AICI-SEMANTIC-RECEIPT-REJECT missing-declared-case wrong-real-sign
+source disagreement	wrong-real-sign
+default	cut both	0	AICI-SEMANTIC-RECEIPT-ACCEPTED cases=6 source=7041b262c553e295b9769ebb84b7cb626e2ce50e oracle=hand-derived-six-values layer=host-CPU-not-GPU-or-device
+source disagreement	wrong-real-sign
+default	swap log	0	AICI-SEMANTIC-RECEIPT-ACCEPTED cases=6 source=7041b262c553e295b9769ebb84b7cb626e2ce50e oracle=hand-derived-six-values layer=host-CPU-not-GPU-or-device
+source disagreement	none
+candidate count 5
+default	suite on duplicate computation	0	AICI-META-ACCEPTANCE valid=1 invalid-rejected=13 invalid-accepted=0
+default	duplicate computation	0	AICI-SEMANTIC-RECEIPT-ACCEPTED cases=6 source=7041b262c553e295b9769ebb84b7cb626e2ce50e oracle=hand-derived-six-values layer=host-CPU-not-GPU-or-device
+source disagreement	wrong-real-sign
+candidate count 6
+default	suite on exchanged assignments	0	AICI-META-ACCEPTANCE valid=1 invalid-rejected=13 invalid-accepted=0
+default	exchange two assignments	0	AICI-SEMANTIC-RECEIPT-ACCEPTED cases=6 source=7041b262c553e295b9769ebb84b7cb626e2ce50e oracle=hand-derived-six-values layer=host-CPU-not-GPU-or-device
+source disagreement	scale-half,wrong-real-sign
+default	reverse row order	0	AICI-SEMANTIC-RECEIPT-ACCEPTED cases=6 source=7041b262c553e295b9769ebb84b7cb626e2ce50e oracle=hand-derived-six-values layer=host-CPU-not-GPU-or-device
+source disagreement	none
+source disagreement	none
+draft	unchanged	0	AICI-SEMANTIC-RECEIPT-ACCEPTED cases=6 source=7041b262c553e295b9769ebb84b7cb626e2ce50e oracle=hand-derived-six-values layer=host-CPU-not-GPU-or-device
+draft	original suite	0	AICI-META-ACCEPTANCE valid=1 invalid-rejected=17 invalid-accepted=0
+draft	cut receipt	1	AICI-SEMANTIC-RECEIPT-REJECT missing-declared-case wrong-real-sign
+source disagreement	wrong-real-sign
+draft	cut both	1	AICI-SEMANTIC-MANIFEST-DRIFT
+source disagreement	wrong-real-sign
+draft	swap log	1	AICI-SEMANTIC-LOG-DRIFT case=wrong-real-sign
+source disagreement	none
+candidate count 5
+draft	suite on duplicate computation	0	AICI-META-ACCEPTANCE valid=1 invalid-rejected=17 invalid-accepted=0
+draft	duplicate computation	0	AICI-SEMANTIC-RECEIPT-ACCEPTED cases=6 source=7041b262c553e295b9769ebb84b7cb626e2ce50e oracle=hand-derived-six-values layer=host-CPU-not-GPU-or-device
+source disagreement	wrong-real-sign
+candidate count 6
+draft	suite on exchanged assignments	0	AICI-META-ACCEPTANCE valid=1 invalid-rejected=17 invalid-accepted=0
+draft	exchange two assignments	0	AICI-SEMANTIC-RECEIPT-ACCEPTED cases=6 source=7041b262c553e295b9769ebb84b7cb626e2ce50e oracle=hand-derived-six-values layer=host-CPU-not-GPU-or-device
+source disagreement	scale-half,wrong-real-sign
+draft	reverse row order	0	AICI-SEMANTIC-RECEIPT-ACCEPTED cases=6 source=7041b262c553e295b9769ebb84b7cb626e2ce50e oracle=hand-derived-six-values layer=host-CPU-not-GPU-or-device
+source disagreement	none
+</pre></details>
+</body></html>
