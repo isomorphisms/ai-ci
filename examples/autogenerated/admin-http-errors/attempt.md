@@ -81,3 +81,22 @@ its APK is `07e4cf705d656facceda391f20caebc1eafcb0c83f1d7c29a80eb6a8498b4dfc`.
 The retained 31/23/23/15 host refusal gates also pass. ART and installed
 execution of this repair and the HTTP phases remain `NOT_RUN`. Live admin
 authentication and physical C67 behavior remain separate unverified outcomes.
+
+## Integration review on 2027-01-01
+
+The native D Grease runner completed the record, diagnostic and HTTP
+controls with 31, 23 and 23 expected refusals. The transport fixture
+cannot establish an installed 503 or 404 presentation. A fresh installed
+run must still exercise termination, recovery and the public error path.
+
+The [integrated revision](https://github.com/isomorphisms/ai-ci/commit/ec57bcb3684014bd52be68d025c6b2728631ea0b)
+flagged the old Conway main key for review. The topic parent had the
+exact inventory blob of its common ancestor. I compared each row with
+the [destination inventory](https://github.com/isomorphisms/ai-ci/blob/d929ae61bcc58c0cbe94451f62d7ad2e8a99f413/idric/source-inventory-v1.tsv)
+by project, relative path, policy and role. Each had one distinct match.
+Of 160 rows, 62 kept their keys and 87 changed only branch. Four dirichlet
+and seven subriemannian rows also changed owner. The destination added
+379 rows. The [branch migration](https://github.com/isomorphisms/ai-ci/commit/46164ff7)
+and [owner changes](https://github.com/isomorphisms/ai-ci/commit/f0e47e80)
+account for the old names. Keep the 539 destination rows verbatim.
+The checker, its workflow and both FP16 tables are unchanged.
