@@ -3,6 +3,7 @@ from builtins import OSError, SystemExit, ValueError, dict, list, object
 from pathlib import Path
 import hashlib
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -10,7 +11,13 @@ import sys
 import tempfile
 
 here ∈ str ← str(Path(__file__).resolve().parent)
-source ∈ str ← "4aff20c093bad5a6094ac48a9c8052f36e05a0c1"
+fixture_source ∈ str ← "4aff20c093bad5a6094ac48a9c8052f36e05a0c1"
+fixture_hash ∈ str ← "b7ff82a88fb7ec3868d6c84ad3f6a27cf32b77333520090fb1267a4312ef13d5"
+args ∈ list[str] ← sys.argv
+if len(args) != 3 and len(args) != 4:
+    raise SystemExit("usage: verify.pi phone|tablet EXTRACTED_BUNDLE [EXPECTED_PACKAGED_COMMIT]")
+packaged ∈ bool ← len(args) == 4
+expected_source ∈ str ← args[3] if packaged else fixture_source
 policy_hash ∈ str ← "ce433383570355571474b1d971c871557c865dddcf61e4501be276772abcb41a"
 launcher_hash ∈ str ← "156a49f3f61db42daad8fb576fcf9699a60aa3251926bba91d63b13d2e93cc4a"
 operation ∈ str ← "catfood_legacy_migration"
@@ -37,6 +44,8 @@ def materialize(bundle ∈ str, root ∈ str) → None:
     inputs ∈ list[str] ← ["run.sh", "config.sh", "bundle-source-commit"]
     for name in dependencies:
         inputs.append(android + name)
+    if packaged:
+        inputs.extend(["payload/fixture.tar.gz", "payload/fixture-policy.tsv"])
     inventory ∈ list[str] ← []
     for name in inputs:
         original ∈ str ← bundle + "/" + name
@@ -47,8 +56,13 @@ def materialize(bundle ∈ str, root ∈ str) → None:
         inventory.append(name + "\t" + digest(root + "/" + name) + "\n")
     material ∈ str ← str(hashlib.sha256("".join(inventory).encode()).hexdigest())
     print("input-sha256\t" + material, file=sys.stderr)
-    require(str(Path(root, "bundle-source-commit").read_text()) == source + "\n", "wrong-source")
-    require(digest(here + "/fixture-policy.tsv") == policy_hash, "unbound-approval")
+    require(bool(re.fullmatch("[0-9a-f]{40}", expected_source)), "invalid-source")
+    require(bytes(Path(root, "bundle-source-commit").read_bytes()) == bytes((expected_source + "\n").encode()), "wrong-source")
+    if packaged:
+        require(digest(root + "/payload/fixture.tar.gz") == fixture_hash, "wrong-fixture")
+        require(digest(root + "/payload/fixture-policy.tsv") == policy_hash, "unbound-approval")
+    else:
+        require(digest(here + "/fixture-policy.tsv") == policy_hash, "unbound-approval")
 
 def instrument(root ∈ str) → None:
     # The real selector, run_case body, handler and installer calls stay in
@@ -73,13 +87,16 @@ def environment(probe ∈ str, target ∈ str) → dict[str, str]:
         "ro.product.cpu.abi) echo " + profiles[target] + " ;;\n" +
         "ro.build.fingerprint) echo aici-host-fixture ;;\nesac\n")
     os.chmod(getprop, 0o755)
-    return {"PATH": "/usr/bin:/bin", "HOME": probe, "TMPDIR": probe, "LC_ALL": "C",
+    env ∈ dict[str, str] ← {"PATH": "/usr/bin:/bin", "HOME": probe, "TMPDIR": probe, "LC_ALL": "C",
         "CATFOOD_GETPROP": getprop, "CATFOOD_DEVICE_ID": "aici-host-" + target,
-        "CATFOOD_ANDROID_APPROVED_OBLIGATIONS": here + "/fixture-policy.tsv",
-        "CATFOOD_ANDROID_APPROVED_OBLIGATIONS_SHA256": policy_hash,
-        "TAR_OPTIONS": "--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu",
         "ACCEPTANCE_RECEIPTS": probe + "/receipts", "AICI_PROBE": probe,
         "AICI_OPERATION": operation, "AICI_HANDLER": handler}
+    # Only the historical control builds the package and borrows test approval.
+    if not packaged:
+        env["CATFOOD_ANDROID_APPROVED_OBLIGATIONS"] ← here + "/fixture-policy.tsv"
+        env["CATFOOD_ANDROID_APPROVED_OBLIGATIONS_SHA256"] ← policy_hash
+        env["TAR_OPTIONS"] ← "--sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu"
+    return env
 
 def check_coverage(required ∈ dict[str, str], dispatch ∈ list[str]) → None:
     # Start at each obligation, never at a submitted list of successes.
@@ -133,7 +150,7 @@ def check_result(probe ∈ str, fixture ∈ str, target ∈ str) → None:
     require(str(Path(probe, "protected/status").read_text()) == "4\n", "wrong-refusal")
 
     launcher ∈ str ← commands + "grease"
-    installed ∈ str ← workspace + "/packages/fixture-" + target + "/" + source + "/bin/grease"
+    installed ∈ str ← workspace + "/packages/fixture-" + target + "/" + fixture_source + "/bin/grease"
     require(os.path.islink(launcher) and str(os.path.realpath(launcher)) == installed and regular(installed) and
         os.access(launcher, os.X_OK) and digest(launcher) == launcher_hash, "wrong-launcher")
     result ∈ object ← subprocess.run(["/bin/sh", launcher], cwd=probe, capture_output=True,
@@ -165,9 +182,6 @@ def observe(target ∈ str, bundle ∈ str, probe ∈ str) → None:
     check_result(probe, work + "/catfood-fixture", target)
     require(int(result.returncode) == 0, "runner-failed")
 
-args ∈ list[str] ← sys.argv
-if len(args) != 3:
-    raise SystemExit("usage: verify.pi phone|tablet EXTRACTED_BUNDLE")
 try:
     with tempfile.TemporaryDirectory(prefix="aici-catfood-") as directory:
         observe(args[1], str(Path(args[2]).resolve()), str(directory))
@@ -178,4 +192,5 @@ except (OSError, subprocess.TimeoutExpired) as problem:
     print("HOLD_FOR_EVIDENCE\tincomplete-observation")
     print(str(problem), file=sys.stderr)
     raise SystemExit(2)
-print("ACCEPT_SCOPE\t" + args[1] + "\t" + operation + "\thost-fixture")
+scope ∈ str ← "host-package\t" + expected_source if packaged else "host-fixture"
+print("ACCEPT_SCOPE\t" + args[1] + "\t" + operation + "\t" + scope)

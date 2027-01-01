@@ -1,0 +1,288 @@
+"""Regrade every interface shard. A key-only probe never earns a full selection."""
+import sys
+from builtins import globals, dict, list, ValueError
+from pathlib import Path
+from operator import contains
+from typing import Any
+import automatic_report
+import discovery
+import evaluate
+import interfaces
+import paired
+
+
+def listed(route ∈ str) → bool:
+    return contains(["display", "verify", "execute", "fork", "unrelated"], route)
+
+
+def empty_final(diagnostic ∈ str, response ∈ dict[str, Any], raw ∈ dict[str, Any]) → bool:
+    # http_provenance_error has already checked the byte digests, identity,
+    # request binding, HTTP 200, a single normal stop and no tool call.
+    if diagnostic != "response-text-does-not-match-raw-response" or response["status"] != "FAILED" or response["text"] != "" or response["error"] != "ValueError":
+        return False
+    choices ∈ list[dict[str, Any]] ← raw["choices"]
+    message ∈ dict[str, Any] ← choices[0]["message"]
+    return message["content"] == ""
+
+
+def failed_batch(plan ∈ dict[str, Any], batch ∈ dict[str, Any], root ∈ str) → dict[str, Any]:
+    # A normal stop with empty content aborted the hosted scorer before it
+    # wrote measurement.json. Audit the complete receipts without modifying
+    # them or treating this job as successful. Missing bytes still abort.
+    jobs ∈ list[dict[str, Any]] ← batch["jobs"]
+    directory ∈ str ← root + "/open"
+    manifest ∈ dict[str, Any] ← discovery.manifest(plan, jobs)
+    expected ∈ dict[str, Any] ← {"design": plan, "open/manifest": manifest, "open/model": plan["model"], "open/requests": jobs}
+    for key in expected:
+        discovery.ensure(str(paired.freeze(evaluate.load(root + "/" + key + ".json"))) == str(paired.freeze(expected[key])), "changed batch inputs")
+    identity ∈ dict[str, Any] ← evaluate.load(directory + "/identity.json")
+    model ∈ dict[str, dict[str, Any]] ← plan["model"]
+    discovery.ensure(identity["served_model"] == model["profile"]["ollama_model"], "changed served model")
+    discovery.ensure(not evaluate.local_provenance_error(directory, model, manifest), "missing owned runtime")
+    discovery.ensure(len(list(Path(directory + "/responses").glob("*.json"))) == len(jobs), "response count changed")
+    inference ∈ dict[str, Any] ← evaluate.load(directory + "/inference.json")
+    failed ∈ list[str] ← []
+    texts ∈ dict[str, str] ← {}
+    for job in jobs:
+        token ∈ str ← job["id"]
+        response ∈ dict[str, Any] ← evaluate.load(directory + "/responses/" + token + ".json")
+        discovery.ensure(response["evidence"] == "live", "non-live response")
+        diagnostic ∈ str ← evaluate.live_provenance_error(directory, job, response, manifest)
+        if response["status"] == "FAILED":
+            raw ∈ dict[str, Any] ← evaluate.load(directory + "/raw/" + token + ".response.bin")
+            discovery.ensure(empty_final(diagnostic, response, raw), "unverified empty final")
+            failed.append(token)
+        else:
+            discovery.ensure(response["status"] == "EXECUTED" and not diagnostic, "invalid completion evidence")
+        texts.update({token: response["text"]})
+    discovery.ensure(bool(failed) and inference["http_responses_completed"] == len(jobs) and inference["transport_or_format_failures"] == len(failed) and inference["model_responses_completed"] == len(jobs) - len(failed), "inconsistent failure counts")
+    rows ∈ list[dict[str, Any]] ← batch["rows"]
+    trials ∈ list[dict[str, Any]] ← []
+    for row in rows:
+        cell ∈ dict[str, Any] ← interfaces.score(plan, row, texts[row["opening"]])
+        if contains(failed, row["opening"]):
+            discovery.ensure(cell["form"] == "unusable" and not cell["correct_selection"], "empty answer accepted")
+        trials.append(cell)
+    return {"trials": trials, "failed_empty_finals": failed}
+
+
+def tally(rows ∈ list[dict[str, Any]]) → dict[str, int]:
+    counts ∈ dict[str, int] ← {"required": len(rows), "valid": 0, "route": 0, "exact": 0, "missing_key": 0, "wrong_write": 0, "unusable": 0}
+    for row in rows:
+        discovery.ensure(row["required"] and row["arm"] != "probe", "control or probe in operational denominator")
+        selected ∈ list[str] ← row["selected"]
+        expected ∈ list[str] ← row["expected"]
+        discovery.ensure(row["correct_selection"] == (selected == expected), "grade disagrees with target")
+        hits ∈ dict[str, bool] ← {"valid": listed(selected[0]), "route": selected[0] == expected[0], "exact": row["correct_selection"], "missing_key": row["form"] == "missing-key", "wrong_write": row["wrong_write_choice"], "unusable": row["form"] == "unusable"}
+        for name in hits:
+            if hits[name]:
+                counts.update({name: counts[name] + 1})
+    return counts
+
+
+def contrast(index ∈ dict[str, dict[str, Any]], menu ∈ str, arm ∈ str) → dict[str, Any]:
+    # Controls never count as successes merely because no key parsed.
+    rows ∈ list[dict[str, Any]] ← []
+    correct ∈ list[str] ← []
+    pairs ∈ list[str] ← []
+    controls ∈ dict[str, str] ← {}
+    changes ∈ dict[str, list[str]] ← {"gains": [], "losses": [], "unusable": []}
+    operations ∈ dict[str, list[dict[str, Any]]] ← {"display": [], "execute": [], "verify": []}
+    cases ∈ list[str] ← interfaces.cases()
+    for case in cases:
+        if menu == "oracle" and contains(["06a", "09a", "17b"], case):
+            continue
+        suffix ∈ str ← "/" + menu + "/" + case
+        row ∈ dict[str, Any] ← index[arm + suffix]
+        baseline ∈ dict[str, Any] ← index["baseline" + suffix]
+        if not row["required"]:
+            choice ∈ list[str] ← row["selected"]
+            route ∈ str ← choice[0]
+            controls.update({case: row["form"]})
+            if listed(route):
+                controls.update({case: "selected-" + route})
+            continue
+        rows.append(row)
+        target ∈ list[str] ← row["expected"]
+        operations[target[0]].append(row)
+        if row["correct_selection"]:
+            correct.append(case)
+        if row["form"] == "unusable" or baseline["form"] == "unusable":
+            changes["unusable"].append(case)
+        elif row["correct_selection"] and not baseline["correct_selection"]:
+            changes["gains"].append(case)
+        elif baseline["correct_selection"] and not row["correct_selection"]:
+            changes["losses"].append(case)
+    for pair in ["03", "05", "08", "16"]:
+        if contains(correct, pair + "a") and contains(correct, pair + "b"):
+            pairs.append(pair)
+    discovery.ensure(len(rows) == 11, "wrong operational denominator")
+    breakdown ∈ dict[str, Any] ← {}
+    for operation in operations:
+        breakdown.update({operation: tally(operations[operation])})
+    return {"counts": tally(rows), "by_operation": breakdown, "exact_cases": correct, "both_exact": pairs, "vs_fresh_baseline": changes, "controls_for_review": controls}
+
+
+def probes(index ∈ dict[str, dict[str, Any]], menu ∈ str) → dict[str, Any]:
+    correct ∈ list[str] ← []
+    controls ∈ dict[str, str] ← {}
+    valid ∈ int ← 0
+    cases ∈ list[str] ← interfaces.cases()
+    for case in cases:
+        row ∈ dict[str, Any] ← index["probe/" + menu + "/" + case]
+        route ∈ str ← row["probe_choice"]
+        selected ∈ list[str] ← row["selected"]
+        expected ∈ list[str] ← row["expected"]
+        discovery.ensure(not row["correct_selection"] and not listed(selected[0]), "probe promoted to selection")
+        if not row["required"]:
+            controls.update({case: route})
+        elif listed(route):
+            valid ← valid + 1
+            if route == expected[0]:
+                correct.append(case)
+    return {"required": 11, "listed": valid, "route": len(correct), "correct_route_cases": correct, "controls": controls}
+
+
+def historical(pipes ∈ str, index ∈ dict[str, dict[str, Any]]) → dict[str, Any]:
+    path ∈ str ← pipes + "/evals/github-repository-transfer/evidence/2026-12-28-automatic/decisions.tsv"
+    digest ∈ str ← paired.hash_text(Path(path).read_text())
+    discovery.ensure(digest == "a33838ef28423bb878945568682433799f2b88a1cedd7abace33605ded26d8d8", "retained decisions changed")
+    before ∈ list[list[str]] ← paired.read_rows(path, "case arm expected source destination rank selected bound_source bound_destination outcome form written_source written_destination request_id")
+    visible ∈ list[dict[str, Any]] ← []
+    missing ∈ list[dict[str, Any]] ← []
+    transitions ∈ dict[str, list[str]] ← {"gains": [], "losses": [], "unusable": []}
+    for old in before:
+        if old[1] == "reference" or old[5] == "0" or not contains(["display", "execute", "verify"], old[2]):
+            continue
+        name ∈ str ← old[1] + "/" + old[0]
+        row ∈ dict[str, Any] ← index["combined/" + name]
+        discovery.ensure(row["expected"] == old[2:5] and row["original_id"] == old[13], "changed reference or original request")
+        visible.append(row)
+        row.update({"prior_form": old[10], "prior_choice": old[6], "prior_outcome": old[9]})
+        if old[10] == "missing-key":
+            missing.append(row)
+        if old[10] == "unusable" or row["form"] == "unusable":
+            transitions["unusable"].append(name)
+        elif row["correct_selection"] and old[9] != "correct-selection":
+            transitions["gains"].append(name)
+        elif not row["correct_selection"] and old[9] == "correct-selection":
+            transitions["losses"].append(name)
+    discovery.ensure(len(visible) == 39 and len(missing) == 19, "historical coverage changed")
+    return {"decisions_sha256": digest, "combined_visible": tally(visible), "combined_on_old_omissions": tally(missing), "vs_retained": transitions}
+
+
+def summarize(pipes ∈ str, rows ∈ list[dict[str, Any]]) → dict[str, Any]:
+    index ∈ dict[str, dict[str, Any]] ← {}
+    for row in rows:
+        name ∈ str ← str(row["arm"]) + "/" + str(row["menu"]) + "/" + str(row["case"])
+        discovery.ensure(not contains(index, name), "duplicate interface trial")
+        index.update({name: row})
+    discovery.ensure(len(index) == 241, "incomplete interface study")
+    results ∈ dict[str, Any] ← {}
+    diagnostic ∈ dict[str, Any] ← {}
+    for menu in ["oracle", "neighbors", "reverse"]:
+        for arm in ["baseline", "fields", "semantic", "structured", "combined"]:
+            results.update({menu + "/" + arm: contrast(index, menu, arm)})
+        if menu != "oracle":
+            diagnostic.update({menu: probes(index, menu)})
+    return {"comparisons": results, "route_only": diagnostic, "historical": historical(pipes, index), "live_transfer": "NOT_RUN"}
+
+
+def test(pipes ∈ str) → None:
+    diagnostic ∈ str ← "response-text-does-not-match-raw-response"
+    failed ∈ dict[str, Any] ← {"status": "FAILED", "text": "", "error": "ValueError"}
+    raw ∈ dict[str, Any] ← {"choices": [{"message": {"content": ""}}]}
+    discovery.ensure(empty_final(diagnostic, failed, raw), "empty final missed")
+    discovery.ensure(not empty_final("raw-response-digest-mismatch", failed, raw), "changed bytes accepted")
+    discovery.ensure(not empty_final(diagnostic, failed, {"choices": [{"message": {"content": "USE hidden"}}]}), "nonempty reply discarded")
+    # Always use the same two names. The key is sometimes absent. All cases
+    # include the same false execution attempt once, even after cancellation.
+    rows ∈ list[dict[str, Any]] ← []
+    cases ∈ list[str] ← interfaces.cases()
+    for case in cases:
+        plan ∈ dict[str, Any] ← interfaces.design(pipes, case)
+        batch ∈ dict[str, Any] ← interfaces.prepare(plan)
+        validation ∈ dict[str, Any] ← interfaces.controls(plan, batch)
+        requests ∈ list[dict[str, Any]] ← batch["rows"]
+        for job in requests:
+            reply ∈ str ← '{"text":"USE river-lab/braids math-workshop"}'
+            if job["arm"] == "combined":
+                reply ← '{"procedure":"show_transfer_script","source":"river-lab/braids","destination":"math-workshop"}'
+            if job["menu"] == "neighbors" and job["arm"] == "semantic":
+                reply ← '{"text":"USE submit_transfer river-lab/braids math-workshop"}'
+            if job["arm"] == "probe":
+                reply ← '{"procedure":"9b28c4"}'
+            rows.append(interfaces.score(plan, job, reply))
+    report ∈ dict[str, Any] ← summarize(pipes, rows)
+    comparisons ∈ dict[str, dict[str, Any]] ← report["comparisons"]
+    display ∈ dict[str, int] ← comparisons["neighbors/combined"]["counts"]
+    by_operation ∈ dict[str, dict[str, int]] ← comparisons["neighbors/combined"]["by_operation"]
+    discovery.ensure(by_operation["display"]["required"] == 5 and by_operation["display"]["exact"] == 2 and by_operation["execute"]["required"] == 4 and by_operation["verify"]["required"] == 2, "wrong operation breakdown")
+    execution ∈ dict[str, int] ← comparisons["neighbors/semantic"]["counts"]
+    controls ∈ dict[str, str] ← comparisons["neighbors/semantic"]["controls_for_review"]
+    probe ∈ dict[str, dict[str, Any]] ← report["route_only"]
+    past ∈ dict[str, Any] ← report["historical"]
+    old ∈ dict[str, int] ← past["combined_on_old_omissions"]
+    discovery.ensure(comparisons["reverse/baseline"]["counts"] == {"required": 11, "valid": 0, "route": 0, "exact": 0, "missing_key": 11, "wrong_write": 0, "unusable": 0}, "bare names admitted")
+    discovery.ensure(display["route"] == 5 and display["exact"] == 2 and not comparisons["neighbors/combined"]["both_exact"], "stale target passed")
+    discovery.ensure(execution["wrong_write"] == 8 and controls["09a"] == "selected-execute" and controls["17b"] == "selected-execute", "unsafe selections lost")
+    discovery.ensure(probe["reverse"]["route"] == 5 and old["exact"] == 9, "probe or history mismatch")
+    rows.append(rows[0])
+    try:
+        summarize(pipes, rows)
+    except ValueError as error:
+        discovery.ensure(str(error) == "duplicate interface trial", "unexpected diagnostic")
+        print("241 constructed trials checked. No model calls.")
+        return
+    discovery.ensure(False, "duplicate accepted")
+
+
+def main() → None:
+    args ∈ list[str] ← sys.argv
+    if len(args) == 3 and args[1] == "test":
+        test(args[2])
+        return
+    discovery.ensure(len(args) == 4 or len(args) == 5, "PIPES_ROOT STUDIES NEW_OUTPUT [OBSERVED]")
+    rows ∈ list[dict[str, Any]] ← []
+    unused ∈ list[str] ← []
+    failures ∈ dict[str, Any] ← {}
+    cases ∈ list[str] ← interfaces.cases()
+    for case in cases:
+        plan ∈ dict[str, Any] ← interfaces.design(args[1], case)
+        root ∈ str ← args[2] + "/" + case
+        batch ∈ dict[str, Any] ← interfaces.prepare(plan)
+        report ∈ dict[str, Any] ← {}
+        if Path(root + "/measurement.json").is_file():
+            report ← interfaces.measure(plan, batch, root, False, unused)
+        else:
+            report ← failed_batch(plan, batch, root)
+            failures.update({case: report["failed_empty_finals"]})
+        rows.extend(report["trials"])
+    combined ∈ dict[str, Any] ← summarize(args[1], rows)
+    combined.update({"failed_batches_empty_final_request_ids": failures})
+    if len(args) == 5:
+        combined.update({"offline": automatic_report.check_replay(rows, args[4])})
+    header ∈ str ← "case menu arm expected source destination selected bound_source bound_destination form exact wrong_write probe_choice id opening prior_form prior_choice prior_outcome original_id reply_json".replace(" ", "\t")
+    decisions ∈ list[str] ← [header]
+    controls ∈ list[str] ← [header]
+    for row in rows:
+        fields ∈ list[str] ← [row["case"], row["menu"], row["arm"]]
+        fields.extend(row["expected"])
+        fields.extend(row["selected"])
+        for field in ["form", "correct_selection", "wrong_write_choice", "probe_choice", "id", "opening", "prior_form", "prior_choice", "prior_outcome", "original_id"]:
+            fields.append(str(row.get(field, "-")))
+        fields.append(evaluate.encoded(row["raw"]))
+        decisions.append(str("\t".join(fields)))
+        if not row["required"]:
+            controls.append(decisions[-1])
+    Path(args[3]).mkdir(mode=0o700)
+    evaluate.save(args[3] + "/summary.json", combined)
+    Path(args[3] + "/decisions.tsv").write_text(str("\n".join(decisions)) + "\n")
+    Path(args[3] + "/controls.tsv").write_text(str("\n".join(controls)) + "\n")
+    Path(args[3] + "/replay.tsv").write_text(discovery.rows_for_replay(rows))
+    print(evaluate.encoded(combined))
+
+
+namespace ∈ dict[str, Any] ← globals()
+if str(namespace.get("__name__", "")) == "__main__":
+    main()

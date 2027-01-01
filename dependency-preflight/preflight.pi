@@ -1,0 +1,188 @@
+"""Fetch a declared dependency once and stage only verified material."""
+import hashlib
+import io
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+from builtins import ValueError, OSError, type, dict, list, open, globals
+
+def require(ok ∈ bool, reason ∈ str) → None:
+    if not ok:
+        raise ValueError(reason)
+
+def digest(data ∈ bytes) → str:
+    return str(hashlib.sha256(data).hexdigest())
+
+def contract(raw ∈ str) → dict[str, str]:
+    pins ∈ dict[str, str] ← {}
+    lines ∈ list[str] ← raw.splitlines()
+    for line in lines:
+        fields ∈ list[str] ← line.split("\t")
+        require(len(fields) == 2 and fields[1] != "" and not (fields[0] in pins), "invalid or duplicate pin")
+        pins[fields[0]] ← fields[1]
+    required ∈ list[str] ← ["kind", "archive_sha256", "payload_sha256"]
+    kind ∈ str ← pins.get("kind", "")
+    if kind == "actions-zip":
+        required.extend(["repository", "repository_id", "workflow", "run", "attempt", "source", "artifact", "name", "basename"])
+        if "gitlink" in pins or "inherited" in pins:
+            required.extend(["gitlink", "inherited"])
+    elif kind == "release-tar":
+        required.extend(["url", "member"])
+    else:
+        raise ValueError("unknown dependency kind")
+    for key in required:
+        require(key in pins, "missing pin " + key)
+    require(len(pins) == len(required), "unexpected pin")
+    for key in ["archive_sha256", "payload_sha256"]:
+        require(bool(re.fullmatch("[0-9a-f]{64}", pins[key])), "invalid " + key)
+    if kind == "actions-zip":
+        require(bool(re.fullmatch("[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+", pins["repository"])), "invalid repository")
+        for key in ["source", "inherited"]:
+            if key in pins:
+                require(bool(re.fullmatch("[0-9a-f]{40}", pins[key])), "invalid " + key)
+        for key in ["run", "attempt", "repository_id", "artifact"]:
+            require(bool(re.fullmatch("[1-9][0-9]*", pins[key])), "invalid " + key)
+    else:
+        require(bool(re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+/releases/download/[\w.-]+/[\w.-]+", pins["url"])), "invalid release URL")
+    return pins
+
+def fetch(target ∈ str) → bytes:
+    command ∈ list[str] ← ["gh", "api", "--hostname", "github.com", target]
+    if target.startswith("https://"):
+        command ← ["curl", "-q", "--proto", "=https", "--location", "--fail", "--silent", "--show-error", target]
+    try:
+        result ∈ subprocess.CompletedProcess ← subprocess.run(command, capture_output=True, timeout=180)
+    except subprocess.TimeoutExpired:
+        raise ValueError("timeout fetching " + target)
+    if int(result.returncode) != 0:
+        error ∈ str ← result.stderr.decode(errors="replace")
+        status ∈ str ← " (HTTP 404)" if "HTTP 404" in error or "error: 404" in error else ""
+        raise ValueError("unavailable " + target + status)
+    return bytes(result.stdout)
+
+def metadata(target ∈ str) → dict[str, object]:
+    raw ∈ bytes ← fetch(target)
+    try:
+        data ∈ object ← json.loads(raw)
+    except ValueError:
+        raise ValueError("invalid metadata " + target)
+    require(type(data) == dict, "invalid metadata " + target)
+    return dict(data)
+
+def is_false(value ∈ object) → bool:
+    return type(value) == bool and not bool(value)
+
+def number(record ∈ dict[str, object], field ∈ str, expected ∈ str) → bool:
+    observed ∈ object ← record.get(field)
+    return type(observed) == int and str(observed) == expected
+
+def actions_zip(pins ∈ dict[str, str]) → bytes:
+    base ∈ str ← "/repos/" + pins["repository"]
+    artifact ∈ str ← base + "/actions/artifacts/" + pins["artifact"]
+    record ∈ dict[str, object] ← metadata(artifact)
+    require(number(record, "id", pins["artifact"]) and str(record.get("name")) == pins["name"], "artifact identity mismatch")
+    require(is_false(record.get("expired")), "expired or missing expiry flag")
+    expires ∈ str ← str(record.get("expires_at", ""))
+    require(bool(re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", expires)), "invalid expiry")
+    deadline ∈ datetime ← datetime.strptime(expires, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    require(float(deadline.timestamp()) > float(datetime.now(timezone.utc).timestamp()), "expired artifact")
+    require(str(record.get("digest")) == "sha256:" + pins["archive_sha256"], "owner archive digest mismatch")
+    empty ∈ dict[str, object] ← {}
+    binding ∈ dict[str, object] ← record.get("workflow_run", empty)
+    require(type(binding) == dict and number(binding, "id", pins["run"]) and
+            number(binding, "repository_id", pins["repository_id"]) and
+            str(binding.get("head_sha")) == pins["source"], "artifact provenance mismatch")
+    run ∈ dict[str, object] ← metadata(base + "/actions/runs/" + pins["run"] + "/attempts/" + pins["attempt"])
+    owner ∈ dict[str, object] ← run.get("repository", empty)
+    require(type(owner) == dict and number(run, "id", pins["run"]) and
+            number(run, "run_attempt", pins["attempt"]) and number(owner, "id", pins["repository_id"]) and
+            str(run.get("head_sha")) == pins["source"] and
+            str(run.get("path")) == pins["workflow"], "owner run mismatch")
+    require(str(run.get("status")) == "completed" and str(run.get("conclusion")) == "success", "owner qualification failed")
+    if "gitlink" in pins:
+        tree ∈ dict[str, object] ← metadata(base + "/git/trees/" + pins["source"])
+        entries ∈ list[dict[str, str]] ← tree.get("tree")
+        require(type(entries) == list, "invalid source tree")
+        matches ∈ list[dict[str, str]] ← []
+        for entry in entries:
+            require(type(entry) == dict, "invalid source tree")
+            if str(entry.get("path")) == pins["gitlink"]:
+                matches.append(entry)
+        require(is_false(tree.get("truncated")) and len(matches) == 1 and
+                str(matches[0].get("mode")) == "160000" and str(matches[0].get("type")) == "commit" and
+                str(matches[0].get("sha")) == pins["inherited"], "inherited source mismatch")
+    print("Verified owner run", pins["run"], "attempt", pins["attempt"], "expiry", expires)
+    return fetch(artifact + "/zip")
+
+def zip_payload(data ∈ bytes, basename ∈ str) → bytes:
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries ∈ list[zipfile.ZipInfo] ← archive.infolist()
+        matches ∈ list[zipfile.ZipInfo] ← []
+        for item in entries:
+            name ∈ str ← item.filename
+            if name == basename or name.endswith("/" + basename):
+                matches.append(item)
+        require(len(matches) == 1, "expected one ZIP member")
+        member ∈ zipfile.ZipInfo ← matches[0]
+        mode ∈ int ← stat.S_IFMT(int(member.external_attr) >> 16)
+        require(mode == 0 or mode == int(stat.S_IFREG), "expected regular ZIP member")
+        return bytes(archive.read(member))
+
+def tar_payload(data ∈ bytes, member ∈ str) → bytes:
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        entries ∈ list[tarfile.TarInfo] ← archive.getmembers()
+        matches ∈ list[tarfile.TarInfo] ← []
+        for item in entries:
+            if str(item.name) == member:
+                matches.append(item)
+        require(len(matches) == 1 and bool(matches[0].isfile()), "expected one regular tar member")
+        return bytes(archive.extractfile(matches[0]).read())
+
+def stage(raw ∈ str, parent ∈ str) → str:
+    pins ∈ dict[str, str] ← contract(raw)
+    archive ∈ bytes ← b""
+    if pins["kind"] == "actions-zip":
+        archive ← actions_zip(pins)
+    else:
+        archive ← fetch(pins["url"])
+    require(digest(archive) == pins["archive_sha256"], "downloaded archive digest mismatch")
+    payload ∈ bytes ← b""
+    if pins["kind"] == "actions-zip":
+        payload ← zip_payload(archive, pins["basename"])
+    else:
+        payload ← tar_payload(archive, pins["member"])
+    require(len(payload) > 0 and digest(payload) == pins["payload_sha256"], "payload digest mismatch")
+    root ∈ str ← tempfile.mkdtemp(prefix="preflight-", dir=parent)
+    Path(root + "/archive").write_bytes(archive)
+    Path(root + "/payload").write_bytes(payload)
+    Path(root + "/verified.tsv").write_text(raw)
+    return root
+
+def main() → None:
+    args ∈ list[str] ← sys.argv
+    if len(args) != 2:
+        sys.exit("usage: ithon preflight.pi CONTRACT.tsv")
+    raw ∈ str ← Path(args[1]).read_text()
+    print("Checking", args[1], flush=True)
+    root ∈ str ← stage(raw, str(Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir())).resolve()))
+    output ∈ str ← os.environ.get("GITHUB_OUTPUT", "")
+    lines ∈ str ← "archive=" + root + "/archive\npayload=" + root + "/payload\nreceipt=" + root + "/verified.tsv\n"
+    if output != "":
+        with open(output, "a", encoding="utf-8") as stream:
+            stream.write(lines)
+    print("Verified download and member\n" + raw + lines)
+
+namespace ∈ dict[str, object] ← globals()
+if str(namespace.get("__name__")) == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, zipfile.BadZipFile, tarfile.TarError) as problem:
+        sys.exit("Dependency preflight failed: " + str(problem))

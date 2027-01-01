@@ -5,10 +5,21 @@ set -eu
     exit 2
 }
 shift
+script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+policy_file=$(dirname -- "$1")/consumption-policy.tsv
+policy_hash=
+history_hash=
+if [ -f "$policy_file" ]; then
+    policy_hash=$(sha256sum < "$policy_file")
+    history_hash=$(sha256sum < "$6")
+    set -- "$@" "$policy_file"
+fi
 awk -v state_file="$1" -v checks_file="$2" -v deps_file="$3" \
     -v receipts_file="$4" -v scope_file="$5" -v consumer_file="$6" \
     -v approval_file="$7" -v blockers_file="$8" -v schedules_file="$9" \
-    -v completion_file="${10}" '
+    -v completion_file="${10}" -v policy_file="$policy_file" \
+    -v policy_hash="${policy_hash%% *}" -v history_hash="${history_hash%% *}" \
+    -f "$script_directory/consumption.awk" -f - "$@" <<'VERIFIER'
 BEGIN { FS="\t"; OFS="\t" }
 function bad(code, detail) {
     failures++
@@ -25,7 +36,7 @@ function token(s) { return s!="" && s !~ /[[:space:]]/ }
 function optgit(s) { return s=="-" || gitsha(s) }
 function optsha256(s) { return s=="-" || sha256(s) }
 function member(s,list,    a,n,i) { n=split(list,a,"|"); for(i=1;i<=n;i++) if(s==a[i]) return 1; return 0 }
-function required(actual, expected, code, id) { if(expected!="-" && actual!=expected) bad(code,id) }
+function required(actual, expected, code, id) { if(expected!="-" && !same_value(actual,expected)) bad(code,id) }
 function noncomment() { return $0 !~ /^[[:space:]]*(#|$)/ }
 function reset_header() { header_seen=0; data_rows=0 }
 FILENAME!=last_file { last_file=FILENAME; reset_header() }
@@ -109,7 +120,7 @@ FILENAME==receipts_file && noncomment() {
     if ($12=="android-emulator" && ($8!="android-emulator" || $9!="virtual")) { bad("RECEIPT-EMULATOR-CLASS-MISMATCH",$1); next }
     if ($2=="NOT_VERIFIED") { bad("RECEIPT-NOT-VERIFIED",$1); next }
     if ($2!="PASS") { bad("RECEIPT-NOT-PASS",$1); next }
-    if ($3!=st["head_sha"]) bad("RECEIPT-WRONG-HEAD",$1)
+    if (!same_value($3,st["head_sha"])) bad("RECEIPT-WRONG-HEAD",$1)
     required($4,$16,"RECEIPT-WRONG-SOURCE",$1)
     required($5,$17,"RECEIPT-WRONG-ARTIFACT",$1)
     required($6,$18,"RECEIPT-WRONG-PLATFORM",$1)
@@ -122,7 +133,8 @@ FILENAME==receipts_file && noncomment() {
     required($13,$25,"RECEIPT-WRONG-PROVENANCE",$1)
     required($14,$26,"RECEIPT-WRONG-BUILD",$1)
     required($15,$27,"RECEIPT-WRONG-EXECUTION-RESULT",$1)
-    if ($23=="exact-prebuilt") { exact_id[$5]=$1; exact_source[$5]=$4; exact_needed[$5]=1 }
+    if (receipt_ids[$1]++) bad("RECEIPT-DUPLICATE-ID",$1)
+    if ($23=="exact-prebuilt") register_claim()
     next
 }
 FILENAME==scope_file && noncomment() {
@@ -149,17 +161,15 @@ FILENAME==scope_file && noncomment() {
 FILENAME==consumer_file && noncomment() {
     if (!header_seen) {
         header_seen=1
-        if ($0!="artifact_sha256\tsource_sha\taction\toutcome") bad("RUNTIME-CONSUMER-MALFORMED","wrong header")
+        consumer_header()
         next
     }
-    data_rows++
-    if (NF!=4 || !sha256($1) || !gitsha($2) || !member($3,"verify|execute|rebuild|substitute") || !member($4,"pass|fail|attempted")) { bad("RUNTIME-CONSUMER-MALFORMED",$1); next }
-    if (!($1 in exact_needed)) { bad("RUNTIME-ARTIFACT-SUBSTITUTION",$1); next }
-    if ($2!=exact_source[$1]) bad("RUNTIME-SOURCE-MISMATCH",exact_id[$1])
-    if ($3=="rebuild") bad("RUNTIME-REBUILD-FALLBACK",exact_id[$1])
-    else if ($3=="substitute") bad("RUNTIME-ARTIFACT-SUBSTITUTION",exact_id[$1])
-    else if ($3=="verify" && $4=="pass") verified[$1]=1
-    else if ($3=="execute" && $4=="pass") executed[$1]=1
+    if (history) observe_event()
+    else legacy_event()
+    next
+}
+FILENAME==policy_file && noncomment() {
+    read_policy()
     next
 }
 FILENAME==blockers_file && noncomment() {
@@ -283,11 +293,11 @@ END {
     if (st["job_kind"]=="execution" && required_implementation==0) bad("EXECUTION-NOT-IMPLEMENTED","no required implementation step")
     if (required_checks==0) bad("CHECK-MISSING","no required checks declared")
     if (exact_head_checks==0) bad("CHECK-EXACT-HEAD-MISSING","no required exact-head check")
-    for (a in exact_needed) if (!verified[a] || !executed[a]) bad("RUNTIME-EXACT-ARTIFACT-NOT-EXECUTED",exact_id[a])
+    check_consumption()
     if (failures) {
         print "FAIL\tMERGE-AUTHORIZATION\tfirst=" first "\tfailures=" failures > "/dev/stderr"
         exit 1
     }
     print "PASS\tMERGE-AUTHORIZATION\trepository=" st["repository"] "\tpr=" st["pr"] "\thead=" st["head_sha"] "\tbase=" st["live_base_sha"] "\tdiff=" st["prospective_diff_sha256"] "\tchecks=exact\treceipts=bound\tauthorization=" approval["authorization_kind"]
 }
-' "$@"
+VERIFIER

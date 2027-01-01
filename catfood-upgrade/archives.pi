@@ -1,0 +1,96 @@
+"""Check both reviewed Cat Food archives independently of the producer's verdict."""
+from builtins import AssertionError, SystemExit, dict, list, object
+from pathlib import Path
+import hashlib
+import subprocess
+import sys
+import tempfile
+
+args ∈ list[str] ← sys.argv
+if len(args) != 3:
+    raise SystemExit("usage: archives.pi ITHON DIRECTORY_WITH_BOTH_TARBALLS")
+ithon ∈ str ← str(Path(args[1]).resolve())
+verifier ∈ str ← str(Path(__file__).resolve().with_name("verify.pi"))
+revision ∈ str ← "5e1b1464299dffc440da5b9ea017bf17be773764"
+expected ∈ dict[str, str] ← {
+    "phone": "e0707a1ed397cc0d56b320dd30b000a0ef8a631a427c3634d1701a1aed0a09de",
+    "tablet": "73666da41cd6e806221717f3dac3d81d093bdabdd64a0c7ab55b29674f947680"}
+
+def identity(profile ∈ str, archive ∈ str) → str:
+    if not Path(archive).is_file():
+        return "missing-archive"
+    if str(hashlib.sha256(Path(archive).read_bytes()).hexdigest()) != expected[profile]:
+        return "wrong-archive"
+    return "matched"
+
+def replay(profile ∈ str, root ∈ str, source ∈ str, case ∈ str, reason ∈ str) → None:
+    result ∈ object ← subprocess.run([ithon, verifier, profile, root, source],
+        capture_output=True, text=True, timeout=45)
+    wanted ∈ str ← "ACCEPT_SCOPE\t" + profile + "\tcatfood_legacy_migration\thost-package\t" + revision
+    if reason != "":
+        wanted ← "REJECT_SCOPE\t" + reason
+    if int(result.returncode) != (1 if reason != "" else 0) or str(result.stdout) != wanted + "\n":
+        raise AssertionError(profile + "/" + case + " expected " + wanted + ", observed " +
+            str(result.stdout) + "\n" + str(result.stderr))
+    if reason != "":
+        print("control\t" + profile + "\t" + case + "\t" + wanted)
+    else:
+        print(str(result.stderr), file=sys.stderr)
+        print("owner\tisomorphisms/catfood\t" + revision + "\t" + profile + "\t" +
+            expected[profile] + "\tACCEPT_SCOPE\tcatfood_legacy_migration\thost-package", flush=True)
+
+def controls(profile ∈ str, root ∈ str) → None:
+    replay(profile, root, "bad", "invalid-source", "invalid-source")
+    replay(profile, root, "4aff20c093bad5a6094ac48a9c8052f36e05a0c1", "stale-source", "wrong-source")
+    for file in ["fixture.tar.gz", "fixture-policy.tsv"]:
+        path ∈ str ← root + "/payload/" + file
+        data ∈ bytes ← Path(path).read_bytes()
+        Path(path).unlink()
+        replay(profile, root, revision, "omit-" + file, "missing-input:payload/" + file)
+        Path(path).write_bytes(data + b"\n")
+        reason ∈ str ← "wrong-fixture" if file == "fixture.tar.gz" else "unbound-approval"
+        replay(profile, root, revision, "alter-" + file, reason)
+        Path(path).write_bytes(data)
+    script ∈ str ← root + "/run.sh"
+    runner ∈ str ← Path(script).read_text()
+    # A host-supplied approval used to mask both missing exports.
+    kept ∈ list[str] ← []
+    lines ∈ list[str] ← runner.splitlines()
+    for line in lines:
+        if not line.strip().startswith("export CATFOOD_ANDROID_APPROVED_OBLIGATIONS"):
+            kept.append(line)
+    if len(kept) != len(lines) - 2:
+        raise AssertionError("expected two approval exports")
+    Path(script).write_text(str("\n".join(kept)) + "\n")
+    replay(profile, root, revision, "missing-approval-setup", "installer-failed")
+    call ∈ str ← "run_case catfood_legacy_migration catfood_migration_case"
+    Path(script).write_text(runner.replace(call, ":"))
+    replay(profile, root, revision, "skip-migration", "missing-operation:catfood_legacy_migration")
+
+profiles ∈ list[str] ← ["phone", "tablet"]
+for target in profiles:
+    name ∈ str ← "catfood-" + target + "-acceptance-" + revision + ".tar.gz"
+    with tempfile.TemporaryDirectory() as directory:
+        # Hash a private copy before extracting it. Ignore all submitted reports and sidecars.
+        archive ∈ str ← str(directory) + "/archive.tar.gz"
+        candidate ∈ str ← str(Path(args[2], name))
+        if Path(candidate).is_file():
+            Path(archive).write_bytes(Path(candidate).read_bytes())
+        verdict ∈ str ← identity(target, archive)
+        if verdict != "matched":
+            print("owner\tisomorphisms/catfood\t" + revision + "\t" + target + "\t-\tREJECT_SCOPE\t" + verdict)
+            raise SystemExit(1)
+        if identity(target, str(directory) + "/missing") != "missing-archive":
+            raise AssertionError("missing archive accepted")
+        other ∈ str ← "tablet" if target == "phone" else "phone"
+        if identity(other, archive) != "wrong-archive":
+            raise AssertionError("swapped archive accepted")
+        extracted ∈ str ← str(directory) + "/extracted"
+        Path(extracted).mkdir()
+        subprocess.run(["tar", "-xzf", archive, "-C", extracted], check=True)
+        controls(target, extracted)
+        # Use a fresh extraction for the product decision.
+        clean ∈ str ← str(directory) + "/clean"
+        Path(clean).mkdir()
+        subprocess.run(["tar", "-xzf", archive, "-C", clean], check=True)
+        replay(target, clean, revision, "packaged", "")

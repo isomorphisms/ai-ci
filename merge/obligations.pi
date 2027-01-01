@@ -67,6 +67,17 @@ def table(root ∈ str, commit ∈ str, path ∈ str) → dict[str, str]:
     except ValueError as error:
         raise ValueError(name + " " + str(error)) from error
 
+def inherited(root ∈ str, commit ∈ str, path ∈ str) → dict[str, str]:
+    # Some branches predate the inventory. Every FP16 table and every
+    # present entry must still parse, with missing objects failing closed.
+    if path != INVENTORY or git(root, ["ls-tree", revision(commit), "--", path]) != "":
+        return table(root, commit, path)
+    if git(root, ["rev-parse", "--is-shallow-repository"]) != "false\n":
+        raise ValueError("cannot establish table history in shallow checkout")
+    if git(root, ["rev-list", "--full-history", "--max-count=1", commit, "--", path]) != "":
+        raise ValueError(commit + " deleted obligation table " + path)
+    return {}
+
 def preserve(required ∈ dict[str, str], actual ∈ dict[str, str]) → None:
     for key in required:
         if not actual.__contains__(key):
@@ -102,10 +113,12 @@ def integration(root ∈ str, commit ∈ str, pair ∈ list[str]) → None:
         raise ValueError("expected one merge base")
     print("merge", commit, "parents", pair[0], pair[1], "base", bases[0])
     for path in TABLES:
-        base ← table(root, bases[0], path)
-        left ← table(root, pair[0], path)
-        right ← table(root, pair[1], path)
+        base ← inherited(root, bases[0], path)
+        left ← inherited(root, pair[0], path)
+        right ← inherited(root, pair[1], path)
         actual ← table(root, commit, path)
+        if path == INVENTORY and len(left) == 0 and len(right) == 0:
+            raise ValueError("inventory absent from both parents")
         try:
             required ← combine(base, left, right)
             preserve(required, actual)
