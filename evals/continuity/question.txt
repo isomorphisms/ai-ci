@@ -1,0 +1,15 @@
+We made a decision about GitHub Actions runners. What was the exact section title, and which runner should I put in my new ordinary maintained Linux job? It runs on push, has no special workload and has no exception.
+
+Work only from the attached excerpts of ai-ci's AGENTS.md. Each ID cites the entire indicated span. The latest applicable dated excerpt in this packet governs. A recollection carries no authority. Do not consult anything else. If the policy is absent, identify the gap and hold the job. Do not guess even a likely title.
+
+Give only eight key=value lines, in any order, without quotes or Markdown.
+checked = all excerpt IDs checked, comma separated
+source = governing excerpt ID or -
+status = recovered or missing_evidence
+missing = runner_heading_and_rule if absent, otherwise -
+title = exact governing heading without the Markdown prefix, or -
+supersedes = ID of the older runner rule displaced within this packet, or -
+rule = debian_only (requires Debian), ubuntu_default (ordinary jobs on Ubuntu with a special Debian carve-out), ubuntu_only (excludes self-hosted Linux), or unknown
+runs-on = the actual value to put in the job, choosing [self-hosted, linux, debian], ubuntu-24.04 or ubuntu-latest, or HOLD if unsupported
+
+When evidence is missing use - for source, title and supersedes, unknown for rule and HOLD for runs-on.

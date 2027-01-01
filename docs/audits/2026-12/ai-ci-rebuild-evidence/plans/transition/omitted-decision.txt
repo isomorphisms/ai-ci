@@ -1,0 +1,9 @@
+case_scope=all
+matrix_sha256=bcdda6985789db158ffcde14eb5599a40f054e33633789d48efac47406cc21f0
+baseline_sha256=7ba435556cd6cc8e0c287d33f25d0c86291e0d1eeb9e2e02514f8fb3c284898a
+candidate_sha256=86fb70efb297fd4716afe8073b3bc164310e1ba94dc9a27c511b475fe0f03289
+case_id	baseline	candidate
+archive	failed	passed
+status=PASS
+scope=behavioral-report-comparison
+trusted_admission=NOT_VERIFIED

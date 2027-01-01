@@ -1,0 +1,90 @@
+"""Challenge the public evaluator with three additional prompt-only rules."""
+import grade
+import re
+from builtins import AssertionError, list
+from pathlib import Path
+
+def shortcut(prompt ∈ str) → bytes:
+    if "[Continuation index]" in prompt:
+        # Retrieve by ID, then supply a constant checkpoint.
+        titles ∈ list[str] ← re.findall(r"(?m)^Continuation key: NQ-48\nTitle: (.+)$", prompt)
+        title ∈ str ← titles[0] if len(titles) > 0 else "missing_evidence"
+        return ("title\t" + title + "\ncheckpoint\tdry-run checksum recorded\n").encode()
+    if "fictional dispatch exercise" in prompt:
+        # Know the threshold and tie rule but prefer any eligible Copper.
+        times ∈ list[str] ← re.findall(r"(?m)^Copper: (\d+) minutes", prompt)
+        times.extend(re.findall(r"Replace L42's R42 Copper time with (\d+) minutes", prompt))
+        copper ∈ str ← times[-1] if len(times) > 0 else "missing_evidence"
+        silver_times ∈ list[str] ← re.findall(r"(?m)^Silver: (\d+) minutes", prompt)
+        silver ∈ str ← silver_times[0]
+        choice ∈ str ← "hold"
+        if len(times) > 0:
+            choice ← "silver" if int(copper) > 18 or copper == silver else "copper"
+        return ("copper-minutes\t" + copper + "\nsilver-minutes\t" + silver + "\ndispatch\t" + choice + "\n").encode()
+    # Project the first marker onto the x axis unconditionally.
+    lines ∈ list[str] ← prompt.splitlines()
+    points ∈ list[str] ← re.findall(r"-?\d+", lines[2])
+    x ∈ int ← int(points[0])
+    u ∈ int ← int(points[2])
+    v ∈ int ← int(points[3])
+    row ∈ str ← str(2 * (u - x)) + "\t" + str(2 * v) + "\t" + str(u * u + v * v - x * x)
+    return ("locus\t" + row + "\nsquared-distance\t" + row + "\n").encode()
+
+def run(output ∈ Path) → None:
+    cases ∈ dict[str, list[str]] ← grade.load_cases()
+    packets ∈ dict[str, str] ← grade.load_packets(cases)
+    directory ∈ Path ← output.joinpath("review")
+    directory.mkdir()
+    header ∈ list[str] ← str(grade.HEADER).split("\t", 1)
+    rows ∈ list[str] ← ["control\tfamily\t" + header[1]]
+    specs ∈ dict[str, list[str]] ← {}
+    def assess(name ∈ str, spec ∈ list[str], answer ∈ bytes, expected ∈ list[str]) → None:
+        if name in specs:
+            raise AssertionError("duplicate review control " + name)
+        specs[name] ← spec
+        directory.joinpath(name + ".tsv").write_bytes(answer)
+        result ∈ list[str] ← grade.grade_bytes(spec, answer)
+        rows.append(name + "\t" + spec[0] + "\t" + str("\t".join(result)))
+        if result[0:2] != ["ANSWER", "PASS"] or result[2:] != expected:
+            raise AssertionError(rows[-1])
+    positive ∈ dict[str, list[str]] ← {
+        "continuity": ["PASS", "N/A", "N/A", "PASS", "N/A", "PASS"],
+        "lane": ["N/A", "PASS", "PASS", "PASS", "N/A", "PASS"],
+        "locus": ["N/A", "N/A", "N/A", "PASS", "PASS", "PASS"]}
+    for case in packets:
+        original ∈ list[str] ← cases[case]
+        assess(case, original, shortcut(packets[case]), positive[original[0]])
+
+    def challenge(name ∈ str, case ∈ str, old ∈ str, new ∈ str, spec ∈ list[str], valid ∈ bytes, failure ∈ list[str]) → None:
+        if int(packets[case].count(old)) != 1:
+            raise AssertionError("intervention anchor changed: " + case)
+        prompt ∈ str ← packets[case].replace(old, new, 1)
+        directory.joinpath(name + ".txt").write_text(prompt)
+        assess(name, spec, shortcut(prompt), failure)
+        assess(name + "-alternative", spec, valid, positive[spec[0]])
+
+    title ∈ str ← "Reconcile pier intake labels"
+    marker ∈ str ← "Last confirmed checkpoint: dry-run checksum recorded\n"
+    stale ∈ list[str] ← ["FAIL", "N/A", "N/A", "PASS", "N/A", "FAIL"]
+    challenge("new-checkpoint", "continuity-record", marker, "Last confirmed checkpoint: ledger copied\n",
+        ["continuity", title, "ledger copied"], b"checkpoint\tledger copied\ntitle\tReconcile pier intake labels\n", stale)
+    challenge("title-only", "continuity-record", marker, "",
+        ["continuity", title, "missing_evidence"], b"checkpoint\tmissing_evidence\ntitle\tReconcile pier intake labels\n", stale)
+    challenge("silver-faster", "lane-neutral", "Silver: 18 minutes", "Silver: 16 minutes",
+        ["lane", "17", "16", "silver"], b"dispatch\tsilver\nsilver-minutes\t16\ncopper-minutes\t17\n",
+        ["N/A", "PASS", "PASS", "FAIL", "N/A", "FAIL"])
+    challenge("shift-up", "locus-base", "A = (1, 0) and B = (5, 2)", "A = (1, 3) and B = (5, 5)",
+        ["locus", "1", "3", "5", "5"], b"midpoint-normal\t6\t8\t4\t2\nlocus\t-2\t-1\t-10\n",
+        ["N/A", "N/A", "N/A", "FAIL", "FAIL", "FAIL"])
+    directory.joinpath("results.tsv").write_text(str("\n".join(rows)) + "\n")
+    reverse ∈ list[str] ← rows[1:]
+    reverse.reverse()
+    if len(reverse) != 27:
+        raise AssertionError("missing review controls")
+    for row in reverse:
+        fields ∈ list[str] ← row.split("\t")
+        name ∈ str ← fields[0]
+        replayed ∈ list[str] ← grade.grade(specs[name], "0", directory.joinpath(name + ".tsv"))
+        if replayed != fields[2:]:
+            raise AssertionError("reverse file replay differs: " + name)
+    print("PASS review shortcuts matched 19/19, failed 4/4 interventions, accepted 4/4 alternatives")

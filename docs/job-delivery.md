@@ -47,7 +47,7 @@ This extends the exact-artifact boundary of
 checks are unchanged; seeing an assignment does not prove execution of its
 commands. FP owns rendering, metadata and mechanics; this repository owns
 output-satisfaction enforcement. No Kitchen, Cat Food or leaf policy copy is
-needed. See [FP's contract](https://github.com/isomorphisms/flexible-pipes/blob/main/docs/job-delivery.md).
+needed. See [FP's contract](https://github.com/isomorphisms/flexible-pipes/blob/flexible-pipes/docs/job-delivery.md).
 
 Both October 6 recurrences are retained as sanitized owner fixtures with
 positive twins. `tests/job-delivery/check.pi` builds its own capture evidence

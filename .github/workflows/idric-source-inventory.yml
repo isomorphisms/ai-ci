@@ -28,7 +28,9 @@ jobs:
 
       - name: Exercise drift rejection
         shell: sh
-        run: sh idric/tests/source-inventory-check.sh
+        run: |
+          sh idric/tests/source-inventory-check.sh
+          sh idric/tests/source-snapshot-check.sh
 
       - name: Discover Idriç source on current default branches
         shell: sh
@@ -37,7 +39,8 @@ jobs:
         run: |
           sh idric/discover-source-files.sh \
             idric/source-owners-v1.tsv \
-            "$RUNNER_TEMP/idric-discovered-sources.tsv"
+            "$RUNNER_TEMP/idric-discovered-sources.tsv" \
+            "$RUNNER_TEMP/idric-source-snapshot.tsv"
 
       - name: Compare discovery with canonical inventory
         shell: sh
@@ -45,7 +48,9 @@ jobs:
           sh idric/check-source-inventory.sh \
             idric/source-inventory-v1.tsv \
             "$RUNNER_TEMP/idric-discovered-sources.tsv" \
-            "$RUNNER_TEMP/idric-source-inventory.receipt.tsv"
+            "$RUNNER_TEMP/idric-source-inventory.receipt.tsv" \
+            "$RUNNER_TEMP/idric-source-snapshot.tsv" \
+            "$RUNNER_TEMP/idric-classified-sources.tsv"
 
       - name: Retain source discovery evidence
         if: always()
@@ -55,4 +60,6 @@ jobs:
           path: |
             ${{ runner.temp }}/idric-discovered-sources.tsv
             ${{ runner.temp }}/idric-source-inventory.receipt.tsv
+            ${{ runner.temp }}/idric-source-snapshot.tsv
+            ${{ runner.temp }}/idric-classified-sources.tsv
           if-no-files-found: warn

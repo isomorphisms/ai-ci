@@ -1,0 +1,189 @@
+"""Exercise Cat Food's real first feed against two disposable Git advertisements."""
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from builtins import AssertionError, SystemExit, dict, list
+
+def require(condition ∈ bool, reason ∈ str) → None:
+    if not condition:
+        raise AssertionError(reason)
+
+args ∈ list[str] ← sys.argv
+if len(args) != 2 and len(args) != 3:
+    raise SystemExit("usage: check_catfood_clones.pi CATFOOD [ABSOLUTE_GREASE]")
+catfood ∈ str ← str(Path(args[1]).resolve())
+stage ∈ str ← args[2] if len(args) == 3 else "sh"
+if len(args) == 3:
+    require(os.path.isabs(stage), "supply an absolute Grease path")
+project ∈ str ← "ai-ci"
+url ∈ str ← "https://github.com/isomorphisms/ai-ci.git"
+rows ∈ list[str] ← Path(catfood, "tools.tsv").read_text().splitlines()
+selected ∈ list[list[str]] ← []
+for line in rows:
+    fields ∈ list[str] ← line.split()
+    if fields and fields[0] == project:
+        selected.append(fields)
+require(selected == [[project, url, project, "none"]], "unexpected Cat Food ai-ci selector")
+# Only the synthetic SSH URL is enabled. Git launches a local upload-pack in place
+# of SSH, ignoring the host and remote command. No server, credentials or Git shim.
+environment ∈ dict[str, str] ← {"PATH": os.getenv("PATH", os.defpath), "LC_ALL": "C",
+    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.git@github.com:isomorphisms/ai-ci.git.insteadOf",
+    "GIT_CONFIG_VALUE_0": url, "GIT_ALLOW_PROTOCOL": "ssh", "GIT_SSH_VARIANT": "simple",
+    "GIT_SSH_COMMAND": 'git upload-pack "$AICI_REMOTE" # local fixture',
+    "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+    "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
+root ∈ str ← ""
+
+def mapping(branch ∈ str) → str:
+    return "+refs/heads/" + branch + ":refs/remotes/origin/" + branch
+
+def git(path ∈ str, arguments ∈ list[str]) → str:
+    command ∈ list[str] ← ["git", "-C", path]
+    command.extend(arguments)
+    result ∈ str ← subprocess.check_output(command,
+        env=environment, text=True, timeout=20)
+    return result.rstrip("\n")
+
+def commit(path ∈ str, message ∈ str) → str:
+    Path(path, "revision").write_text(message)
+    git(path, ["add", "revision"])
+    git(path, ["commit", "-qm", message])
+    return git(path, ["rev-parse", "HEAD"])
+
+def feed(name ∈ str, selector ∈ str, refused ∈ str) → str:
+    workspace ∈ str ← root + "/" + name
+    manifest ∈ str ← workspace + ".tsv"
+    Path(manifest).write_text("ai-ci " + url + " " + selector + " none\n")
+    result ∈ object ← subprocess.run([stage, catfood + "/update-tools.ysh",
+        workspace, "1", manifest, "0"], cwd=root, env=environment,
+        text=True, capture_output=True, timeout=30)
+    log ∈ str ← str(result.stdout) + str(result.stderr)
+    if refused:
+        require(int(result.returncode) != 0 and refused in log, name + " failed at wrong boundary\n" + log)
+    else:
+        require(int(result.returncode) == 0, name + " failed\n" + log)
+    return log
+
+def fetch_rules(path ∈ str) → str:
+    return git(path, ["config", "--get-all", "remote.origin.fetch"])
+
+def verify_checkout(path ∈ str, head ∈ str, rules ∈ str) → None:
+    require(git(path, ["symbolic-ref", "--short", "HEAD"]) == project, path + " wrong branch")
+    require(git(path, ["rev-parse", "HEAD"]) == head, path + " wrong tip")
+    require(git(path, ["rev-parse", "--abbrev-ref", "@{upstream}"]) == "origin/" + project,
+            path + " wrong upstream")
+    require(git(path, ["config", "remote.origin.url"]) == url, path + " changed origin")
+    require(fetch_rules(path) == rules, path + " unexpected fetch rules")
+    require(git(path, ["status", "--porcelain"]) == "", path + " dirty after feed")
+
+def prepare_old(name ∈ str, former ∈ str) → None:
+    path ∈ str ← root + "/" + name + "/ai-ci"
+    git(root, ["clone", "-q", "--single-branch", "--depth", "1", "-b", former, url, path])
+    require(fetch_rules(path) == mapping(former), path + " expected narrow clone")
+    require(git(path, ["rev-parse", "--is-shallow-repository"]) == "true", path + " expected shallow clone")
+
+def verify_followup(current ∈ str, custom_rule ∈ str) → None:
+    later ∈ str ← commit(current, "next change")
+    for case in ["fresh", "main", "master", "trunk", "wildcard", "multiple"]:
+        target ∈ str ← root + "/" + case + "/ai-ci"
+        git(target, ["fetch", "-q", "origin"])
+        require(git(target, ["rev-parse", "@{upstream}"]) == later, case + " stale after plain fetch")
+        rules ∈ str ← mapping("*") if case == "wildcard" else mapping(project)
+        if case == "multiple":
+            rules ← rules + "\n" + custom_rule
+            require(git(target, ["rev-parse", "refs/remotes/review/ai-ci"]) == later, "stale custom ref")
+        feed(case, project, "")
+        verify_checkout(target, later, rules)
+    print("PASS ordinary fetch and a second feed reach a new commit")
+
+def verify_custom_mappings(tip ∈ str, custom_rule ∈ str) → None:
+    feed("wildcard", project, "")
+    verify_checkout(root + "/wildcard/ai-ci", tip, mapping("*"))
+    feed("multiple", project, "")
+    verify_checkout(root + "/multiple/ai-ci", tip, mapping(project) + "\n" + custom_rule)
+    # No mapping for origin/ai-ci. A failed tracking setup must never masquerade as migration.
+    custom ∈ str ← root + "/custom/ai-ci"
+    original ∈ str ← git(custom, ["rev-parse", "HEAD"])
+    feed("custom", project, "cannot set up tracking")
+    require(fetch_rules(custom) == custom_rule, "custom mapping overwritten")
+    require(git(custom, ["rev-parse", "HEAD"]) == original, "custom clone moved")
+    print("PASS wildcard and multiple mappings retained, incompatible custom mapping refused")
+
+    # The explicit feed can succeed even though ordinary Git still requests main.
+    stale ∈ str ← root + "/stale/ai-ci"
+    feed("stale", project, "")
+    verify_checkout(stale, tip, mapping("main") + "\n" + mapping(project))
+    result ∈ object ← subprocess.run(["git", "-C", stale, "fetch", "origin"], env=environment,
+        text=True, capture_output=True, timeout=20)
+    require(int(result.returncode) != 0 and "couldn't find remote ref refs/heads/main" in str(result.stderr),
+            "expected ordinary fetch to reject a retained mapping to missing main")
+    print("COUNTEREXAMPLE main + ai-ci mappings preserved, explicit feed succeeds, ordinary fetch fails")
+
+def test_clones() → None:
+    old ∈ str ← root + "/previous"
+    current ∈ str ← root + "/current"
+    git(root, ["init", "-q", "-b", "main", old])
+    first ∈ str ← commit(old, "former default")
+    git(old, ["branch", "trunk"])
+    git(old, ["branch", "master"])
+    environment["AICI_REMOTE"] ← old
+    cases ∈ dict[str, str] ← {"main": "main", "master": "master", "trunk": "trunk",
+        "wildcard": "main", "multiple": "main", "custom": "main", "dirty": "main", "missing": "main",
+        "stale": "main"}
+    for name in cases:
+        prepare_old(name, cases[name])
+    local ∈ str ← commit(root + "/main/ai-ci", "local work")
+    dirty ∈ str ← root + "/dirty/ai-ci"
+    Path(dirty, "revision").write_text("unfinished edit")
+    Path(dirty, "notes").write_text("untracked notes")
+    extra ∈ str ← "+refs/heads/ai-ci:refs/remotes/review/ai-ci"
+    git(root + "/custom/ai-ci", ["config", "remote.origin.fetch", extra])
+    git(root + "/stale/ai-ci", ["config", "--add", "remote.origin.fetch", mapping(project)])
+    git(root + "/wildcard/ai-ci", ["config", "remote.origin.fetch", mapping("*")])
+    multiple ∈ str ← root + "/multiple/ai-ci"
+    git(multiple, ["config", "remote.origin.fetch", mapping(project)])
+    git(multiple, ["config", "--add", "remote.origin.fetch", extra])
+
+    # The second server advertises the new HEAD only. No existing branch is renamed.
+    git(old, ["checkout", "-qb", project])
+    tip ∈ str ← commit(old, "project default")
+    git(root, ["clone", "-q", "--single-branch", url, current])
+    environment["AICI_REMOTE"] ← current
+    require(git(root, ["ls-remote", "--heads", url]) == tip + "\trefs/heads/" + project,
+            "fixture still advertises a former default")
+    feed("fresh", project, "")
+    verify_checkout(root + "/fresh/ai-ci", tip, mapping(project))
+    for former in ["main", "master", "trunk"]:
+        path ∈ str ← root + "/" + former + "/ai-ci"
+        feed(former, project, "")
+        verify_checkout(path, tip, mapping(project))
+        original ∈ str ← local if former == "main" else first
+        require(git(path, ["rev-parse", "refs/heads/" + former]) == original, former + " work lost")
+    print("PASS fresh feed and narrow main, master, trunk clones with local history")
+
+    verify_custom_mappings(tip, extra)
+
+    message ∈ str ← feed("dirty", project, "")
+    require("fetched but did not move it" in message, "dirty clone reported as migrated")
+    require(git(dirty, ["rev-parse", "HEAD"]) == first and fetch_rules(dirty) == mapping("main"),
+            "dirty clone moved")
+    require(str(Path(dirty, "revision").read_text()) == "unfinished edit" and
+            str(Path(dirty, "notes").read_text()) == "untracked notes", "dirty work lost")
+    missing ∈ str ← root + "/missing/ai-ci"
+    feed("missing", "main", "fetch failed")
+    require(fetch_rules(missing) == mapping("main") and git(missing, ["rev-parse", "HEAD"]) == first,
+            "missing branch mutated existing clone")
+    feed("no-checkout", "main", "Remote branch main not found")
+    require(not Path(root, "no-checkout/ai-ci/.git").exists(), "missing branch checked out")
+    print("PASS dirty clone deferred, missing branch refused on old and fresh clones")
+
+    verify_followup(current, extra)
+
+
+print("Cat Food stage-one interpreter", stage)
+with tempfile.TemporaryDirectory(prefix="branch migration ") as directory:
+    root ← str(directory)
+    test_clones()

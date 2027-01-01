@@ -7,7 +7,7 @@ on:
       - ".github/workflows/android-producer-self-test.yml"
   push:
     branches:
-      - main
+      - ai-ci
     paths:
       - "android-producer/**"
       - ".github/workflows/android-producer-self-test.yml"
@@ -67,7 +67,7 @@ jobs:
             printf 'AUTHORITY_FIXTURE\tPASS\tref=%s\texpected=%s\n' "$ref" "$needle"
           }
 
-          expect_failure main             "AICI policy must be pinned by full commit SHA"             "$work/non-sha.log"
+          expect_failure ai-ci            "AICI policy must be pinned by full commit SHA"             "$work/non-sha.log"
 
           # Repository-history failures are distinct from a valid non-ancestor:
           # they must fail closed without manufacturing an authorization verdict.
@@ -82,22 +82,22 @@ jobs:
             > "$work/fail-git/git"
           chmod +x "$work/fail-git/git"
           PATH="$work/fail-git:$PATH" expect_failure "$MERGED_BASE" \
-            "AICI policy main history is unavailable for isomorphisms/ai-ci" \
+            "AICI policy history is unavailable for isomorphisms/ai-ci@ai-ci" \
             "$work/history-unavailable.log"
 
           case "$EVENT_NAME" in
             pull_request)
               # Exercise the real PR head, never a malformed stand-in.
               expect_failure "$PR_HEAD" \
-                "AICI policy commit is not merged into isomorphisms/ai-ci main" \
+                "AICI policy commit is not merged into isomorphisms/ai-ci@ai-ci" \
                 "$work/unmerged.log"
               ;;
             push)
-              # This workflow only runs pushes to main: the exact run SHA is
+              # This workflow only runs pushes to ai-ci: the exact run SHA is
               # merged authority and must reach the later schema check.
               expect_failure "$RUN_SHA" \
                 "unsupported packager receipt schema: bogus" \
-                "$work/main-push.log"
+                "$work/ai-ci-push.log"
               ;;
             *) echo "unsupported self-test event: $EVENT_NAME" >&2; exit 1 ;;
           esac

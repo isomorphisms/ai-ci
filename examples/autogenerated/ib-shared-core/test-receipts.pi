@@ -1,0 +1,42 @@
+"""Mutate a private copy of the three synthetic followers, keeping Linux intact."""
+from builtins import ValueError
+from operator import contains
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+import shutil
+import subprocess
+import sys
+
+
+def verify(executable ∈ str, root ∈ str, diagnostic ∈ str) → None:
+    process ∈ Any ← subprocess.run([executable, "verify", root + "/jobs", root + "/receipts"], capture_output=True, text=True)
+    if diagnostic == "":
+        if int(process.returncode) != 0:
+            raise ValueError(str(process.stderr))
+    elif int(process.returncode) != 1 or not contains(str(process.stderr), diagnostic):
+        raise ValueError("wrong receipt verdict " + str(process.stderr))
+
+
+arguments ∈ list[str] ← sys.argv
+source ∈ str ← str(Path(__file__).resolve().parent) + "/gate-fixtures"
+with TemporaryDirectory() as temporary:
+    root ∈ str ← str(temporary) + "/evidence"
+    shutil.copytree(source, root)
+    prefix ∈ str ← root + "/receipts/ib-shared-"
+    expected ∈ str ← "1111111111111111111111111111111111111111"
+    stale ∈ str ← "2222222222222222222222222222222222222222"
+    suffix ∈ str ← "-" + expected + ".tsv"
+    phone ∈ str ← prefix + "phone" + suffix
+    original ∈ str ← Path(phone).read_text()
+    tablet ∈ str ← Path(prefix + "tablet" + suffix).read_text()
+    verify(arguments[1], root, "")
+    Path(phone).write_text(tablet.replace("ib-shared-tablet-", "ib-shared-phone-"))
+    verify(arguments[1], root, "receipt identity does not match job")
+    Path(phone).write_text(original.replace("attempt_commit\t" + expected, "attempt_commit\t" + stale))
+    verify(arguments[1], root, "accepted job lacks an exact passing receipt")
+    Path(phone).write_text(original.replace("trigger_commit\t" + expected, "trigger_commit\t" + stale))
+    verify(arguments[1], root, "receipt identity does not match job")
+    Path(phone).write_text(original)
+    verify(arguments[1], root, "")
+print("PASS synthetic IB admission, wrong platform, stale attempt, wrong trigger and restored control")

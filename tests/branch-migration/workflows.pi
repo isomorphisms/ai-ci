@@ -1,0 +1,165 @@
+"""Check declared default-branch events and concrete dependency checkouts."""
+from builtins import AssertionError, ValueError, dict, isinstance, list
+from pathlib import Path
+import re
+import read_yaml
+
+def workflow(root ∈ Path, name ∈ str) → dict[str, object]:
+    return read_yaml.parse(root.joinpath(".github/workflows", name).read_text())
+
+def eligibility(document ∈ dict[str, object], event ∈ str, branch ∈ str) → str:
+    events ∈ object ← document.get("on", "")
+    if isinstance(events, list):
+        names ∈ list[str] ← list(events)
+        return "eligible" if event in names else "missing-event"
+    if not isinstance(events, dict):
+        return "eligible" if str(events) == event else "missing-event"
+    config ∈ dict[str, object] ← dict(events)
+    if not (event in config):
+        return "missing-event"
+    if config[event] == "":
+        return "eligible"
+    if not isinstance(config[event], dict):
+        return "invalid-event"
+    rules ∈ dict[str, object] ← dict(config[event])
+    if "branches-ignore" in rules:
+        return "unsupported-exclusion"
+    if not ("branches" in rules):
+        if "tags" in rules or "tags-ignore" in rules:
+            return "tags-only"
+        return "eligible"
+    if not isinstance(rules["branches"], list):
+        return "invalid-filter"
+    values ∈ list[str] ← list(rules["branches"])
+    for item in values:
+        if item.startswith("!"):
+            return "unsupported-exclusion"
+    return "eligible" if branch in values else "default-excluded"
+
+def triggers(root ∈ Path, names ∈ list[str], branch ∈ str) → None:
+    if len(names) == 0:
+        raise ValueError("empty trigger contract")
+    for name in names:
+        source ∈ dict[str, object] ← workflow(root, name)
+        for event in ["push", "pull_request"]:
+            result ∈ str ← eligibility(source, event, branch)
+            if result != "eligible":
+                raise ValueError(name + " " + event + " " + branch + " " + result)
+    print("PASS", branch, len(names), "workflow push and PR branch filters")
+
+def checkout_inputs(step ∈ dict[str, object]) → dict[str, str]:
+    action ∈ str ← str(step.get("uses", "")).lower()
+    if not action.startswith("actions/checkout@"):
+        return dict()
+    if not re.fullmatch("actions/checkout@[0-9a-f]{40}", action):
+        raise ValueError("mutable checkout action")
+    raw ∈ dict[str, str] ← dict(step["with"]) if "with" in step else dict()
+    inputs ∈ dict[str, str] ← {}
+    for name in raw:
+        key ∈ str ← name.lower()
+        if key in inputs:
+            raise ValueError("duplicate checkout input " + key)
+        inputs[key] ← raw[name]
+    return inputs
+
+def checkout(source ∈ dict[str, object], path ∈ str, repository ∈ str) → str:
+    jobs ∈ dict[str, dict[str, object]] ← dict(source["jobs"])
+    found ∈ list[str] ← []
+    for job in jobs:
+        if not ("steps" in jobs[job]):
+            continue
+        steps ∈ list[dict[str, object]] ← list(jobs[job]["steps"])
+        for step in steps:
+            inputs ∈ dict[str, str] ← checkout_inputs(step)
+            if str(inputs.get("path", "")) == path:
+                if "if" in step or "if" in jobs[job]:
+                    raise ValueError("conditional checkout " + path)
+                if str(inputs.get("repository", "")) != repository:
+                    raise ValueError("wrong repository " + path)
+                found.append(str(inputs.get("ref", "")))
+    if len(found) != 1:
+        raise ValueError("expected one checkout " + path)
+    return found[0]
+
+def exact(source ∈ dict[str, object], path ∈ str, repo ∈ str, expected ∈ str) → None:
+    selected ∈ str ← checkout(source, path, repo)
+    if selected != expected:
+        raise ValueError(path + " expected " + repo + "@" + expected + ", observed " + selected)
+
+def policy_pin(source ∈ dict[str, object], path ∈ str) → str:
+    selected ∈ str ← checkout(source, path, "isomorphisms/ai-ci")
+    if not re.fullmatch("[0-9a-f]{40}", selected):
+        raise ValueError("mutable policy " + selected)
+    return selected
+
+def sources(aici ∈ Path, catfood ∈ Path, kitchen ∈ Path, idric ∈ Path, default ∈ str) → None:
+    names ∈ list[str] ← Path(__file__).with_name("default-push.txt").read_text().splitlines()
+    triggers(aici, names, default)
+    triggers(catfood, ["native-transfer-handoff.yml", "ai-ci.yml"], "catfood")
+    triggers(kitchen, ["lua-interpreter.yml", "movie-from-stills.yml", "native-transfer-handoff.yml"], "kitchen")
+    triggers(idric, ["ci-edric-build.yml", "ci-device-action-targets.yml"], "Idriç")
+    compiler ∈ dict[str, object] ← workflow(aici, "compiler-backend-observations.yml")
+    keyboard ∈ dict[str, object] ← workflow(aici, "keyboard-cross-reference.yml")
+    # Frozen evidence is identity-bound even when its source branch disappears.
+    exact(compiler, "_backends/idric-arm-thumb", "dilapidated-shed/idric-arm-thumb",
+        "7bc8d71e76d2b75028f923dc7655ab245d4d0cf8")
+    exact(compiler, "_consumers/algebraic-variety-explorer-mobile",
+        "isomorphismes/algebraic-variety-explorer-mobile", "3d19d464b7fbf2400b6f3a9ebd08f9758bee80ce")
+    manifest ∈ list[str] ← catfood.joinpath("tools.tsv").read_text().splitlines()
+    for name in ["idris-arm-backend", "idris-shader-backend", "programmers-keyboard", "utilities-android-phone-user"]:
+        matches ∈ list[list[str]] ← []
+        for row in manifest:
+            fields ∈ list[str] ← row.split()
+            if fields and fields[0] == name:
+                matches.append(fields)
+        if len(matches) != 1 or matches[0][2] != name:
+            raise ValueError("unexpected manifest selector " + name)
+        repo ∈ str ← matches[0][1].removeprefix("https://github.com/").removesuffix(".git")
+        if name.startswith("idris-"):
+            exact(compiler, "_backends/" + name, repo, name)
+        else:
+            exact(keyboard, "_keyboards/" + name, repo, name)
+    print("PASS four operating checkouts agree with Cat Food, two historical commits preserved")
+
+def controls() → None:
+    cases ∈ dict[str, str] ← {
+        "on: [push, pull_request]": "eligible",
+        "'on': {push: {branches: ['Idriç']}}": "eligible",
+        "on: push": "eligible",
+        "on: {push: {tags: ['v*']}}": "tags-only",
+        "on: {push: {branches: [main]}, pull_request: {branches: [Idriç]}}": "default-excluded",
+        "on: {push: {branches: [Idriç, '!Idriç']}}": "unsupported-exclusion",
+        "on: {pull_request: {}}\nrun: |\n  push: # Idriç": "missing-event"}
+    for sample in cases:
+        if eligibility(read_yaml.parse(sample), "push", "Idriç") != cases[sample]:
+            raise AssertionError(sample)
+    try:
+        read_yaml.parse("on: push\non: pull_request")
+        raise AssertionError("duplicate trigger accepted")
+    except ValueError as error:
+        if str(error) != "ambiguous YAML key on":
+            raise
+    fixture ← "jobs: {a: {steps: [{uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683, with: {repository: isomorphisms/ai-ci, path: policy, ref: main}}]}}"
+    wrong ∈ dict[str, object] ← read_yaml.parse(fixture)
+    for case in ["mutable", "stale", "owner", "missing", "action", "duplicate"]:
+        try:
+            if case == "mutable":
+                policy_pin(wrong, "policy")
+            elif case == "stale":
+                exact(wrong, "policy", "isomorphisms/ai-ci", "ai-ci")
+            elif case == "owner":
+                checkout(wrong, "policy", "other/ai-ci")
+            elif case == "action":
+                checkout_inputs(read_yaml.parse("uses: actions/checkout@main"))
+            elif case == "duplicate":
+                checkout(read_yaml.parse(fixture.replace("ref: main", "ref: main, REF: other")), "policy", "isomorphisms/ai-ci")
+            else:
+                checkout(wrong, "elsewhere", "isomorphisms/ai-ci")
+            raise AssertionError("accepted " + case)
+        except ValueError as error:
+            expected ∈ dict[str, str] ← {"mutable":"mutable policy", "stale":"policy expected",
+                "owner":"wrong repository", "missing":"expected one checkout",
+                "action":"mutable checkout action", "duplicate":"duplicate checkout input"}
+            if not str(error).startswith(expected[case]):
+                raise
+    print("PASS workflow filter and checkout controls")

@@ -133,6 +133,28 @@ mkdir -p "$output/negative"
 digest=$(sha256sum "$output/program.grease" | cut -d ' ' -f1)
 printf 'program_sha256=%s\nrepository_id=1412731191\ndestination=functorial-games/Museum_of_Shaders\nupstream=conanwu777/Museum_of_Shaders\n' "$digest" > "$output/negative/fp-envelope.tsv"
 "$grease" "$here/../transfer-handoff/verify.grease" check "$output/program.grease" "$digest" "$output/negative" functorial-games/Museum_of_Shaders 1412731191 conanwu777/Museum_of_Shaders > "$output/negative/good.txt"
+# A matching row cannot make a repeated mandatory field unambiguous.
+for field in program_sha256 repository_id destination upstream; do
+    case $field in
+        program_sha256) matching=$digest; conflicting=0000000000000000000000000000000000000000000000000000000000000000;;
+        repository_id) matching=1412731191; conflicting=1412731192;;
+        destination) matching=functorial-games/Museum_of_Shaders; conflicting=fixture/other;;
+        upstream) matching=conanwu777/Museum_of_Shaders; conflicting=fixture/upstream;;
+    esac
+    for variant in identical conflicting; do
+        case $variant in identical) duplicate=$matching;; conflicting) duplicate=$conflicting;; esac
+        directory=$output/negative/duplicate-$field-$variant
+        mkdir "$directory"
+        cp "$output/negative/fp-envelope.tsv" "$directory/fp-envelope.tsv"
+        printf '%s=%s\n' "$field" "$duplicate" >> "$directory/fp-envelope.tsv"
+        try { "$grease" "$here/../transfer-handoff/verify.grease" check "$output/program.grease" "$digest" "$directory" functorial-games/Museum_of_Shaders 1412731191 conanwu777/Museum_of_Shaders > "$directory/stdout" 2> "$directory/stderr" }
+        var actual = _error.code
+        printf '%s\n' "$actual" > "$directory/exit"
+        if (actual !== 1) { echo "FAIL duplicate $field ($variant) returned $actual"; exit 1 }
+        grep -Fx "FAIL AICI transfer handoff: duplicate FP envelope field: $field" "$directory/stderr" >/dev/null
+        printf 'PASS\tduplicate-envelope-%s-%s\n' "$field" "$variant"
+    done
+done
 # Even forged producer claims cannot authorize publication through this gate.
 printf 'trusted_admission=PASS\nvisible_delivery=PASS\npublication=PASS\n' >> "$output/negative/fp-envelope.tsv"
 try { "$grease" "$here/../transfer-handoff/verify.grease" publication "$output/program.grease" "$digest" "$output/negative" functorial-games/Museum_of_Shaders 1412731191 conanwu777/Museum_of_Shaders > "$output/negative/forged.stdout" 2> "$output/negative/forged.stderr" }

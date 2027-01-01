@@ -13,10 +13,45 @@ upstream=$7
 hash=$(sha256sum "$program" | cut -d ' ' -f1)
 test "$hash" = "$expected_hash" || fail 'handed-off command differs from tested bytes'
 test -s "$state/fp-envelope.tsv" || fail 'missing Flexible Pipes envelope'
-grep -Fx "program_sha256=$expected_hash" "$state/fp-envelope.tsv" >/dev/null || fail 'program not bound to FP envelope'
-grep -Fx "repository_id=$expected_id" "$state/fp-envelope.tsv" >/dev/null || fail 'identity not bound to FP envelope'
-grep -Fx "destination=$destination" "$state/fp-envelope.tsv" >/dev/null || fail 'destination not bound to FP envelope'
-grep -Fx "upstream=$upstream" "$state/fp-envelope.tsv" >/dev/null || fail 'upstream not bound to FP envelope'
+envelope_error=$(
+    FP_ENVELOPE_SHA256="$expected_hash" FP_ENVELOPE_REPOSITORY_ID="$expected_id" \
+    FP_ENVELOPE_DESTINATION="$destination" FP_ENVELOPE_UPSTREAM="$upstream" awk '
+        BEGIN {
+            field_count = split("program_sha256 repository_id destination upstream", fields, " ")
+            expected["program_sha256"] = "program_sha256=" ENVIRON["FP_ENVELOPE_SHA256"]
+            expected["repository_id"] = "repository_id=" ENVIRON["FP_ENVELOPE_REPOSITORY_ID"]
+            expected["destination"] = "destination=" ENVIRON["FP_ENVELOPE_DESTINATION"]
+            expected["upstream"] = "upstream=" ENVIRON["FP_ENVELOPE_UPSTREAM"]
+            label["program_sha256"] = "program"
+            label["repository_id"] = "identity"
+            label["destination"] = "destination"
+            label["upstream"] = "upstream"
+        }
+        {
+            separator = index($0, "=")
+            if (separator == 0) next
+            field = substr($0, 1, separator - 1)
+            if (field in expected) {
+                count[field]++
+                record[field] = $0
+            }
+        }
+        END {
+            for (i = 1; i <= field_count; i++) {
+                field = fields[i]
+                if (count[field] > 1) {
+                    print "duplicate FP envelope field: " field
+                    exit
+                }
+                if (count[field] != 1 || record[field] != expected[field]) {
+                    print label[field] " not bound to FP envelope"
+                    exit
+                }
+            }
+        }
+    ' "$state/fp-envelope.tsv"
+) || fail 'cannot read Flexible Pipes envelope'
+test -z "$envelope_error" || fail "$envelope_error"
 case $mode in
     check) printf 'PASS AICI delivered bytes and local execution record; trusted admission NOT_VERIFIED\n'; exit 0;;
     publication) fail 'protected FP admission and visible delivery are not implemented; local records cannot authorize publication';;

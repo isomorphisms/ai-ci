@@ -2,7 +2,7 @@
 
 set -eu
 
-service=${SMS_SERVICE:?set SMS_SERVICE to the Grease SMS service}
+service=${SMS_SERVICE:?set SMS_SERVICE to the AZ SMS service}
 parser=${IDRIC_SMS_REQUEST:?set IDRIC_SMS_REQUEST to the compiled Idric-Net parser}
 test_root=$(mktemp -d)
 
