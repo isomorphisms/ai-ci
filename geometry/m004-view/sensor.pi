@@ -1,0 +1,125 @@
+"""Develop the regular ideal tetrahedra along a ray in face coordinates."""
+import math
+from builtins import ValueError, bytes, list, range, int, len
+
+
+def cross(values ∈ list[float], face ∈ int) → None:
+    # Inward unit normals have Gram entries -1/2 off the diagonal.
+    # Face labels can be permuted freely here. Every gluing changes cell.
+    pivot ∈ float ← values[face]
+    for i in range(4):
+        values[i] ← values[i] + pivot
+    values[face] ← -pivot
+
+
+def predict(frame ∈ int, column ∈ int, row ∈ int) → bytes:
+    s ∈ float ← 0.09 * frame
+    x ∈ float ← 0.975 * ((2.0 * column + 1.0) / 96.0 - 1.0)
+    y ∈ float ← 0.65 * (1.0 - (2.0 * row + 1.0) / 64.0)
+    norm ∈ float ← math.sqrt(1.0 + x*x + y*y)
+    # Four signed face coordinates are a cosh(t) + b sinh(t).
+    # The average is cosh(distance from this cell's center).
+    h ∈ float ← math.cosh(s)
+    k ∈ float ← math.sinh(s)
+    u ∈ float ← float(math.sqrt(6.0)) * x
+    v ∈ float ← float(math.sqrt(2.0)) * y
+    a ∈ list[float] ← [h-3.0*k, h+k, h+k, h+k]
+    b ∈ list[float] ← [(k-3.0*h)/norm, (h+k+u-v)/norm, (h+k-u-v)/norm, (h+k+2.0*v)/norm]
+    marked ∈ bool ← a[0] < 0.0
+    if marked:
+        cross(a, 0)
+        cross(b, 0)
+    limit ∈ float ← math.tanh(4.0)
+    start ∈ float ← 0.0
+    radius ∈ float ← 0.22
+    boundary ∈ float ← math.cosh(radius)
+    for step in range(25):
+        end ∈ float ← limit
+        next_face ∈ int ← -1
+        second ∈ float ← 2.0
+        for face in range(4):
+            if b[face] < 0.0:
+                root ∈ float ← -a[face] / b[face]
+                if root > start and root < end:
+                    second ← end
+                    end ← root
+                    next_face ← face
+                elif root > start and root < second:
+                    second ← root
+        if marked:
+            p ∈ float ← (a[0]+a[1]+a[2]+a[3])*0.25
+            q ∈ float ← (b[0]+b[1]+b[2]+b[3])*0.25
+            discriminant ∈ float ← boundary*boundary - (p*p-q*q)
+            if -1.0e-10 <= discriminant and discriminant <= 1.0e-10:
+                raise ValueError("ambiguous marker tangency")
+            if discriminant > 0.0:
+                slope ∈ float ← math.sqrt(discriminant)
+                for direction in [-1.0,1.0]:
+                    event ∈ float ← (-p*q + direction*boundary*slope)/(q*q+boundary*boundary)
+                    if event > start and event <= end:
+                        cosine ∈ float ← slope / float(math.sinh(radius)) if direction < 0.0 else 0.0
+                        light ∈ float ← 0.2 + 0.8*cosine
+                        return bytes([int(255.0*light), int(112.0*light), int(55.0*light)])
+        if second-end < 1.0e-11:
+            raise ValueError("ambiguous face crossing")
+        if next_face < 0:
+            return bytes([8,16,28])
+        start ← end
+        cross(a, next_face)
+        cross(b, next_face)
+        marked ← not marked
+    raise ValueError("independent crossing budget exhausted")
+
+
+def offset(frame ∈ int, x ∈ int, y ∈ int) → int:
+    return 3 * ((64 * (frame // 3) + y)*288 + 96 * (frame % 3) + x)
+
+
+def verify_pixels(image ∈ bytes) → None:
+    header ∈ bytes ← b"P6\n288 192\n255\n"
+    if len(image) != len(header)+165888 or image[:len(header)] != header:
+        raise ValueError("m004 PPM layout")
+    pixels ∈ bytes ← image[len(header):]
+    for frame in range(9):
+        for row in range(64):
+            for column in range(96):
+                expected ∈ bytes ← predict(frame, column, row)
+                index ∈ int ← offset(frame, column, row)
+                if pixels[index:index+3] != expected:
+                    raise ValueError("m004 RGB frame=" + str(frame) + " x=" + str(column) + " y=" + str(row))
+
+
+def refuse(image ∈ bytes, expected ∈ str) → None:
+    try:
+        verify_pixels(image)
+    except ValueError as failure:
+        if str(failure) == expected:
+            return
+        raise ValueError("wrong refusal " + str(failure))
+    raise ValueError("accepted damaged m004 image")
+
+
+def sample_controls() → None:
+    inside ∈ bytes ← predict(0,62,31)
+    outside ∈ bytes ← predict(0,63,31)
+    moved ∈ bytes ← predict(4,63,31)
+    if inside != b"\x6e\x30\x17" or outside != b"\x08\x10\x1c" or moved != b"\xe8\x65\x32":
+        raise ValueError("m004 half-pixel control")
+    refuse(b"P6\n288 192\n255\n", "m004 PPM layout")
+    print("PASS synthetic silhouette and moved-camera controls only")
+
+
+def sensor_controls(image ∈ bytes) → None:
+    verify_pixels(image)
+    header ∈ bytes ← b"P6\n288 192\n255\n"
+    hit ∈ int ← len(header) + offset(0,62,31)
+    miss ∈ int ← len(header) + offset(0,63,31)
+    if image[hit] <= 8 or image[miss:miss+3] != b"\x08\x10\x1c":
+        raise ValueError("missing silhouette boundary")
+    swapped ∈ bytes ← image[:hit]+image[miss:miss+3]+image[hit:hit+3]+image[miss+3:]
+    refuse(swapped, "m004 RGB frame=0 x=62 y=31")
+    blank ∈ bytes ← bytes(165888)
+    refuse(header + blank, "m004 RGB frame=0 x=0 y=0")
+    refuse(image[:-1], "m004 PPM layout")
+    refuse(image+b"\x00", "m004 PPM layout")
+    print("PASS m004 55296 off-axis RGB samples across nine frames, silhouette swap, blank, truncated and trailing bytes refused")
