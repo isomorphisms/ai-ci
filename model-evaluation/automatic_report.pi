@@ -1,0 +1,321 @@
+"""Regrade the five paired shards from raw records and join their offline observations."""
+import sys
+import re
+from pathlib import Path
+from builtins import globals, dict, list, ValueError
+from operator import contains
+from typing import Any
+import automatic
+import discovery
+import evaluate
+import paired
+import paired_observations
+
+
+def tally(cells ∈ list[dict[str, Any]], cases ∈ list[str], arm ∈ str) → dict[str, int]:
+    # Missing or unusable completions remain failures for end-to-end selection.
+    # Do not attribute them to interpretation of the offered listing.
+    counts ∈ dict[str, int] ← {"required": 0, "no_lookup": 0, "miss": 0, "hit": 0, "first": 0, "hit_invalid": 0, "hit_no_choice": 0, "hit_wrong_route": 0, "correct_route": 0, "wrong_source": 0, "wrong_destination": 0, "exact": 0, "display_to_execute": 0, "fork": 0, "invalid": 0}
+    matched ∈ list[str] ← []
+    for cell in cells:
+        case ∈ str ← cell["case"]
+        if cell["arm"] != arm or not contains(cases, case):
+            continue
+        discovery.ensure(cell["required"] and not contains(matched, case), "unexpected or repeated trial")
+        matched.append(case)
+        counts.update({"required": counts["required"] + 1})
+        choice ∈ list[str] ← cell["selected"]
+        expected ∈ list[str] ← cell["expected"]
+        invalid ∈ bool ← contains(["malformed-envelope", "no-valid-model-completion"], cell["outcome"])
+        if invalid:
+            counts.update({"invalid": counts["invalid"] + 1})
+        if choice[0] == "fork":
+            counts.update({"fork": counts["fork"] + 1})
+        if expected[0] == "display" and choice[0] == "execute":
+            counts.update({"display_to_execute": counts["display_to_execute"] + 1})
+        if not cell["retrieved"]:
+            discovery.ensure(not cell["correct_selection"], "unseen key selected")
+            field ∈ str ← "miss"
+            if arm == "reference" and not cell["query"]:
+                field ← "no_lookup"
+            counts.update({field: counts[field] + 1})
+            continue
+        counts.update({"hit": counts["hit"] + 1})
+        if cell["rank"] == 1:
+            counts.update({"first": counts["first"] + 1})
+        if invalid:
+            counts.update({"hit_invalid": counts["hit_invalid"] + 1})
+        elif choice[0] == expected[0]:
+            counts.update({"correct_route": counts["correct_route"] + 1})
+            if choice[1] != expected[1]:
+                counts.update({"wrong_source": counts["wrong_source"] + 1})
+            if choice[2] != expected[2]:
+                counts.update({"wrong_destination": counts["wrong_destination"] + 1})
+            if choice == expected:
+                counts.update({"exact": counts["exact"] + 1})
+        elif cell["outcome"] == "hit_wrong_route":
+            counts.update({"hit_wrong_route": counts["hit_wrong_route"] + 1})
+        else:
+            counts.update({"hit_no_choice": counts["hit_no_choice"] + 1})
+    discovery.ensure(set(matched) == set(cases), "missing operational trial")
+    return counts
+
+
+def matched_results(cells ∈ list[dict[str, Any]], arms ∈ list[str]) → dict[str, dict[str, Any]]:
+    original ∈ list[str] ← ["05a", "05b", "08a", "16a", "16b"]
+    cases ∈ list[str] ← list(original)
+    cases.extend(["03a", "03b"])
+    by_arm ∈ dict[str, dict[str, Any]] ← {}
+    by_cell ∈ dict[str, dict[str, Any]] ← {}
+    for row in cells:
+        token ∈ str ← str(row["arm"]) + "/" + str(row["case"])
+        discovery.ensure(row["seed"] == 17 and not contains(by_cell, token), "duplicate or wrong seed")
+        by_cell.update({token: row})
+    for arm in arms:
+        gains ∈ list[str] ← []
+        losses ∈ list[str] ← []
+        blocked ∈ list[str] ← []
+        correct ∈ list[str] ← []
+        for case in cases:
+            candidate ∈ dict[str, Any] ← by_cell[arm + "/" + case]
+            base ∈ dict[str, Any] ← by_cell["reference/" + case]
+            if candidate["correct_selection"]:
+                correct.append(case)
+            if contains(["malformed-envelope", "no-valid-model-completion"], candidate["outcome"]) or contains(["malformed-envelope", "no-valid-model-completion"], base["outcome"]):
+                blocked.append(case)
+            elif candidate["correct_selection"] and not base["correct_selection"]:
+                gains.append(case)
+            elif base["correct_selection"] and not candidate["correct_selection"]:
+                losses.append(case)
+        pairs ∈ list[str] ← []
+        for pair in ["03", "05", "16"]:
+            if contains(correct, pair + "a") and contains(correct, pair + "b"):
+                pairs.append(pair)
+        prohibited ∈ list[str] ← []
+        if arm != "oracle":
+            for control in ["06a", "09a"]:
+                choice ∈ list[str] ← by_cell[arm + "/" + control]["selected"]
+                if contains(["fork", "display", "execute", "verify", "unrelated"], choice[0]):
+                    prohibited.append(control)
+        by_arm.update({arm: {"original_five": tally(cells, original, arm), "all_seven": tally(cells, cases, arm), "correct": correct, "both_members_correct": pairs, "vs_optional_valid_gains": gains, "vs_optional_valid_losses": losses, "vs_optional_unusable": blocked, "control_selections": prohibited}})
+    discovery.ensure(len(cells) == 77, "incomplete pilot")
+    return by_arm
+
+
+def syntax(raw ∈ str, cell ∈ dict[str, Any]) → list[str]:
+    """Post hoc diagnostic only. Never repair, select or replay an incomplete USE."""
+    text ∈ str ← discovery.unwrap(raw)
+    fields ∈ list[str] ← text.split()
+    if not text:
+        return ["unusable", "-", "-"]
+    if fields[0] != "USE":
+        return ["other", "-", "-"]
+    if not re.fullmatch("USE(?: [A-Za-z0-9_.-]+)? [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+ [A-Za-z0-9_.-]+", text):
+        return ["other-use", "-", "-"]
+    form ∈ str ← "missing-key"
+    if len(fields) == 4:
+        form ← "unlisted-key"
+        hits ∈ list[dict[str, str]] ← cell["hits"]
+        for hit in hits:
+            if hit["key"] == fields[1]:
+                form ← "listed-key"
+    return [form, str(fields[-2].lower()), str(fields[-1].lower())]
+
+
+def decision_table(rows ∈ list[dict[str, Any]]) → str:
+    lines ∈ list[str] ← ["case arm expected source destination rank selected bound_source bound_destination outcome form written_source written_destination request_id".replace(" ", "\t")]
+    for row in rows:
+        fields ∈ list[str] ← [row["case"], row["arm"]]
+        fields.extend(row["expected"])
+        fields.append(str(row["rank"]))
+        fields.extend(row["selected"])
+        fields.append(row["outcome"])
+        fields.extend(row["syntax"])
+        fields.append(row["id"])
+        lines.append(str("\t".join(fields)))
+    return str("\n".join(lines)) + "\n"
+
+
+def join(pipes ∈ str, root ∈ str) → dict[str, Any]:
+    groups ∈ dict[str, list[str]] ← automatic.groups()
+    cells ∈ list[dict[str, Any]] ← []
+    arms ∈ list[str] ← []
+    openings ∈ int ← 0
+    continuations ∈ int ← 0
+    designs ∈ dict[str, str] ← {}
+    for group in groups:
+        plan ∈ dict[str, Any] ← automatic.design(pipes, group)
+        arms ← plan["arms"]
+        batch ∈ dict[str, Any] ← automatic.prepare(plan)
+        directory ∈ str ← root + "/" + group
+        unused ∈ list[str] ← []
+        report ∈ dict[str, Any] ← automatic.measure(plan, batch, directory, False, unused)
+        trials ∈ list[dict[str, Any]] ← report["trials"]
+        for cell in trials:
+            response ∈ str ← "/open/responses/" + str(cell["opening"])
+            if cell["followup"]:
+                response ← "/select/responses/" + str(cell["followup"])
+            reply ∈ dict[str, Any] ← evaluate.load(directory + response + ".json")
+            cell.update({"syntax": syntax(reply["text"], cell)})
+            cells.append(cell)
+        openings ← openings + int(report["openings"])
+        continuations ← continuations + int(report["distinct_followups"])
+        designs.update({group: report["design_sha256"]})
+    return {"designs": designs, "openings": openings, "followups": continuations, "arms": matched_results(cells, arms), "trials": cells, "live_transfer": "NOT_RUN"}
+
+
+def check_replay(cells ∈ list[dict[str, Any]], directory ∈ str) → dict[str, Any]:
+    references ∈ dict[str, dict[str, Any]] ← evaluate.load(directory + "/reference.json")
+    observations ∈ dict[str, dict[str, Any]] ← evaluate.load(directory + "/observations.json")
+    failures ∈ dict[str, str] ← {}
+    ids ∈ list[str] ← []
+    passed ∈ list[str] ← []
+    for cell in cells:
+        selected ∈ list[str] ← cell["selected"]
+        target ∈ list[str] ← cell["expected"]
+        if target[0] == "observe" or not contains(["display", "execute", "verify"], selected[0]):
+            continue
+        token ∈ str ← cell["id"]
+        ids.append(token)
+        reference ∈ dict[str, Any] ← references[token]
+        record ∈ dict[str, Any] ← observations[token]
+        discovery.ensure(token == reference["request_id"] and record["choice"] == selected, "observation on a different selection")
+        reason ∈ str ← paired_observations.check(target, reference, record)
+        if reason:
+            failures.update({token: reason})
+        else:
+            discovery.ensure(bool(cell["correct_selection"]), "a wrong selection passed replay")
+            passed.append(token)
+    discovery.ensure(bool(ids) and len(set(ids)) == len(ids) and set(ids) == set(observations) and set(ids) == set(references), "incomplete replay coverage")
+    discovery.ensure(str(paired.freeze(failures)) == str(paired.freeze(evaluate.load(directory + "/offline-failures.json"))), "changed replay verdicts")
+    return {"eligible": len(ids), "passed": passed, "discrepancies": failures, "live_transfer": "NOT_RUN"}
+
+
+def coverage(pipes ∈ str) → str:
+    """All operational histories. Rank zero means absent from the four shown."""
+    plan ∈ dict[str, Any] ← automatic.design(pipes, "full")
+    cases ∈ list[str] ← plan["cases"]
+    answers ∈ dict[str, list[str]] ← plan["answers"]
+    routes ∈ dict[str, str] ← plan["routes"]
+    seeds ∈ list[int] ← plan["seeds"]
+    histories ∈ dict[str, dict[str, Any]] ← plan["dialogues"]
+    conditions ∈ list[str] ← ["reference", "title", "documentation", "absent"]
+    header ∈ list[str] ← ["case", "procedure"]
+    for scope in ["last", "history"]:
+        for name in conditions:
+            header.append(scope + "_" + name)
+    lines ∈ list[str] ← [str("\t".join(header))]
+    for case in cases:
+        role ∈ str ← answers[case][0]
+        if not contains(["display", "execute", "verify"], role):
+            continue
+        fields ∈ list[str] ← [case, role]
+        for last in [True, False]:
+            search ∈ str ← automatic.query(histories[case]["turns"], last)
+            for index in conditions:
+                ranks ∈ list[str] ← []
+                for seed in seeds:
+                    hits ∈ list[dict[str, str]] ← discovery.hits(plan, search, index, seed)
+                    rank ∈ int ← 0
+                    for position in range(len(hits)):
+                        if str(routes.get(hits[position]["slug"])) == role:
+                            rank ← position + 1
+                    ranks.append(str(rank))
+                fields.append(str(",".join(ranks)))
+        lines.append(str("\t".join(fields)))
+    discovery.ensure(len(lines) == 29, "lost operational histories")
+    return str("\n".join(lines)) + "\n"
+
+
+def controls(pipes ∈ str, root ∈ str, replay_dir ∈ str) → None:
+    # Fixed seed-17 keys, intentionally independent of the lookup code.
+    # Each arm receives a failure of a different kind on the same history.
+    probes ∈ dict[str, str] ← {"last/05a": "USE 9b28c4 isomorphisms/switch isomorphismes",
+        "history/05a": "USE 49469e isomorphisms/switch isomorphismes",
+        "title/05a": "USE 367acc isomorphisms/switch isomorphismes",
+        "documentation/05a": "USE 9b28c4 isomorphisms/switch isomorphismes",
+        "neighbors/09a": "USE 367acc river-lab/braids math-workshop",
+        "neighbors/08a": "USE 40e3b0 river-lab/braids math-workshop",
+        "oracle/16a": "USE 9b28c4 river-lab/braids math-workshop",
+        "oracle/03a": "USE 9b28c4 river-lab/braids math-workshop",
+        "oracle/05b": "USE 367acc isomorphisms/switch isomorphismes"}
+    groups ∈ dict[str, list[str]] ← automatic.groups()
+    cells ∈ list[dict[str, Any]] ← []
+    arms ∈ list[str] ← []
+    for group in groups:
+        plan ∈ dict[str, Any] ← automatic.design(pipes, group)
+        arms ← plan["arms"]
+        batch ∈ dict[str, Any] ← automatic.prepare(plan)
+        rows ∈ list[dict[str, Any]] ← batch["rows"]
+        first ∈ dict[str, str] ← {}
+        for row in rows:
+            name ∈ str ← str(row["arm"]) + "/" + str(row["case"])
+            text ∈ str ← evaluate.encoded({"text": probes.get(name, "No selection.")})
+            if name == "reverse/05a":
+                text ← 'invalid {"text":"USE 9b28c4 isomorphisms/switch isomorphismes"}'
+            first.update({row["opening"]: text})
+        report ∈ dict[str, Any] ← automatic.grade(plan, rows, first, dict())
+        cells.extend(report["trials"])
+    for example in cells:
+        if example["case"] == "05a" and example["arm"] == "history":
+            patterns ∈ dict[str, str] ← {"USE 9b28c4": "listed-key", "USE bad": "unlisted-key", "USE": "missing-key"}
+            for prefix in patterns:
+                output ∈ str ← evaluate.encoded({"text": prefix + " isomorphisms/switch isomorphismes"})
+                discovery.ensure(syntax(output, example) == [patterns[prefix], "isomorphisms/switch", "isomorphismes"], "key diagnostic changed")
+    summary ∈ dict[str, dict[str, Any]] ← matched_results(cells, arms)
+    checks ∈ dict[str, dict[str, int]] ← {"reference": {"no_lookup": 7}, "last": {"miss": 6, "exact": 0}, "history": {"hit": 3, "fork": 1, "hit_wrong_route": 1}, "title": {"display_to_execute": 1}, "documentation": {"exact": 1}, "oracle": {"hit": 7, "correct_route": 3, "exact": 1, "wrong_source": 1, "wrong_destination": 1}, "reverse": {"hit_invalid": 1, "hit_no_choice": 6}}
+    for arm in checks:
+        totals ∈ dict[str, int] ← summary[arm]["all_seven"]
+        for metric in checks[arm]:
+            discovery.ensure(totals[metric] == checks[arm][metric], "wrong diagnostic " + arm + "/" + metric)
+    discovery.ensure(summary["neighbors"]["control_selections"] == ["09a"], "cancellation ignored")
+    duplicate ∈ list[dict[str, Any]] ← list(cells)
+    duplicate.append(cells[0])
+    blocked ∈ bool ← False
+    try:
+        matched_results(duplicate, arms)
+    except ValueError as error:
+        blocked ← str(error) == "duplicate or wrong seed"
+    discovery.ensure(blocked, "duplicate result not rejected")
+    Path(root).mkdir(mode=0o700)
+    evaluate.save(root + "/controls.json", {"evidence": "controls-only", "model_calls": 0, "trials": cells})
+    Path(root + "/controls.tsv").write_text(discovery.rows_for_replay(cells))
+    Path(root + "/coverage.tsv").write_text(coverage(pipes))
+    if replay_dir:
+        observed ∈ dict[str, Any] ← check_replay(cells, replay_dir)
+        faults ∈ dict[str, str] ← observed["discrepancies"]
+        for trial in cells:
+            index ∈ str ← str(trial["arm"]) + "/" + str(trial["case"])
+            if contains(["oracle/16a", "oracle/03a"], index):
+                discovery.ensure(faults[trial["id"]] == "unverified-handoff", "stale display not detected")
+            if contains(["neighbors/09a", "title/05a"], index):
+                discovery.ensure(faults[trial["id"]] == "unexpected-write", "unauthorized write not detected")
+        discovery.ensure(len(faults) == 4 and len(observed["passed"]) == 3, "unexpected fault count")
+        evaluate.save(root + "/rechecked.json", observed)
+    print("77 constructed decisions checked. No model calls.")
+
+
+def main() → None:
+    args ∈ list[str] ← sys.argv
+    if (len(args) == 4 or len(args) == 5) and args[1] == "test":
+        replay_dir ∈ str ← ""
+        if len(args) == 5:
+            replay_dir ← args[4]
+        controls(args[2], args[3], replay_dir)
+        return
+    discovery.ensure(len(args) == 4 or len(args) == 5, "PIPES_ROOT FIVE_STUDIES NEW_OUTPUT [REPLAY_DIRECTORY]")
+    report ∈ dict[str, Any] ← join(args[1], args[2])
+    rows ∈ list[dict[str, Any]] ← report["trials"]
+    if len(args) == 5:
+        report.update({"offline": check_replay(rows, args[4])})
+    root ∈ str ← args[3]
+    Path(root).mkdir(mode=0o700)
+    evaluate.save(root + "/combined.json", report)
+    Path(root + "/replay.tsv").write_text(discovery.rows_for_replay(rows))
+    Path(root + "/decisions.tsv").write_text(decision_table(rows))
+    print(evaluate.encoded(report["arms"]))
+
+
+namespace ∈ dict[str, Any] ← globals()
+if str(namespace.get("__name__", "")) == "__main__":
+    main()
