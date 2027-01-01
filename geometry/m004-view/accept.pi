@@ -1,6 +1,7 @@
-"""Independent exact-distance oracle for the first quotient-space view sample."""
+"""Check the axial experiment and the separate nine-frame contact sheet."""
 import sys
 import math
+from sensor import sensor_controls, sample_controls
 from pathlib import Path
 from builtins import ValueError
 
@@ -41,10 +42,13 @@ def controls(text ∈ str) → None:
 
 arguments ∈ list[str] ← sys.argv
 if len(arguments)==2 and arguments[1]=="--self-test":
+    sample_controls()
     distance ∈ float ← math.log(2.0)
     controls("axial_marker_distance\t"+str(7.0*distance/8.0)+"\naxial_marker_crossings\t1\naxial_marker_id\t1\naxial_headlight_cosine\t1\n")
 elif len(arguments)==2:
     text ∈ str ← Path(arguments[1]).read_text()
     controls(text)
+    image ∈ bytes ← Path(arguments[1]).with_name("m004.ppm").read_bytes()
+    sensor_controls(image)
 else:
     raise ValueError("usage: accept.pi VIEW.tsv | --self-test")

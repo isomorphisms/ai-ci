@@ -19,7 +19,7 @@ mathematics. Actual candidate acceptance uses these arguments:
 | --- | --- |
 | m004-atlas | CANDIDATE.tsv PRESERVED.tri SNAPpy.tsv WRONG_PERMUTATION_BINARY FROZEN_TANGENT_BINARY |
 | flower-stitch | ARTIFACT_DIRECTORY increasing-or-control TEST_STITCH_BINARY |
-| m004-view | VIEW.tsv |
+| m004-view | VIEW.tsv beside the renderer's m004.ppm |
 
 Flower artifacts are `increasing-1.tsv`, `increasing-1.txt`, `increasing-1.svg`
 and corresponding scale 2 files; control uses the `control` prefix.
@@ -86,7 +86,30 @@ The exact axial sample enters the adjacent tetrahedron and hits a sphere of
 radius log(2)/8 around that cell's center. The center-to-center distance is
 log(2), so the hit is at 7 log(2)/8. The independent checker verifies that
 distance, one crossing, object identity and aligned headlight cosine; four
-scalar counterexamples fail. It is not a broad raster/image oracle.
+scalar counterexamples fail. This ray misses every half-pixel sample in
+the even-sized sensor grid.
+
+The same invocation requires the sibling `m004.ppm`. It checks the exact
+P6 layout and all 55,296 RGB triples in the nine 96 by 64 frames. The
+renderer uses radius 0.22. Its camera advances by 0.09 per frame and
+crosses the first face between frames 3 and 4.
+
+`m004-view/sensor.pi` develops the ray in four signed face coordinates.
+Each has the form a cosh(t) + b sinh(t), scaled to one at the cell center.
+The next face is the first future zero in tanh(t). Reflecting across it
+negates that coordinate and adds its old value to each other coordinate
+because the face normals have pairwise inner product −1/2. The m004 maps
+always change tetrahedron. Permuting face names preserves the center,
+so parity alone selects the marked cells. The mean coordinate gives the
+hyperbolic cosine of distance to the center. Its sphere intersections and
+derivative determine the visible color. Near-ties and near-tangencies
+raise distinct errors. This is a floating-point check.
+
+The checker swaps adjacent hit and miss samples (62,31) and (63,31) in
+frame zero, preserving every color count. The swap, a blank sheet, a short
+sheet and trailing data must each fail while the axial TSV stays intact.
+`--self-test` exercises analytic controls only. A production check needs
+the renderer files and the exact compiler qualification separately.
 
 ## Evidence state
 
