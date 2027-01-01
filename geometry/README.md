@@ -40,11 +40,21 @@ checks run in the independent self-test.
 
 Each reported crossing is compared with the first positive plane event. The
 four-event sample is developed back to a single analytic geodesic, retaining
-the full parallel camera frame. A separate local-chart calculation continues
-to length 12 without the poorly conditioned huge global coordinates. Observed
-travelled distance includes the initial offset 2 and never resets at a crossing.
-Five targeted semantic mutations and two malformed streams must be rejected;
-both separately compiled candidate mutants must actually exit 1, not crash.
+the full parallel camera frame. For the separate 12-unit test the direction
+is proportional to (37, 51, 77). In the ideal vertex basis the position
+coefficients have the form (a cosh s + c √(3/9899) sinh s) / 4. The checker
+updates a and c as integers across each face and orders the roots by cross
+multiplication. Rationalizing the growing exponential coefficient prevents
+loss of precision near the last crossing. Two perpendicular camera axes
+travel with the same integer face changes. The reference frame must stay
+orthonormal and the observed endpoint must stay on the hyperboloid.
+
+The self-test checks 37 crossings and the high-precision endpoint at distance
+12. The odometer includes the initial offset 2. The candidate comparison also
+rejects eight semantic changes, including an off-surface position, missing
+crossing and changed forward axis, and two malformed streams. Both separately
+compiled candidate mutants must exit 1 with their specific edge-cycle or
+incoming-seam diagnostic.
 
 The same execution imports **SnapPy 3.3.2**, loads the preserved triangulation,
 compares it to census `m004`, checks actual gluing data, regular ideal shapes,
@@ -66,15 +76,18 @@ identity, parent/child ordinal, cyclic adjacency, seam and noncounting chain.
 The no-increase control has four rounds of eight, 32 counted stitches and no
 insertions. These are finite joined-round annular constructions.
 
-Printed per-parent instructions are parsed independently back into the material
-ledger. Missing work, changed parent, counted lifting chain and wrong seam are
-rejected. Two drawing scales must preserve the ledger/instructions byte for
-byte and the SVG's exact material/foundation/incidence/seam identifiers. It also
+The version 1 instructions use a fixed legend, setup and closing text. The
+checker reconstructs all per-parent work and rejects unknown extra steps,
+early fastening, altered stitch definitions and unsupported claims. Two
+drawing scales must preserve ledger and instructions byte for byte and the SVG's exact material/foundation/incidence/seam identifiers. It also
 checks parent-line endpoints, material and foundation positions, increase marks
 and cyclic seam paths. A duplicated identity and a rewired parent line whose ID
-is unchanged both fail. Ten real mutated native ledgers must exit 1; nine
-independent in-memory ledger mutations exercise the checker's own refusal. This
-is semantic diagram acceptance, not an optical image-quality claim.
+is unchanged both fail. This diagram format uses one coordinate system.
+Transforms and styling overrides that could change the shown connections
+are refused. The native tester must first run a positive case, then reject
+ten real mutated ledgers with the matching case names. Nine independent
+in-memory ledger mutations exercise the checker's own refusal. The diagram
+checks cover material semantics and leave optical quality unmeasured.
 
 This contract establishes discrete construction/instruction agreement only.
 It does not measure yarn, crochet gauge, stretching, Gaussian curvature,

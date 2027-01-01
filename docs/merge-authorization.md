@@ -9,7 +9,8 @@ the named base branch has moved.
 `merge/verify.sh` is the deterministic authorization verifier. It consumes plain
 TSV snapshots so collection can be GitHub-hosted, local, or performed by an
 agent without changing the proof rules. `merge/pr-verdict.sh SNAPSHOT_DIRECTORY`
-is the ordinary entry point over the ten named snapshot files. It prints a
+is the ordinary entry point over ten core files and an optional pinned
+consumption policy beside `state.tsv`. It prints a
 normalized exact-head check table before the verdict. Missing
 information is represented explicitly and fails closed.
 
@@ -22,7 +23,7 @@ Recompute the merge-base and meaningful diff against the intended current
 base. Re-resolve stack parents and cross-repository dependencies. Historical
 runs and receipts remain provenance but do not authorize a new head.
 
-The snapshot has ten verifier inputs. `merge/collect-verdict.sh` produces all ten
+`merge/collect-verdict.sh` produces the snapshot
 from stable repository policy plus live GitHub and Git facts, then calls the
 same verifier used for retained snapshots. It also retains the prospective
 patch, changed-path inventory, and active ruleset contexts as collection
@@ -120,6 +121,67 @@ execute that exact checksum and source revision. Any rebuild or substitution
 attempt fails even if the replacement later executes successfully. Rebuilding
 is separate evidence, not a fallback for an exact-artifact runtime gate.
 
+Each receipt ID must be unique. The legacy four-column trace can discharge
+only one claim per (checksum, source) pair. Two sources with identical bytes
+need separate evidence. Two targets with the same checksum and source need the
+history format below. Copying a legacy trace does not disambiguate it. A
+legacy pass proves neither order nor execution count. Explicit failures block.
+
+#### Owner policy and trusted observation
+
+Before the run, allocate a unique run ID for each independent observation.
+Pin the SHA-256 of `consumption-policy.tsv` as `consumption_policy_sha256`
+in the owner's `settings.tsv`. Include one row per required exact receipt.
+The header and example use literal tabs.
+
+```text
+claim	actor	producer_digest	run_id	order	executions	retry	reuse_of	reason
+runtime	observer	cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc	run-a	verify-first	1	none	-	-
+```
+
+The trusted executor records a complete `consumer.tsv` and supplies its SHA-256
+as `consumption_history_sha256` through the trusted settings channel. Never
+let the submitting workload choose either pin. The collector checks both,
+copies the inputs and saves the pins in `state.tsv`. Replay verifies the
+same bytes. Protect the settings, receipt requirements and retained state
+independently. Hashes detect changed inputs but cannot authenticate a runner,
+prove when policy was chosen or detect an observer that omitted events
+before sealing its history.
+
+Use the [stage-verdict attempt history](../stage-verdict/README.md) as the
+first thirteen columns. Append the claim and observed execution dimensions.
+
+```text
+attempt	stage_id	actor	observation	evidence_validity	exit	signal	command	source_identity	producer_digest	log_digest	native_code	detail	claim	artifact_sha256	build_sha	platform	abi	execution	hardware	network	evidence_class	provenance	execution_result	run_id	ordinal
+```
+
+- Set `stage_id` to `run_id.ordinal`. Number events from 1 within each
+  run across all attempts. Interleaving or reordering rows does not change
+  chronology. Missing or repeated ordinals withhold authorization.
+- Bind the actor and producer SHA-256 to policy. Each event names the
+  receipt and independently reports the source, exact bytes, build revision
+  and target dimensions. Record the log SHA-256 and raw process exit.
+  Only `VALID` observations with signal `-` and consistent `PASS` (zero)
+  or `FAIL` (1–255) exits are complete. Missing evidence and observed
+  failures have distinct diagnostics.
+- `verify-first` requires one successful `verify` followed by exactly
+  `executions` successful `execute` events. Use a larger positive count for
+  intentional repetition. An extra execution or later failure blocks.
+- `none` disallows retries. `retry-once` allows a failed first attempt
+  with zero successful executions to restart at attempt 2 with fresh
+  verification. The first failure stays in the history. Only the merge
+  policy grants recovery. The stage-verdict aggregate is unchanged.
+- To share a run explicitly, name its primary claim in `reuse_of` and give a
+  reason. Both claims must have identical bytes, source, build, observed
+  target, executor, run and rules. Supply events only for the primary.
+  Chained reuse and sharing across ABIs or evidence classes fail.
+
+The synthetic matrix in `tests/exact-consumption.sh` runs through both
+`tests/merge-gate.sh` and `tests/merge-verdict-collector.sh`. Set
+`AICI_CONSUMPTION_REPORT` to a separate empty directory per suite to retain
+each snapshot, input hashes, expected result, actual exit, diagnostics and
+run assignments. These fixtures exercise the authorization decision only.
+
 ### Merge authority
 
 `aici-merge-approval-v3` is an immutable, exact-state authority receipt bound to
@@ -184,7 +246,8 @@ manufacture human permission.
 
 The policy directory is file-based and stable across PRs. It contains:
 
-- `settings.tsv`: repository, job kind/state, intent file, and stack parent;
+- `settings.tsv`: repository, job kind/state, intent file, stack parent and
+  both pins when using `consumption-policy.tsv`;
 - `checks.tsv`: workflow/job/event mappings, universal versus conditional
   applicability, base dependence, trigger coverage, and the exact-checkout
   witness step;

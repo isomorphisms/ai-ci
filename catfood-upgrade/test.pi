@@ -50,6 +50,8 @@ def execute(target ∈ str, bundle ∈ str, name ∈ str, expected ∈ str) → 
             ", observed " + str(result.returncode) + " " + str(result.stdout) + "\n" + str(result.stderr))
     completed.append(target + "/" + name)
     print(target + "\t" + name + "\t" + str(result.stdout)[:-1], flush=True)
+    if name == "pinned-builder":
+        print("owner\tisomorphisms/catfood\t" + reference + "\t" + target + "\t" + str(result.stdout)[:-1])
     evidence ∈ list[str] ← str(result.stderr).splitlines()
     for item in evidence:
         if item.startswith("runner-exit\t") or item.startswith("input-sha256\t"):
@@ -167,3 +169,4 @@ for required_case in mandatory:
     if int(completed.count("phone/" + required_case)) != 1 or int(completed.count("tablet/" + required_case)) != 1:
         raise AssertionError("missing or repeated control: " + required_case)
 print(len(completed), "host verdicts matched")
+print("checker\tQUALIFIED\thistorical-controls")

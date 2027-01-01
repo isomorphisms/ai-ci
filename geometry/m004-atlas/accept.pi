@@ -94,6 +94,15 @@ def check(values ∈ dict[str,float]) → None:
             length ∈ float ← math.sqrt(0.37*0.37+0.51*0.51+0.77*0.77)
             expected_tangent ← [0.37/length,0.51/length,0.77/length,0.0]
         compare_vector(tangent,expected_tangent,"initial declared ray")
+        # The producer starts both examples looking along the ray. A rolled
+        # or mirrored frame can be orthonormal yet contradict that camera.
+        x ∈ float ← expected_tangent[0]
+        y ∈ float ← expected_tangent[1]
+        z ∈ float ← expected_tangent[2]
+        side ∈ float ← math.sqrt(x*x+y*y)
+        compare_vector(basis[0],[-y/side,x/side,0.0,0.0],"initial right")
+        compare_vector(basis[1],[-z*x/side,-z*y/side,side,0.0],"initial up")
+        compare_vector(basis[2],expected_tangent,"initial forward")
         for left in range(3):
             oracle.close(oracle.dot(point,basis[left]),0.0,"initial frame tangency")
             for right in range(3):
@@ -150,38 +159,20 @@ def check(values ∈ dict[str,float]) → None:
             compare_state(values,"worked.center",1,-1,2.0+full_distance,oracle.row_map(developed[0],accumulated),oracle.row_map(developed[1],accumulated),final_basis)
             oracle.close(values["worked.crossings"],1.0,"worked crossing count")
         else:
-            # Independently continue in local charts; avoid ill-conditioned long global development.
-            count ∈ int ← events
-            target ∈ float ← 14.0
             oracle.close(values["long.distance"],12.0,"long requested distance")
-            while travelled < target-1.0e-10:
-                next_event ← nearest(point,tangent)
-                remaining ∈ float ← target-travelled
-                distance ← remaining
-                crossing ∈ bool ← next_event[0] <= remaining
-                if crossing:
-                    distance ← next_event[0]
-                moved ∈ list[list[float]] ← oracle.geodesic(point,tangent,distance)
-                basis ← oracle.parallel(point,tangent,basis,distance)
-                point ← moved[0]
-                tangent ← moved[1]
-                travelled ← travelled+distance
-                incoming ← -1
-                if crossing:
-                    face ← int(next_event[1])
-                    pairing ← oracle.transition(face,gluings[cell][face])
-                    incoming ← gluings[cell][face][face]
-                    cell ← 1-cell
-                    point ← oracle.row_map(point,pairing)
-                    tangent ← oracle.row_map(tangent,pairing)
-                    basis ← oracle.product(basis,pairing)
-                    count ← count+1
-                    oracle.require(count<128,"independent crossing bound")
-            compare_state(values,"long.finish",cell,incoming,target,point,tangent,basis)
+            endpoint ∈ tuple[int,list[list[float]]] ← oracle.long_endpoint()
+            count ∈ int ← endpoint[0]
+            vectors ∈ list[list[float]] ← endpoint[1]
+            observed ∈ list[float] ← vector(values,"long.finish.position")
+            oracle.close(oracle.dot(observed,observed),-1.0,"long hyperboloid")
+            compare_state(values,"long.finish",count%2,-1,14.0,vectors[0],vectors[1],[vectors[2],vectors[3],vectors[1]])
             oracle.close(values["long.crossings"],float(count),"long crossing count")
 
 def reject_mutations(values ∈ dict[str,float]) → None:
     changes ∈ list[list[str]] ← [["pair.0.1.vertex.0","0","vertex permutation"],["pair.0.0.matrix.0.3","0","transition matrix"],["worked.event.after.direction.x","0","geodesic tangent"],["worked.event.after.travelled","0","accumulated travel"],["path.event.1.after.incoming_face","-1","incoming face"]]
+    changes.append(["long.finish.position.x","0.4475520593621181","long hyperboloid"])
+    changes.append(["long.crossings","36","long crossing count"])
+    changes.append(["long.finish.forward.time","0","parallel frame"])
     for change in changes:
         mutated ∈ dict[str,float] ← values.copy()
         mutated[change[0]] ← float(change[1])
@@ -234,17 +225,22 @@ def software(triangulation ∈ str, output ∈ str) → None:
     Path(output).write_text(str("\n".join(lines))+"\n")
     print("PASS executed SnapPy3.3.2 preserved triangulation/census equivalence, eight face pairings, regular shapes, cusp and volume")
 
-def reject_executable(executable ∈ str) → None:
+def reject_executable(executable ∈ str, expected ∈ str) → None:
     result ∈ object ← subprocess.run([executable],capture_output=True,timeout=30)
     code ∈ int ← result.returncode
     diagnostic ∈ str ← result.stderr.decode()
     oracle.require(code==1,"mutant must reject with exit one, not crash or missing executable")
-    oracle.require(len(diagnostic)>0,"mutant needs mathematical diagnostic")
+    oracle.require(str(diagnostic.strip())=="m004: "+expected,"wrong atlas rejection: "+expected)
     print("REJECT executable",executable,diagnostic.strip())
 
 arguments ∈ list[str] ← sys.argv
 if len(arguments)==2 and arguments[1]=="--self-test":
     oracle.selftest()
+    endpoint_test ∈ tuple[int,list[list[float]]] ← oracle.long_endpoint()
+    oracle.require(endpoint_test[0]==37,"long trajectory crossing count")
+    # Independent high-precision evaluation of the 12-unit geodesic.
+    compare_vector(endpoint_test[1][0],[0.4475472700052655,0.7167370237704516,0.4663751092723136,1.389790006684914],"long reference endpoint")
+    print("PASS 37 crossings and complete Lorentz frame at distance 12")
 else:
     oracle.require(len(arguments)==6,"usage: accept.pi CANDIDATE.tsv PRESERVED.tri SNAPpy.tsv WRONG_PERMUTATION FROZEN_TANGENT")
     candidate ∈ str ← Path(arguments[1]).read_text()
@@ -258,7 +254,7 @@ else:
         except ValueError:
             refused ← True
         oracle.require(refused,"malformed atlas accepted")
+    reject_executable(arguments[4],"edge closes within six wedges")
+    reject_executable(arguments[5],"incoming seam valid")
     software(arguments[2],arguments[3])
-    reject_executable(arguments[4])
-    reject_executable(arguments[5])
-    print("PASS 512 atlas fields, independent developed geodesics and frame transport, five semantic/two malformed mutations, two compiling mutants")
+    print("PASS 512 atlas fields, independent developed geodesics and frame transport, eight semantic/two malformed mutations, two compiling mutants")

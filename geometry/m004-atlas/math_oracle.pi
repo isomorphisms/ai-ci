@@ -134,6 +134,81 @@ def parallel(point ∈ list[float], tangent ∈ list[float], frame ∈ list[list
 def permutations() → list[list[list[int]]]:
     return [[[0,1,3,2],[1,2,3,0],[2,3,1,0],[2,1,0,3]],[[0,1,3,2],[3,2,0,1],[3,0,1,2],[2,1,0,3]]]
 
+def signed_sums(x ∈ int, y ∈ int, z ∈ int) → list[int]:
+    # Spatial sign triples of the four ideal vertices.
+    return [x+y+z,x-y-z,-x+y-z,-x-y+z]
+
+def across(values ∈ list[int], face ∈ int, permutation ∈ list[int]) → list[int]:
+    # In the ideal vertex basis a face reflection changes only that
+    # vertex, sending it to the sum of the other three minus itself.
+    result ∈ list[int] ← [0,0,0,0]
+    for index in range(4):
+        result[permutation[index]] ← values[index]+values[face]
+    result[permutation[face]] ← -values[face]
+    return result
+
+def long_endpoint() → tuple[int,list[list[float]]]:
+    # The declared direction is proportional to (37,51,77). Its four
+    # coefficients are (a cosh(s) + c sqrt(3/n) sinh(s))/4. Develop the
+    # ray and its two perpendicular camera axes entirely with integers.
+    x ∈ int ← 37
+    y ∈ int ← 51
+    z ∈ int ← 77
+    side ∈ int ← x*x+y*y
+    n ∈ int ← side+z*z
+    a ∈ list[int] ← [1,1,1,1]
+    c ∈ list[int] ← signed_sums(x,y,z)
+    right ∈ list[int] ← signed_sums(-y,x,0)
+    up ∈ list[int] ← signed_sums(-z*x,-z*y,side)
+    glue ∈ list[list[list[int]]] ← permutations()
+    scale ∈ float ← math.sqrt(3.0/n)
+    growth ∈ float ← math.exp(12.0)
+    count ∈ int ← 0
+    while True:
+        # Zeros are ordered by a/(-c) since tanh is strictly increasing.
+        # Compare by cross products, without rounding the near-unit roots.
+        face ∈ int ← -1
+        for i in range(4):
+            if c[i] < 0 and a[i] > 0:
+                if face < 0 or a[i]*(-c[face]) < a[face]*(-c[i]):
+                    face ← i
+        if face < 0:
+            break
+        # Reject a near-endpoint crossing instead of guessing its side.
+        separation ∈ float ← float(a[face])+float(c[face])*scale*float(math.tanh(12.0))
+        require(magnitude(separation)>1.0e-8,"ambiguous endpoint crossing")
+        if separation > 0.0:
+            break
+        perm ∈ list[int] ← glue[count%2][face]
+        a ← across(a,face,perm)
+        c ← across(c,face,perm)
+        right ← across(right,face,perm)
+        up ← across(up,face,perm)
+        count ← count+1
+        require(count<128,"independent crossing bound")
+    position ∈ list[float] ← []
+    tangent ∈ list[float] ← []
+    horizontal ∈ list[float] ← []
+    vertical ∈ list[float] ← []
+    for i in range(4):
+        # Rationalize a + c sqrt(3/n) before multiplying by exp(12).
+        # The integer numerator survives cancellation of six-digit terms.
+        difference ∈ float ← float(a[i])-float(c[i])*scale
+        require(difference!=0.0,"degenerate ideal coordinate")
+        growing ∈ float ← float(n*a[i]*a[i]-3*c[i]*c[i])*growth/(float(n)*difference)
+        shrinking ∈ float ← difference/growth
+        position.append((growing+shrinking)/8.0)
+        tangent.append((growing-shrinking)/8.0)
+        horizontal.append(float(right[i])*float(math.sqrt(3.0/side))/4.0)
+        vertical.append(float(up[i])*float(math.sqrt(3.0/(side*n)))/4.0)
+    result ∈ list[list[float]] ← product([position,tangent,horizontal,vertical],vertices())
+    close(dot(result[0],result[0]),-1.0,"reference hyperboloid")
+    for i in range(1,4):
+        close(dot(result[i],result[i]),1.0,"reference unit vector")
+        for j in range(i):
+            close(dot(result[i],result[j]),0.0,"reference orthogonality")
+    return count,result
+
 def root(labels ∈ list[int], item ∈ int) → int:
     current ∈ int ← item
     while labels[current] != current:

@@ -1,0 +1,187 @@
+"""Exercise real AZ through both package links and the Cat Food curl fixture."""
+from builtins import AssertionError, SystemExit, dict, list, object
+from pathlib import Path
+import hashlib
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+
+args ∈ list[str] ← sys.argv
+if len(args) != 7:
+    raise SystemExit("usage: replay.pi AZ AZ_SHA CATFOOD CATFOOD_SHA PREVIOUS_CATFOOD GREASE")
+az ∈ str ← str(Path(args[1]).resolve())
+revision ∈ str ← args[2]
+consumer ∈ str ← str(Path(args[3]).resolve())
+previous ∈ str ← str(Path(args[5]).resolve())
+grease ∈ str ← str(Path(args[6]).absolute())
+baseline ∈ str ← "9599dd1ba25227d34fe682f9e8a5e710590b24b5"
+workflow ∈ str ← ".github/workflows/followers.yml"
+fixture ∈ str ← "tests/fixtures/az-curl.sh"
+manifest ∈ str ← "android/packages.tsv"
+contract ∈ str ← "ci/az-consumers.tsv"
+query ∈ str ← "https://www.amazon.com/s?k=small%20useful%20book"
+profiles ∈ dict[str, str] ← {"az-phone": "armeabi-v7a", "az-tablet": "arm64-v8a"}
+
+def expect(case ∈ str, actual ∈ str, required ∈ str) → None:
+    if actual != required:
+        raise AssertionError(case + " wanted " + required + ", observed " + actual)
+    print(case + "\t" + actual, flush=True)
+
+def check_source(root ∈ str, commit ∈ str, files ∈ list[str]) → None:
+    head ∈ str ← subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True)
+    expect("source " + root, head.strip(), commit)
+    for name in files:
+        data ∈ bytes ← subprocess.check_output(["git", "-C", root, "show", commit + ":" + name])
+        if os.path.islink(root + "/" + name) or data != bytes(Path(root, name).read_bytes()):
+            raise AssertionError("changed input " + name)
+        print(name + "\t" + str(hashlib.sha256(data).hexdigest()))
+
+check_source(az, revision, ["bin/az"])
+check_source(consumer, args[4], [manifest, fixture, workflow, "android/content.sh", contract])
+check_source(previous, baseline, [workflow, manifest, contract])
+producer ∈ str ← az + "/bin/az"
+digest ∈ str ← str(hashlib.sha256(Path(producer).read_bytes()).hexdigest())
+print("grease-launcher\t" + grease + "\t" + str(hashlib.sha256(Path(grease).read_bytes()).hexdigest()))
+
+# Require each follower step to install the common transport before the query.
+def wired(body ∈ str) → str:
+    steps ∈ list[str] ← body.split("\n      - name: ")
+    count ∈ int ← 0
+    copy ∈ str ← 'cp tests/fixtures/az-curl.sh "$fake_bin/curl"'
+    call ∈ str ← "output=$(az search small useful book)"
+    for step in steps:
+        commands ∈ list[str] ← []
+        block ∈ list[str] ← step.splitlines()
+        for line in block:
+            commands.append(line.strip())
+        if call in commands:
+            if int(commands.count(copy)) != 1 or int(commands.index(copy)) > int(commands.index(call)):
+                return "unwired"
+            count ← count + 1
+    return "matched" if count == 2 else "unwired"
+
+expect("followers", wired(Path(consumer, workflow).read_text()), "matched")
+expect("previous-followers", wired(Path(previous, workflow).read_text()), "unwired")
+
+def production(path ∈ str) → str:
+    rows ∈ list[str] ← Path(path, contract).read_text().splitlines()
+    found ∈ list[str] ← []
+    for row in rows:
+        if row.startswith("az\t"):
+            found.append(row)
+    expected ∈ str ← "az\thttps://github.com/Ashtray-Archer/az.git\taz\tnone\t" + revision + "\tSEARCH_STATUS_V1"
+    return "matched" if found == [expected] else "stale-contract"
+
+expect("production", production(consumer), "matched")
+expect("previous-production", production(previous), "stale-contract")
+
+def package(rows ∈ list[str], name ∈ str) → str:
+    matches ∈ list[str] ← []
+    for row in rows:
+        if row.startswith(name + "\t"):
+            matches.append(row)
+    if len(matches) != 1:
+        return "package-count"
+    fields ∈ list[str] ← matches[0].split("\t")
+    abi ∈ str ← profiles[name]
+    url ∈ str ← "https://raw.githubusercontent.com/Ashtray-Archer/az/" + revision + "/bin/az"
+    if len(fields) != 18 or fields[1:5] != [abi, abi, "file", "Ashtray-Archer/az"] or fields[9:11] != ["az", "bin/az"]:
+        return "package-shape"
+    if fields[17] != str(name.replace("az-", "grease-")):
+        return "runtime-lane"
+    if fields[5:8] != [revision, revision, url]:
+        return "package-revision"
+    if fields[8] != digest:
+        return "package-digest"
+    return "matched"
+
+def observe(root ∈ str, name ∈ str, transport ∈ str, http ∈ str) → str:
+    command ∈ str ← root + "/bin/az"
+    entry ∈ str ← root + "/packages/" + name + "/" + revision + "/bin/az"
+    if not os.path.islink(command) or str(os.path.realpath(command)) != entry:
+        return "wrong-command"
+    if not os.access(entry, os.X_OK) or digest != str(hashlib.sha256(Path(entry).read_bytes()).hexdigest()):
+        return "wrong-payload"
+    with tempfile.TemporaryDirectory() as tmp:
+        home ∈ str ← str(tmp)
+        curl ∈ str ← home + "/curl"
+        # Record the request before delegating unchanged to the consumer's executable.
+        Path(home, "fixture").write_text(transport)
+        os.chmod(home + "/fixture", 0o755)
+        Path(curl).write_text("""#!/usr/bin/env grease
+set -eu
+probe=$[ENV.HOME]
+printf '%s\\n' "$@" >> "$probe/request"
+exec "$probe/fixture" "$@"
+""")
+        os.chmod(curl, 0o755)
+        os.symlink(grease, home + "/grease")
+        status ∈ str ← home + "/search.tsv"
+        env ∈ dict[str, str] ← {"HOME": home, "PATH": home + ":/usr/bin:/bin", "TMPDIR": home,
+            "LC_ALL": "C.UTF-8", "AZ_SEARCH_STATUS_FILE": status, "CATFOOD_AZ_STATUS": http}
+        result ∈ object ← subprocess.run([command, "search", "small", "useful", "book"],
+            cwd=home, env=env, capture_output=True, timeout=30)
+        if not Path(home, "request").is_file():
+            return "transport-not-executed:" + str(result.stderr)
+        request ∈ list[str] ← Path(home, "request").read_text().splitlines()
+        if int(request.count(query)) != 1 or int(request.count("-o")) != 1 or int(request.count("-w")) != 1:
+            return "unexpected-request:" + str(request)
+        if request[int(request.index("-w")) + 1] != "%{http_code}":
+            return "missing-http-code"
+        if not Path(status).is_file():
+            return "missing-status:" + str(result.stderr)
+        report ∈ str ← Path(status).read_text()
+        if int(result.returncode) == 1 and bytes(result.stdout) == b"" and "\nstatus\tTRANSPORT_ERROR\n" in report and "\nhttp_status\t000\n" in report:
+            return "transport-error-000"
+        if int(result.returncode) == 22 and bytes(result.stdout) == b"" and "\nstatus\tHTTP_ERROR\n" in report and "\nhttp_status\t503\n" in report and "\nasin_count\t0\n" in report:
+            return "http-error-503"
+        expected ∈ str ← "field\tvalue\nstatus\tEXTRACTED_UNVERIFIED\nprovider\thtml\nhttp_status\t200\nasin_count\t1\nsource_url\t" + query + "\nproduct_identity\tUNVERIFIED\nprice\tUNKNOWN\navailability\tUNKNOWN\n"
+        output ∈ bytes ← b"asin\tamount\tcurrency\tbuy_url\ttitle\nB098765432\t\t\thttps://www.amazon.com/dp/B098765432?tag=macguyver03-20\t\n"
+        if int(result.returncode) != 0 or report != expected or bytes(result.stdout) != output:
+            return "search-mismatch:" + report + str(result.stdout)
+        return "matched"
+
+def exercise(name ∈ str, root ∈ str) → None:
+    rows ∈ list[str] ← Path(consumer, manifest).read_text().splitlines()
+    expect(name, package(rows, name), "matched")
+    old_rows ∈ list[str] ← Path(previous, manifest).read_text().splitlines()
+    expect(name + "/old-package", package(old_rows, name), "package-shape")
+    for row in rows:
+        if row.startswith(name + "\t"):
+            dependency ∈ str ← name.replace("az-", "grease-")
+            expect(name + "/runtime", package([row.replace(dependency, "grease-other")], name), "runtime-lane")
+            expect(name + "/duplicate", package([row, row], name), "package-count")
+            expect(name + "/digest", package([row.replace(digest, "0000000000000000000000000000000000000000000000000000000000000000")], name), "package-digest")
+            expect(name + "/pin", package([row.replace(revision, "0000000000000000000000000000000000000000")], name), "package-revision")
+            expect(name + "/wrong-entry", package([row.replace("\tbin/az\t", "\tbin/abe\t")], name), "package-shape")
+    generation ∈ str ← root + "/packages/" + name + "/" + revision
+    command ∈ str ← root + "/bin/az"
+    entry ∈ str ← generation + "/bin/az"
+    subprocess.run(["/bin/sh", "-eu", "-c", '. "$1"; cf_extract "$2" file bin/az "$3"',
+        "extract", consumer + "/android/content.sh", producer, generation], check=True)
+    os.chmod(entry, 0o755)
+    os.mkdir(root + "/bin")
+    os.symlink(entry, command)
+    current ∈ str ← Path(consumer, fixture).read_text()
+    expect(name + "/installed", observe(root, name, current, "200"), "matched")
+    expect(name + "/error-body", observe(root, name, current, "503"), "http-error-503")
+    # Replay both original transports. Require the observed failure, never just nonzero.
+    old ∈ list[str] ← Path(previous, workflow).read_text().split("""cat > "$fake_bin/curl" <<'EOF'\n""")
+    expect("old transports", str(len(old) - 1), "2")
+    for index in [1, 2]:
+        lines ∈ list[str] ← old[index].split("\n          EOF\n")
+        script ∈ str ← str(textwrap.dedent(lines[0])) + "\n"
+        expect(name + "/stdout-only-" + str(index), observe(root, name, script, "200"), "transport-error-000")
+    os.unlink(command)
+    os.symlink(producer, command)
+    expect(name + "/checkout", observe(root, name, current, "200"), "wrong-command")
+    os.unlink(command)
+    os.symlink(entry, command)
+    Path(entry).write_bytes(bytes(Path(entry).read_bytes()) + b"\n")
+    expect(name + "/changed", observe(root, name, current, "200"), "wrong-payload")
+
+for target in profiles:
+    with tempfile.TemporaryDirectory() as workspace:
+        exercise(target, str(Path(workspace).resolve()))

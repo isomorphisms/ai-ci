@@ -34,6 +34,18 @@ the event base and head as its ordered parents. The [checker](../merge/obligatio
 reads Git objects with replacement disabled. Missing history, a malformed
 table or multiple merge bases stop the comparison.
 
+The merge base or one parent may predate the Idriç inventory. Its absent
+path contributes zero inherited rows only when a full checkout shows no
+change to that path anywhere in the revision's ancestry. This distinguishes
+a branch that never had the inventory from one that deleted it. At least
+one parent must supply a valid inventory, and every inherited row still
+counts. Both FP16 tables are mandatory at every revision, and the result
+must contain all three tables. The merges for
+[the inventory introduction](https://github.com/isomorphisms/ai-ci/commit/213b347c44f6055a446e442a76e51328a8b365a6) and
+[the Billiard registration](https://github.com/isomorphisms/ai-ci/commit/75436467bb74f1a291b535ed06271a1df2ca58c3) each kept 121
+inventory rows from opposite sides. The latter shares its merge base with
+the [Prepaint integration](https://github.com/isomorphisms/ai-ci/commit/0e50568043167220190aefadd0a63ede9b6f904a).
+
 Every event revision must retain the 19 reviewed FP16 metric names, expected
 bits, source paths and search strings from the
 [reviewed integration](https://github.com/isomorphisms/ai-ci/commit/9340dd964f20d4e3cfbe3b9717ea851662e6761f).

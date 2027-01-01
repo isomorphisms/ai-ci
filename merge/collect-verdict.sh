@@ -106,6 +106,28 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 mkdir -p "$output"
 
+# The owner pins the rules before the run. The trusted observer supplies
+# a separate digest of its complete history, including the order evidence.
+policy_pin=
+read_pin() {
+    awk -F '\t' -v key="$1" '$1==key {n++; value=$2; if (NF!=2) invalid=1}
+        END {if (n!=1 || invalid || length(value)!=64 || value~/[^0-9a-f]/) exit 1; print value}' "$policy/settings.tsv"
+}
+if [ -e "$policy/consumption-policy.tsv" ] ||
+   grep -Eq '^consumption_(policy|history)_sha256([[:space:]]|$)' "$policy/settings.tsv"; then
+    policy_pin=$(read_pin consumption_policy_sha256) || policy_pin=
+    history_pin=$(read_pin consumption_history_sha256) || history_pin=
+    if [ ! -f "$policy/consumption-policy.tsv" ] ||
+       [ "$(sha256sum < "$policy/consumption-policy.tsv" | cut -d ' ' -f 1)" != "$policy_pin" ]; then
+        echo 'RUNTIME-POLICY-DIGEST' >&2
+        exit 1
+    fi
+    cp "$policy/consumption-policy.tsv" "$output/consumption-policy.tsv"
+elif [ -e "$output/consumption-policy.tsv" ]; then
+    echo 'RUNTIME-POLICY-DIGEST: stale policy in output directory' >&2
+    exit 1
+fi
+
 github_get "/repos/$repository/pulls/$pr_number" > "$work/pr.json"
 head_sha=$(jq -er '.head.sha' "$work/pr.json")
 base_ref=$(jq -er '.base.ref' "$work/pr.json")
@@ -301,6 +323,14 @@ done
 
 cp "$policy/receipts.tsv" "$output/receipts.tsv"
 cp "$policy/consumer.tsv" "$output/consumer.tsv"
+if [ -n "$policy_pin" ]; then
+    if [ "$(sha256sum < "$output/consumer.tsv" | cut -d ' ' -f 1)" != "$history_pin" ]; then
+        echo 'RUNTIME-HISTORY-DIGEST' >&2
+        exit 1
+    fi
+    printf 'consumption_policy_sha256\t%s\nconsumption_history_sha256\t%s\n' \
+        "$policy_pin" "$history_pin" >> "$output/state.tsv"
+fi
 cp "$policy/completion.tsv" "$output/completion.tsv"
 
 awk -F '\t' '

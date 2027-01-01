@@ -1,0 +1,179 @@
+"""Replace only the network processes. Exercise parsing, admission and real bytes."""
+import io
+import json
+import preflight
+import subprocess
+import tarfile
+import tempfile
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+from builtins import AssertionError, ValueError, list, setattr
+
+def check(ok ∈ bool, label ∈ str) → None:
+    if not ok:
+        raise AssertionError(label)
+
+def bundle(payload ∈ bytes, variant ∈ str) → bytes:
+    stream ∈ io.BytesIO ← io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        item ∈ zipfile.ZipInfo ← zipfile.ZipInfo("bin/ysh")
+        if variant == "link":
+            setattr(item, "external_attr", 0o120777 << 16)
+        archive.writestr(item, payload)
+        if variant == "duplicate":
+            archive.writestr("other/ysh", payload)
+        if variant == "repacked":
+            archive.writestr("extra", "identical executable, different archive")
+    return bytes(stream.getvalue())
+
+def portable(payload ∈ bytes) → bytes:
+    stream ∈ io.BytesIO ← io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+        entry ∈ tarfile.TarInfo ← tarfile.TarInfo("./bin/grease")
+        setattr(entry, "size", len(payload))
+        archive.addfile(entry, io.BytesIO(payload))
+    return bytes(stream.getvalue())
+
+def encode(value ∈ dict[str, object]) → bytes:
+    return bytes(json.dumps(value).encode())
+
+here ∈ Path ← Path(__file__).resolve().parent
+original ∈ str ← Path(here, "grease-archive.tsv").read_text()
+pins ∈ dict[str, str] ← preflight.contract(original)
+failure_argv ∈ list[str] ← json.loads(Path(here, "evidence/flower-argv.json").read_bytes())
+failure_stderr ∈ bytes ← Path(here, "evidence/flower-stderr.txt").read_bytes()
+apk_log ∈ str ← Path(here, "evidence/wegert-excerpt.txt").read_text()
+base ∈ str ← "/repos/dilapidated-shed/grease"
+artifact ∈ str ← base + "/actions/artifacts/12192502970"
+check(failure_argv == ["gh", "api", artifact], "historical Flower input changed")
+check(artifact[1:] + "/zip" in apk_log and "HTTP 404" in apk_log, "historical Wegert input changed")
+run ∈ str ← base + "/actions/runs/38206821183/attempts/2"
+tree ∈ str ← base + "/git/trees/8bad10b21e0fe7fc93e851d705dc9b63dbf9d8fd"
+url ∈ str ← "https://github.com/example/owner/releases/download/v1/tool.tar.gz"
+payload ∈ bytes ← b"verified fixture bytes\n"
+good ∈ bytes ← bundle(payload, "")
+launcher ∈ bytes ← portable(payload)
+release ∈ str ← "kind\trelease-tar\nurl\t" + url + "\nmember\t./bin/grease\narchive_sha256\t" + str(preflight.digest(launcher)) + "\npayload_sha256\t" + str(preflight.digest(payload)) + "\n"
+
+def exercise(case ∈ str, expected ∈ str) → None:
+    data ∈ bytes ← good
+    if case in ["link", "duplicate"]:
+        data ← bundle(payload, case)
+    sha ∈ str ← preflight.digest(data)
+    raw ∈ str ← original.replace(pins["archive_sha256"], sha).replace(pins["payload_sha256"], preflight.digest(payload))
+    binding ∈ dict[str, object] ← {"id":38206821183, "head_sha":pins["source"], "repository_id":1335369896}
+    info ∈ dict[str, object] ← {"id":12192502970, "name":pins["name"], "workflow_run":binding, "digest":"sha256:" + sha, "expired":False, "expires_at":"2099-01-01T00:00:00Z"}
+    owner ∈ dict[str, object] ← {"id":38206821183, "run_attempt":2, "repository":{"id":1335369896}, "path":pins["workflow"], "head_sha":pins["source"], "conclusion":"success", "status":"completed"}
+    link ∈ dict[str, str] ← {"type":"commit", "mode":"160000", "path":"source", "sha":pins["inherited"]}
+    if case == "expired":
+        info["expired"] ← True
+    if case == "missing-flag":
+        info.pop("expired")
+    if case == "date":
+        info["expires_at"] ← "2000-01-01T00:00:00Z"
+    if case == "no-date":
+        info.pop("expires_at")
+    if case == "identity":
+        info["id"] ← 12192502971
+    if case == "bad-source":
+        binding["head_sha"] ← pins["inherited"]
+    if case == "binding":
+        binding["repository_id"] ← 9
+    if case == "run":
+        owner["run_attempt"] ← 3
+    if case == "qualification":
+        owner["conclusion"] ← "failure"
+    if case == "gitlink":
+        link["sha"] ← pins["source"]
+    if case == "owner-digest":
+        info["digest"] ← "sha256:" + pins["archive_sha256"]
+    if case == "repacked":
+        data ← bundle(payload, case)
+    if case == "payload":
+        raw ← raw.replace(preflight.digest(payload), pins["payload_sha256"])
+    if case.startswith("tar-"):
+        raw ← release
+        data ← launcher
+    if case == "tar-member":
+        raw ← raw.replace("./bin/grease", "missing")
+    if case == "tar-bytes":
+        data ← b"changed"
+    if case == "mixed":
+        raw ← release + "artifact\t12192502970\n"
+    if case == "duplicate-pin":
+        raw ← raw + "attempt\t2\n"
+    if case == "kind":
+        raw ← raw.replace("actions-zip", "auto")
+    if case == "missing-pin":
+        raw ← raw.replace("attempt\t2\n", "")
+    if case == "short-pin":
+        raw ← raw.replace(sha, sha[:8])
+    if case == "url":
+        raw ← release.replace("https:", "http:")
+    responses ∈ dict[str, bytes] ← {artifact:encode(info), run:encode(owner), tree:encode({"tree":[link], "truncated":False}), artifact + "/zip":data, url:data}
+    if case == "invalid-json":
+        responses[artifact] ← b"broken"
+    if case == "non-object":
+        responses[artifact] ← b"[]"
+    if case == "invalid-tree":
+        responses[tree] ← b'{"tree":[null]}'
+    if case == "missing":
+        responses.pop(artifact)
+    if case == "missing-zip":
+        responses.pop(artifact + "/zip")
+    if case == "tar-missing":
+        responses.pop(url)
+
+    requests ∈ list[str] ← []
+    def request(argv ∈ list[str], capture_output ∈ bool, timeout ∈ int) → object:
+        target ∈ str ← argv[-1]
+        requests.append(target)
+        if case == "timeout":
+            raise subprocess.TimeoutExpired(argv, timeout)
+        if not (target in responses):
+            return subprocess.CompletedProcess(argv, 1, b"", failure_stderr)
+        return subprocess.CompletedProcess(argv, 0, responses[target], b"")
+
+    with tempfile.TemporaryDirectory() as parent:
+        error ∈ str ← ""
+        with patch("preflight.subprocess.run", side_effect=request):
+            try:
+                folder ∈ str ← preflight.stage(raw, str(parent))
+            except ValueError as failure:
+                error ← str(failure)
+        check(error == expected, case + " got " + error + " expected " + expected)
+        if expected == "":
+            wanted ∈ list[str] ← [url] if case == "tar-good" else [artifact, run, tree, artifact + "/zip"]
+            check(requests == wanted, case + " wrong acquisition")
+            check(bytes(Path(folder, "archive").read_bytes()) == data, "wrong handoff")
+            check(bytes(Path(folder, "payload").read_bytes()) == payload, "wrong member")
+            check(str(Path(folder, "verified.tsv").read_text()) == raw, "wrong receipt")
+        else:
+            check(len(list(Path(parent).iterdir())) == 0, case + " staged failed input")
+            if case in ["missing", "expired", "date", "identity", "binding", "owner-digest"]:
+                check(requests == [artifact], case + " continued after metadata failure")
+        print("PASS", case, error)
+
+cases ∈ dict[str, str] ← {
+    "available":"", "missing":"unavailable " + artifact + " (HTTP 404)",
+    "timeout":"timeout fetching " + artifact,
+    "non-object":"invalid metadata " + artifact, "invalid-json":"invalid metadata " + artifact,
+    "invalid-tree":"invalid source tree", "bad-source":"artifact provenance mismatch",
+    "missing-zip":"unavailable " + artifact + "/zip (HTTP 404)",
+    "expired":"expired or missing expiry flag", "missing-flag":"expired or missing expiry flag",
+    "date":"expired artifact", "no-date":"invalid expiry",
+    "identity":"artifact identity mismatch", "binding":"artifact provenance mismatch",
+    "run":"owner run mismatch", "qualification":"owner qualification failed",
+    "gitlink":"inherited source mismatch", "owner-digest":"owner archive digest mismatch",
+    "repacked":"downloaded archive digest mismatch", "payload":"payload digest mismatch",
+    "link":"expected regular ZIP member", "duplicate":"expected one ZIP member",
+    "tar-good":"", "tar-member":"expected one regular tar member",
+    "tar-bytes":"downloaded archive digest mismatch", "tar-missing":"unavailable " + url + " (HTTP 404)",
+    "mixed":"unexpected pin", "duplicate-pin":"invalid or duplicate pin",
+    "kind":"unknown dependency kind", "missing-pin":"missing pin attempt",
+    "short-pin":"invalid archive_sha256", "url":"invalid release URL"
+}
+for case in cases:
+    exercise(case, cases[case])
+print("PASS", len(cases), "isolated dependency cases")
