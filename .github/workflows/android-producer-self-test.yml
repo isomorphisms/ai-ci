@@ -4,12 +4,26 @@ on:
   pull_request:
     paths:
       - "android-producer/**"
+      - "src/aici.c"
+      - "src/action_suite.h"
+      - "src/workflow_source.h"
+      - "src/aici_android_signing.c"
+      - "android-signing/identities.tsv"
+      - "contracts/build-toolchain-v0.contract.tsv"
+      - "tests/fixtures/build-toolchain-good/**"
       - ".github/workflows/android-producer-self-test.yml"
   push:
     branches:
       - ai-ci
     paths:
       - "android-producer/**"
+      - "src/aici.c"
+      - "src/action_suite.h"
+      - "src/workflow_source.h"
+      - "src/aici_android_signing.c"
+      - "android-signing/identities.tsv"
+      - "contracts/build-toolchain-v0.contract.tsv"
+      - "tests/fixtures/build-toolchain-good/**"
       - ".github/workflows/android-producer-self-test.yml"
 
 permissions:
@@ -105,3 +119,73 @@ jobs:
           # A known merged SHA must pass the authority check and fail later on
           # the deliberately invalid packager-receipt schema.
           expect_failure "$MERGED_BASE"             "unsupported packager receipt schema: bogus"             "$work/merged.log"
+
+  signed-receipts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: isomorphisms/ai-ci/ick-host@d929ae61bcc58c0cbe94451f62d7ad2e8a99f413
+        id: ick
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/android-NDK
+          ref: 5136af7e4e747cd795b384bf612f5831e61a952c
+          path: .fixtures/current
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/android-NDK
+          ref: 2b93dc9a84641e5f7eeb373c4360ff0538facd78
+          path: .fixtures/legacy
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphismes/wegert
+          ref: 22652b5aae1341f84a5a2c1b1da7b1b12e21b896
+          path: .fixtures/wegert
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: isomorphisms/catfood
+          ref: 609a9628d5a52860f956bf62e0914a0cd03292ae
+          path: .fixtures/catfood
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: dilapidated-shed/grease
+          ref: f19c94c6df18cddbdc1e81463e5bd689533e3c13
+          path: .fixtures/runtime/grease
+          submodules: true
+          persist-credentials: false
+      - name: Build the packager's Grease runtime
+        env:
+          CATFOOD_ROOT: ${{ github.workspace }}/.fixtures/runtime
+          CATFOOD_JOBS: '2'
+          CC: ${{ steps.ick.outputs.compiler }} -fno-link-libatomic -std=gnu11
+        run: sh .fixtures/catfood/build-tools.sh
+      - uses: android-actions/setup-android@40fd30fb8d7440372e1316f5d1809ec01dcd3699
+        with:
+          packages: ''
+      - name: Install the pinned Android fixture tools
+        run: sdkmanager 'platforms;android-34' 'build-tools;35.0.0' 'ndk;29.0.14206865'
+      - name: Build the android-NDK ARMv7 NativeActivity fixture
+        run: >-
+          "$ANDROID_HOME/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin/armv7a-linux-androideabi26-clang"
+          -shared -fPIC .fixtures/current/apk/tests/fixtures/native_activity.c
+          -Wl,-soname,libfixture.so -Wl,-u,ANativeActivity_onCreate -landroid -llog
+          -o "$RUNNER_TEMP/libfixture.so"
+      - name: Check v1 and v2 receipt pairs and targeted counterexamples
+        env:
+          ICK: ${{ steps.ick.outputs.compiler }}
+          ANDROID_GREASE: ${{ github.workspace }}/.fixtures/runtime/.build/grease/bin/grease
+          AICI_GITHUB_TOKEN: ${{ github.token }}
+          # Candidate code is exercised against merged authority in temporary test outputs only.
+          AICI_POLICY_REF: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: >-
+          "$ANDROID_GREASE" android-producer/tests/receipts.grease
+          "$GITHUB_WORKSPACE/.fixtures/current" "$GITHUB_WORKSPACE/.fixtures/legacy"
+          "$RUNNER_TEMP/libfixture.so" "$GITHUB_WORKSPACE/.fixtures/wegert/_/build/app/wegert-debug.keystore"
