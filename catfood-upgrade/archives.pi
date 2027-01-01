@@ -73,14 +73,18 @@ for target in profiles:
     with tempfile.TemporaryDirectory() as directory:
         # Hash a private copy before extracting it. Ignore all submitted reports and sidecars.
         archive ∈ str ← str(directory) + "/archive.tar.gz"
-        if identity(target, archive) != "missing-archive":
+        candidate ∈ str ← str(Path(args[2], name))
+        if Path(candidate).is_file():
+            Path(archive).write_bytes(Path(candidate).read_bytes())
+        verdict ∈ str ← identity(target, archive)
+        if verdict != "matched":
+            print("owner\tisomorphisms/catfood\t" + revision + "\t" + target + "\t-\tREJECT_SCOPE\t" + verdict)
+            raise SystemExit(1)
+        if identity(target, str(directory) + "/missing") != "missing-archive":
             raise AssertionError("missing archive accepted")
-        Path(archive).write_bytes(Path(args[2], name).read_bytes())
         other ∈ str ← "tablet" if target == "phone" else "phone"
         if identity(other, archive) != "wrong-archive":
             raise AssertionError("swapped archive accepted")
-        if identity(target, archive) != "matched":
-            raise AssertionError("unreviewed archive: " + name)
         extracted ∈ str ← str(directory) + "/extracted"
         Path(extracted).mkdir()
         subprocess.run(["tar", "-xzf", archive, "-C", extracted], check=True)

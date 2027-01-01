@@ -48,7 +48,11 @@ jobs:
           ITHON_CHECK_RECEIPT: ${{ runner.temp }}/archive-checked.jsonl
         run: |
           set -eu
-          _ithon/ithon catfood-upgrade/archives.pi _ithon/ithon "$RUNNER_TEMP/bundles" > "$RUNNER_TEMP/decisions.tsv"
+          _ithon/ithon catfood-upgrade/archives.pi _ithon/ithon "$RUNNER_TEMP/bundles" > "$RUNNER_TEMP/decisions.tsv" || {
+            status=$?
+            cat "$RUNNER_TEMP/decisions.tsv"
+            exit "$status"
+          }
           cat "$RUNNER_TEMP/decisions.tsv"
           awk -F '\t' '$1=="owner" && $2=="isomorphisms/catfood" && $6=="ACCEPT_SCOPE" {print; seen[$4]++}
             END {exit !(seen["phone"]==1 && seen["tablet"]==1)}' "$RUNNER_TEMP/decisions.tsv" >> "$GITHUB_STEP_SUMMARY"
